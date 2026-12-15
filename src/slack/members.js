@@ -8,7 +8,7 @@ import {
 } from "../config/store.js";
 import { ensureChannelFolder } from "../gateway/folders.js";
 import { confirmSlackMembership, revokeSlackMembership, slackMembershipEpoch } from "../gateway/channel-membership.js";
-import { agentPresentPatch, agentRemovedPatch } from "../gateway/conversation-presence.ts";
+import { agentPresentPatch, agentRemovedPatch, auditPresenceChange, lifecycleOf } from "../gateway/conversation-presence.ts";
 
 let membershipActivity = 0;
 const latestBotEvents = new Map();
@@ -49,12 +49,15 @@ export async function handleBotJoinedChannel(event, deps) {
     const { entry, initialMeta } = initialized;
     if (!currentBotEvent(event, marker)) return null;
     let rejectedMeta;
+    let before = null;
     const meta = await deps.patchChannelMeta(entry.slug, (current) => {
       if (!currentBotEvent(event, marker, current)) { rejectedMeta = current; return null; }
+      before = lifecycleOf(current);
       // The one record change every chat system writes (gateway/conversation-presence.ts).
       return { ...(current ? {} : initialMeta), ...agentPresentPatch(), ...eventFields(marker) };
     });
     if (!meta) { restoreIgnoredEvent(event, marker, rejectedMeta); return null; }
+    await auditPresenceChange(event.channel, entry.slug, before, meta, { detail: event.type || "member_joined_channel", platform: "slack" });
     if (latestBotEvents.get(event.channel) !== marker) return null;
     confirmSlackMembership(event.channel, marker.epoch);
     await deps.provision(entry, meta);
@@ -256,11 +259,14 @@ export async function handleMemberLeftChannel(event, deps = cleanupDeps) {
         const entry = await deps.getChannelEntry(event.channel);
         if (!entry) return false;
         let rejectedMeta;
+        let before = null;
         const next = await deps.patchChannelMeta(entry.slug, (current) => {
           if (!current || !currentBotEvent(event, marker, current)) { rejectedMeta = current; return null; }
+          before = lifecycleOf(current);
           return { ...agentRemovedPatch(), ...eventFields(marker) };
         });
         if (!next) restoreIgnoredEvent(event, marker, rejectedMeta);
+        else await auditPresenceChange(event.channel, entry.slug, before, next, { detail: event.type || "member_left_channel", platform: "slack" });
         return Boolean(next);
       }
       return removeChannelGuestGrant(event.channel, event.user, deps);

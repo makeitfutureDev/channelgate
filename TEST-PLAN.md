@@ -11,6 +11,51 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The Slack membership sweep audits an archive, an unarchive and a removal (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). The five-minute membership sweep (`src/slack/bot-membership.js`,
+`createBotMembershipRecovery` → `pass()`) patched a channel's record to archived (Slack archived
+it, or the bot is gone) and back to live without any audit event, and so did Slack's bot-left and
+bot-joined events (`src/slack/members.js`). On an install whose Slack app is not subscribed to the
+lifecycle events, a channel was archived and restored with no row in `events`. Each of those
+writes now hands the record before and after to `auditPresenceChange`
+(`src/gateway/conversation-presence.ts`), the one place that also writes the events of
+`markAgentRemoved`, `markAgentPresent`, `markConversationClosed` and `markConversationReopened`.
+Engine-independent: no engine turn is involved; the sweep and the events act on the stored record.
+Slack only (Microsoft Teams and Google Chat already record through the `mark*` functions and have
+no sweep). Proposed QA registry case `CONV-LIFECYCLE-SWEEP-AUDIT-01`.
+
+```sh
+node scripts/run-tests.mjs test/conversation-presence-sweep-audit.test.ts test/bot-membership-recovery.test.js test/conversation-presence.test.ts test/conversation-lifecycle.test.ts test/slack-members.test.js
+```
+
+- [x] `test/conversation-presence-sweep-audit.test.ts`: the sweep sees a channel newly archived
+  in Slack → one `conversation_archived`, reason `conversation_archived`, detail
+  `membership-sweep`, platform `slack`, and `onArchived` called once; a second pass and a
+  reconnect (pending membership) add nothing; the unarchive → one `conversation_restored` with
+  reason `conversation_archived`; a further pass adds nothing. Fails before the fix.
+- [x] Same file: the bot absent from the listing → one `conversation_archived` with reason
+  `bot_removed`; a second identical pass adds nothing; listed again → one `conversation_restored`
+  without a reason (as `markAgentPresent` writes it). Fails before the fix.
+- [x] Same file: a `channel_left` event → one `conversation_archived` (reason `bot_removed`,
+  detail `channel_left`), the sweep afterwards adds none, and `member_joined_channel` → one
+  `conversation_restored`. Fails before the fix.
+- [x] Same file: a channel already closed by `markConversationClosed` (the archive event) is not
+  recorded again by the sweep (a guard: it passed before the fix too, because the sweep wrote no
+  event at all).
+- [x] Existing sweep, presence and lifecycle tests unchanged and passing.
+- [ ] Live, engine-independent (`CONV-LIFECYCLE-SWEEP-AUDIT-01`): on a gateway whose Slack app is
+  NOT subscribed to `channel_archive` / `channel_unarchive` (a manifest imported before
+  2026-12-09, or the subscriptions removed from a test app), in a QA test channel the bot is a
+  member of and has answered once, archive the channel in Slack. Wait at least six minutes (one
+  sweep), then read the gateway's events:
+  `sqlite3 ~/.channelgate/gateway.db "SELECT ts, event, data FROM events WHERE channel = '<channel id>' AND event IN ('conversation_archived','conversation_restored') ORDER BY id"`
+  (or the admin dashboard's Activity → Show all events). Expected: exactly one new
+  `conversation_archived` row with `reason` `conversation_archived`, `detail`
+  `membership-sweep`, `platform` `slack`. Wait another six minutes: still one row. Unarchive the
+  channel in Slack, wait six minutes: exactly one new `conversation_restored` row with the same
+  `reason`, `detail` and `platform`. Pass when all three hold.
+
 ## Admin events: a thread's settings change reads as text (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3). The admin dashboard's event list (`ui/views/admin-events.ts`, used by

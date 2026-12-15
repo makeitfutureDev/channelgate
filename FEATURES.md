@@ -21019,6 +21019,17 @@ are retired, bullet by bullet; everything else stands.
   before an archived one of the same name, and matches a search on the channel id; the editor
   header shows the id and the reason (`ui/admin-pages/channels/model.ts`).
   → TEST-PLAN: CONV-LIFECYCLE-01.
+- Every change of a conversation record between live and archived is audited once, whichever
+  path saw it (0.7.3): `auditPresenceChange` (`src/gateway/conversation-presence.ts`) compares the
+  record as the write read it with the record as stored and writes `conversation_archived` (with
+  the archive's reason, `conversation_archived` or `bot_removed`) or `conversation_restored` (with
+  reason `conversation_archived` when the chat system had closed it), and nothing for a write that
+  kept the record live or archived. The `mark*` functions every chat system calls use it, and so
+  do Slack's own patches: the bot-left and bot-joined events (`src/slack/members.js`, `detail` the
+  Slack event type) and the five-minute membership sweep (`src/slack/bot-membership.js`,
+  `detail: "membership-sweep"`, `platform: "slack"`), which is how an install not subscribed to
+  the lifecycle events learns of an archive at all. A transition the event already recorded is
+  not recorded again by the sweep. → TEST-PLAN: CONV-LIFECYCLE-SWEEP-AUDIT-01.
 - The Slack membership sweeps (`src/slack/bot-membership.js`: mark every channel pending on
   reconnect, then confirm each against the complete membership listing) yield to the event loop
   after every conversation. A store write never waits on I/O, so without the yield a sweep is one

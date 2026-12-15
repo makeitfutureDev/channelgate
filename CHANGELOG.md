@@ -2,6 +2,16 @@
 
 ## 0.7.3 — in development
 
+- Fixed: a Slack channel archived, unarchived or that the bot was removed from left no audit row
+  when the gateway learned of it from its five-minute membership sweep, which is the only way an
+  install whose Slack app is not subscribed to the archive and unarchive events learns of it. The
+  sweep now writes the same `conversation_archived` (reason `conversation_archived` or
+  `bot_removed`) and `conversation_restored` events as Slack's own events, with
+  `detail: "membership-sweep"`; a pass that only confirms what the gateway already recorded
+  writes nothing, so an archive seen by both the event and the sweep is one row. Slack's own
+  bot-left and bot-joined events (`channel_left`, `group_left`, `member_left_channel`,
+  `member_joined_channel`), which also archived and restored without a row, now write the same
+  events. Microsoft Teams and Google Chat already did. Slack only; every harness.
 - Fixed: the admin dashboard's event list showed `changed: [object Object], [object Object]` for
   a thread's settings change (`thread_setting_changed`, written when a thread's harness, license,
   model or effort changes from any door). The row now reads like a conversation's settings
