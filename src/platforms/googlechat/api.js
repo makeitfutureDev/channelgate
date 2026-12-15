@@ -40,15 +40,17 @@ const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 export function createChatApi({ auth, fetchImpl = fetch, sleep = delay, attempts = 3, baseDelayMs = 500 } = {}) {
   if (!auth?.token) throw new TypeError("createChatApi requires a Google auth provider");
 
-  async function call(path, { method = "GET", query = null, body = null, raw = false } = {}) {
+  async function call(path, { signal = undefined, method = "GET", query = null, body = null, raw = false } = {}) {
     const url = new URL(`${BASE}/${path}`);
     for (const [k, v] of Object.entries(query || {})) if (v != null) url.searchParams.set(k, String(v));
 
     let lastErr = null;
     for (let attempt = 1; attempt <= attempts; attempt++) {
+      signal?.throwIfAborted();
       const token = await auth.token();
       const res = await fetchImpl(url, {
         method,
+        ...(signal ? { signal } : {}),
         headers: {
           authorization: `Bearer ${token}`,
           ...(body ? { "content-type": "application/json" } : {}),
@@ -139,8 +141,8 @@ export function createChatApi({ auth, fetchImpl = fetch, sleep = delay, attempts
     // One message, for a reaction event that names only the message. chat.bot reaches the app's own
     // messages and the ones addressed to it; the admin-approved chat.app.messages.readonly token
     // also reaches other public messages in a space the app belongs to.
-    async getMessage(messageName) {
-      return call(requireName(messageName, isMessageName, "message"));
+    async getMessage(messageName, { signal } = {}) {
+      return call(requireName(messageName, isMessageName, "message"), { signal });
     },
 
     // The newest public messages of one space (or one of its threads), returned oldest → newest.
