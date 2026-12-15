@@ -589,10 +589,10 @@ test("Teams: stopping a typed reply to an open form saves the person's words, no
   assert.deepEqual(stoppedRequest(h.entry.slug), ["production, and ship on Friday"]);
 });
 
-test("Google Chat: stopping a typed reply to an open form saves the person's words, not the question context", async (t) => {
+test("Google Chat: stopping a typed reply to an open project form saves the person's words, not the question context", async (t) => {
   const h = await googleChat(t, { run: (args: any) => /Friday/.test(args.text) ? untilStopped(args) : Promise.resolve({ content: "ok", engine: "claude" }) });
   await saveSession(h.context.slug, h.context.threadKey, randomUUID(), "claude");
-  await h.connector.askQuestions(h.context, QUESTIONS);
+  await h.connector.askQuestions({ ...h.context, privateAccess: false }, QUESTIONS);
   await h.say("production, ship on Friday");
   await until(() => h.seen.length === 2, "the reply's turn");
   assert.match(h.seen[1].text, REPLY_CONTEXT);
