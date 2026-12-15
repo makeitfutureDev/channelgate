@@ -1,3 +1,4 @@
+import type { ForkBoundary } from "../../gateway/fork-replay.ts";
 // The Slack turn's place in its thread's queue: the accepted message's durable `active_runs` row,
 // the re-entries of a question form's answers and a harness-switch pick, the queued-message card
 // and its private links, the position notice, a full queue, and the lane the shared lifecycle
@@ -42,6 +43,7 @@ export type SlackTurnClient = SlackHistoryClient & {
 export type SlackTurnEvent = { type?: string; channel: string; channel_type?: string; user: string; ts: string; thread_ts?: string; event_ts?: string; team?: string; text?: string; [key: string]: unknown };
 /** A fork's first message re-entering the pipeline (src/slack/thread-fork-batch.js). */
 type SyntheticFork = {
+  forkBoundary?: ForkBoundary;
   threadContext?: string;
   sourceSessionId?: string;
   sourceRunKey?: string;
@@ -327,6 +329,7 @@ export async function withSlackQueue<Result>(
     // message and what lets a replay be resumed after a process death (slack/run-recovery.ts).
     ...(compactPassthrough ? {} : { request: promptForClaude }),
     ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
+    ...(syntheticFork?.forkBoundary ? { forkBoundary: syntheticFork.forkBoundary } : {}),
     ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
     ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
     attachments: attachmentPaths,

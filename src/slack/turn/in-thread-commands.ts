@@ -1,3 +1,4 @@
+import { handoffAfterClear } from "../../gateway/session-handoff.ts";
 // The Slack turn's typed in-thread commands: `stop` / `cancel` / `stop active`, the `pending`
 // words, the personal commands (/home, /dashboard, /call, /my), the commands declared once in the
 // registry (src/gateway/commands.ts, worded by src/slack/command-replies.ts), /compact on a
@@ -253,6 +254,7 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
         const sourceClean = settings.clean;
         if (nativeFork) abortPooled(runKey); // settle the source transcript before cloning
         const sourceUrl = await forkPermalink(client, event.channel, threadKey);
+        const forkBoundary = { threadKey, afterMs: handoffAfterClear(entry.slug, threadKey) };
         let sourceContext = "";
         if (!nativeFork && !sourceClean) {
           sourceContext = await fetchThreadContext(client, { channelId: event.channel, threadTs: threadKey, currentTs: event.ts, botUserId,
@@ -289,7 +291,7 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
           if (queuedForkHandle?.aborted || queuedForkHandle?.controller.signal.aborted || isForceStopping()) return HANDLED;
           await pipeline.processMessageEvent({ ...event, ts: requestTs, thread_ts: forkKey, text: task, files: [] }, client, {
             botUserId, teamId, bypassMention: true, syntheticFork: {
-              sourceSessionId: nativeFork ? sourceId : "", sourceRunKey: runKey, threadContext: sourceContext, fallbackHistory,
+              sourceSessionId: nativeFork ? sourceId : "", sourceRunKey: runKey, threadContext: sourceContext, fallbackHistory, forkBoundary,
               onAccepted: () => { if (queuedForkHandle) clearActiveRun(queuedForkHandle.runId); },
               onSourceForked: () => { if (queuedForkHandle) runQueue.release(runKey, queuedForkHandle); },
             },

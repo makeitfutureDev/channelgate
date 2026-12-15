@@ -1,3 +1,5 @@
+import { getChannelEntry } from "../../config/store.js";
+import { handoffAfterClear } from "../../gateway/session-handoff.ts";
 // Slack thread context for a turn: the earlier messages of a thread replayed as a quoted block the
 // first time the bot is brought into it, the lazy history copy a native fork falls back on, and the
 // cached display names both render. Moved out of src/slack/message-pipeline.js, which still
@@ -148,6 +150,8 @@ export async function fetchThreadReplay(
 
     // Ordinary handoffs exclude the triggering message and later messages. A queued fork also
     // includes bot replies completed while it waited, without copying later human requests.
+    const source = await getChannelEntry(channelId);
+    if (source?.slug) afterMs = Math.max(afterMs, handoffAfterClear(source.slug, threadTs));
     let prior = messages.filter((m) =>
       m.ts && Number(m.ts) > afterMs / 1000 && (Number(m.ts) < Number(currentTs) ||
         (m.user === botUserId && Number(m.ts) < completedReplyCutoff)) &&

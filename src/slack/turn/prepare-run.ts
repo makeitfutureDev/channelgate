@@ -1,3 +1,4 @@
+import { checkForkReplay } from "../../gateway/fork-replay.ts";
 // What a Slack turn does once it owns its thread, before the engine starts: the progress
 // indicator, the Activity row of the thread, the thread replay for a bot pulled into an existing
 // thread (or a switched harness, or a code channel's origin thread), the question forms a typed
@@ -121,6 +122,7 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
   }
   const continuationQuestionId = questionSubmissionId || scheduledQuestions[0]?.id || "";
   const scheduledContinuation = scheduledQuestions.length > 0 || Boolean(questionSubmissionId && getQuestion(questionSubmissionId)?.sessionThreadKey);
+  checkForkReplay(entry.slug, syntheticFork?.forkBoundary);
   let threadContext = threadClean ? "" : syntheticFork?.threadContext || "";
   // Files earlier thread messages already saved, named to the engine only if its session starts
   // fresh (gateway/run-attempts/attempt.ts): the root's file this message carried, plus — when the
@@ -188,6 +190,7 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
     text: textForRun,
     ...(compactPassthrough ? {} : { request: input.promptForClaude }),
     ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
+    ...(syntheticFork?.forkBoundary ? { forkBoundary: syntheticFork.forkBoundary } : {}),
     ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
     ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
     attachments: attachmentPaths,

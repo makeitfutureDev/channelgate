@@ -1,3 +1,4 @@
+import { checkRecoveredReplay, type ForkBoundary } from "../gateway/fork-replay.ts";
 // Slack's restart recovery: the turns a gateway restart interrupted are run again from their
 // durable `active_runs` rows (gateway/active-runs.js is the store and the boot snapshot; this file
 // is the replay). Slack Socket Mode never redelivers a message it already handed over, so the row
@@ -93,6 +94,7 @@ export interface StoredRun {
   questionSubmissionId?: string;
   runtimeOverrides?: unknown;
   forkSourceSessionId?: string;
+  forkBoundary?: ForkBoundary;
   forkFallback?: { sourceThreadTs?: string };
   queuedFork?: { event: unknown; botUserId?: string; teamId?: string };
   replySaved?: boolean;
@@ -559,6 +561,7 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
           return handledMessage();
         }
       }
+      checkRecoveredReplay(rec);
       return { request: {
         channelId: rec.channelId,
         authorId: rec.authorId,

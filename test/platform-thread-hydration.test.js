@@ -170,3 +170,38 @@ test("Slack native handoff respects the saved cursor and the incoming message", 
   assert.match(ctx, /12\.002/);
   assert.doesNotMatch(ctx, /12\.00[13]/);
 });
+
+test("eager and queued Slack forks read only source messages after its last clear", async () => {
+  const { markHandoffClear } = await import("../src/gateway/session-handoff.ts");
+  const { upsertChannelEntry } = await import("../src/config/store.js");
+  const { fetchThreadContext, forkFallbackContextGetter } = await import("../src/slack/turn/thread-context.ts");
+  const channelId = "C_FORK_CLEAR_SOURCE", threadTs = "12.000", currentTs = "12.003";
+  const { slug } = await upsertChannelEntry(channelId, { name: "Fork source clear" });
+  markHandoffClear(slug, threadTs, 12001);
+  const client = {
+    conversations: { replies: async () => ({ messages: [
+      { ts: "12.001", user: "U", text: "cleared-secret" },
+      { ts: "12.002", user: "U", text: "permitted-successor" },
+    ] }) },
+    users: { info: async () => ({}) },
+  };
+  const lazy = forkFallbackContextGetter(client, { channelId, fallback: { sourceThreadTs: threadTs, currentTs } });
+  for (const excerpt of [await lazy(), await fetchThreadContext(client, { channelId, threadTs, currentTs, botUserId: "B" })]) {
+    assert.match(excerpt, /permitted-successor/);
+    assert.doesNotMatch(excerpt, /cleared-secret/);
+  }
+  markHandoffClear(slug, threadTs, 12002);
+  assert.equal(await lazy(), "");
+});
+
+test("saved fork excerpts and accepted runs cannot cross a later source or destination clear", async () => {
+  const { markHandoffClear } = await import("../src/gateway/session-handoff.ts");
+  const { checkRecoveredReplay } = await import("../src/gateway/fork-replay.ts");
+  const rec = { slug: "saved-fork-clear", threadKey: "child", startedAt: 3500, forkBoundary: { threadKey: "source", afterMs: 2000 } };
+  markHandoffClear(rec.slug, "source", 2000);
+  assert.doesNotThrow(() => checkRecoveredReplay(rec));
+  markHandoffClear(rec.slug, "source", 4000);
+  assert.throws(() => checkRecoveredReplay(rec), /source thread was cleared/);
+  markHandoffClear(rec.slug, "child", 4500);
+  assert.throws(() => checkRecoveredReplay({ ...rec, forkBoundary: undefined }), /predates/);
+});
