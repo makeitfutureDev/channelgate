@@ -2,6 +2,14 @@
 
 ## 0.7.3 — in development
 
+- Fixed: the admin dashboard's event list showed `changed: [object Object], [object Object]` for
+  a thread's settings change (`thread_setting_changed`, written when a thread's harness, license,
+  model or effort changes from any door). The row now reads like a conversation's settings
+  change, one `key: before → after` per setting (for example `runtime.effort: low → —`), followed
+  by the thread, the door and the source. Any other list of objects in an event (the egress
+  row's `swapped` and `refused` secrets, `ssh_session_start`'s `secrets`, `run_mcp_dropped`'s
+  `dropped`) now shows each object's fields instead of `[object Object]`. Dashboard only; every
+  chat system and harness.
 - Fixed: the admin API's conversation save (`PUT /api/channels/:id/meta`, `PUT /api/dms/:id`)
   answered 200 to `{"effort": null}`, `{"model": null}` or `{"engine": null}` and kept the stored
   value, so a script believed it had cleared something it had not. An explicit `null` on these

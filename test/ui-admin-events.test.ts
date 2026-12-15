@@ -37,6 +37,32 @@ test("a channel policy change reads as key: before → after, and a truncated li
     "allowedUsers: 3 → 412 entries");
 });
 
+test("a session's settings change reads as key: before → after per setting, never [object Object]", () => {
+  // The row src/gateway/settings/audit.ts writes when a Slack model picker clears a thread's runtime.
+  const line = events.describeEvent({
+    ts: "2026-12-14T10:00:00.000Z", event: "thread_setting_changed", channel: "C1", slug: "acme", author: "U1",
+    thread: "1797296368.003939", door: "menu", source: "slack-runtime-picker",
+    changed: [
+      { key: "runtime.harness", from: "codex", to: "" },
+      { key: "runtime.license", from: ["codex"], to: [] },
+      { key: "runtime.model", from: "gpt-6.2-astra", to: "" },
+      { key: "runtime.effort", from: "low", to: "" },
+    ],
+  });
+  assert.equal(line, "runtime.harness: codex → — · runtime.license: codex → (none) · runtime.model: gpt-6.2-astra → — · runtime.effort: low → — · thread: 1797296368.003939 · door: menu · source: slack-runtime-picker");
+  assert.doesNotMatch(line, /object Object/);
+  assert.equal(events.describeEvent({ event: "thread_setting_changed", changed: [{ key: "runtime.effort", from: "low", to: "high" }] }), "runtime.effort: low → high");
+});
+
+test("a list of objects in any other field reads as its objects, never [object Object]", () => {
+  // run_mcp_dropped's `dropped`, the egress row's `swapped` / `refused`, ssh_session_start's `secrets`.
+  const line = events.describeEvent({ event: "run_mcp_dropped", origin: "voice_call", dropped: [{ name: "crm", reason: "unsupported transport" }, { name: "docs" }] });
+  assert.equal(line, 'origin: voice_call · dropped: {"name":"crm","reason":"unsupported transport"}, {"name":"docs"}');
+  assert.equal(events.eventValue([{ name: "A", scope: "personal" }, "plain", null]), '{"name":"A","scope":"personal"}, plain, —');
+  assert.equal(events.eventValue(["deploy", "review"]), "deploy, review");
+  assert.doesNotMatch(events.describeEvent({ event: "egress", host: "example.com", swapped: [{ name: "TOKEN_NAME", scope: "personal" }], refused: [] }), /object Object/);
+});
+
 test("other kinds fall back to their own fields, and an unknown kind still reads", () => {
   assert.equal(
     events.describeEvent({ ts: "2026-09-06T10:00:00.000Z", event: "secret_reveal_rejected", scope: "settings", field: "adminPassword", id: "", actor: "admin-ui", reason: '"adminPassword" is not revealable' }),

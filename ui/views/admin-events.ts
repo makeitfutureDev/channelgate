@@ -80,9 +80,14 @@ export function isAdminEvent(event: Partial<AuditEvent> | null | undefined): boo
 // Already shown in their own columns, or structural.
 const SKIP_FIELDS = new Set(["ts", "event", "channel", "author", "slug", "actor", "keys", "changes"]);
 
+// An element of a list that is itself an object (a session's `changed` entries, the egress row's
+// `swapped` / `refused` secrets, `ssh_session_start`'s `secrets`, `run_mcp_dropped`'s `dropped`)
+// reads the way a lone object does. A plain `join` would print each as "[object Object]".
 export function eventValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
-  if (Array.isArray(value)) return value.length ? value.join(", ") : "(none)";
+  if (Array.isArray(value)) {
+    return value.length ? value.map((item) => eventValue(item)).join(", ") : "(none)";
+  }
   if (typeof value === "boolean") return value ? "on" : "off";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
@@ -90,16 +95,32 @@ export function eventValue(value: unknown): string {
 
 interface Change { from?: unknown; to?: unknown; fromCount?: unknown; toCount?: unknown; truncated?: unknown }
 
+// One setting's move, `key: before → after`, or the counts of a list the writer truncated.
+function changeLine(key: string, change: Change | null | undefined): string {
+  return change && typeof change === "object" && "truncated" in change
+    ? `${key}: ${change.fromCount} → ${change.toCount} entries`
+    : `${key}: ${eventValue(change?.from)} → ${eventValue(change?.to)}`;
+}
+
 // The one-line "what happened" for a row. A channel policy change gets the real detail,
 // `key: before → after`, because that IS the event; everything else falls back to its own fields.
 export function describeEvent(event: Partial<AuditEvent> = {}): string {
   const changes = event.changes;
   if (event.event === "channel_meta_changed" && changes && typeof changes === "object") {
     return Object.entries(changes as Record<string, Change | null>)
-      .map(([key, change]) => (change && typeof change === "object" && "truncated" in change
-        ? `${key}: ${change.fromCount} → ${change.toCount} entries`
-        : `${key}: ${eventValue(change?.from)} → ${eventValue(change?.to)}`))
+      .map(([key, change]) => changeLine(key, change))
       .join(" · ");
+  }
+  // One session's runtime (src/gateway/settings/audit.ts): `changed` is a list of
+  // { key, from, to }, read the same way, then the row's own fields (thread, door, source).
+  const changed = event.changed;
+  if (event.event === "thread_setting_changed" && Array.isArray(changed)) {
+    const moved = changed
+      .filter((change): change is Change & { key?: unknown } => Boolean(change) && typeof change === "object")
+      .map((change) => changeLine(String(change.key ?? ""), change));
+    const rest = Object.entries(event).filter(([key]) => key !== "changed" && !SKIP_FIELDS.has(key))
+      .map(([key, value]) => `${key}: ${eventValue(value)}`);
+    return [...moved, ...rest].join(" · ");
   }
   // A skill's governance switches: `skill: flag before → after, …` per skill, then the door.
   if (event.event === "skill_governance_changed" && changes && typeof changes === "object") {

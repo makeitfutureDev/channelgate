@@ -11,6 +11,43 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Admin events: a thread's settings change reads as text (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). The admin dashboard's event list (`ui/views/admin-events.ts`, used by
+the admin Activity page) rendered a `thread_setting_changed` row as
+`changed: [object Object], …`: `eventValue` joined an array with `join(", ")`, and only
+`channel_meta_changed` had a `key: before → after` reading. Now each entry of `changed` reads
+`key: before → after` (empty `—`, an empty list `(none)`), then the row's other fields, and every
+array element is rendered as a lone value is, so no list of objects (egress `swapped` /
+`refused`, `ssh_session_start` `secrets`, `run_mcp_dropped` `dropped`) shows `[object Object]`.
+Engine-independent: the view renders a stored row; the harness only supplies the values, and the
+row is the same for a change from Slack, Microsoft Teams, Google Chat, Activity or voice.
+Dashboard-only release. Proposed QA registry case `ADMIN-EVENTS-CHANGED-01`.
+
+```sh
+node scripts/run-tests.mjs test/ui-admin-events.test.ts test/admin-events-view.test.js
+npm run build:ui && node scripts/check-ui-release.mjs && npm run check:static
+```
+
+- [x] `test/ui-admin-events.test.ts`: the recorded live row (harness, license, model and effort
+  cleared from the Slack model picker) reads
+  `runtime.harness: codex → — · runtime.license: codex → (none) · runtime.model: gpt-6.2-astra → — · runtime.effort: low → — · thread: … · door: menu · source: slack-runtime-picker`
+  with no `[object Object]`. Fails before the fix.
+- [x] Same file: `run_mcp_dropped`'s `dropped` list and an egress row's `swapped` list read as
+  their objects' fields; an array of objects, text and `null` reads `{…}, plain, —`. Fails
+  before the fix.
+- [x] Same file and `test/admin-events-view.test.js`: the channel policy change's
+  `key: before → after` and truncated-count lines, and the legacy module's parity cases, are
+  unchanged.
+- [ ] Live, engine-independent (`ADMIN-EVENTS-CHANGED-01`): on the gateway under test, in a QA
+  Slack channel thread the bot has answered, open the model picker (`/model`) and change just
+  this thread's effort (for example from *low* to *high*). Then sign in to the admin dashboard
+  as an organization admin, open Activity, choose "Show all events" and find the newest
+  `thread_setting_changed` row for that channel. Expected: its text reads
+  `runtime.effort: low → high · thread: <thread ts> · door: … · source: …` (one
+  `key: before → after` per changed setting) and nowhere contains `[object Object]`. Pass when
+  both hold.
+
 ## Admin API: `null` on a runtime key clears it (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "`null` clears, a key left out is kept (0.7.3)" under the
