@@ -55,7 +55,7 @@ export const APPROVAL_LINK_TTL_MS = 30 * 60 * 1000;
 
 // What a link may do, per kind of card. `scope` only means something for a permission approval.
 export const APPROVAL_LINK_KINDS = Object.freeze(["approval", "thread_choice"]);
-export const APPROVAL_LINK_ACTIONS = Object.freeze(["approve", "deny", "steer", "queue", "cancel"]);
+export const APPROVAL_LINK_ACTIONS = Object.freeze(["approve", "deny", "steer", "queue", "merge", "cancel"]);
 export const APPROVAL_LINK_SCOPES = Object.freeze(["", "once", "thread", "forever"]);
 // The card link rung's kind. Its actions are the card action router's closed names and its scope
 // field is the platform id, both checked here rather than against the two lists above.

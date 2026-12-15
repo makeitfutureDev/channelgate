@@ -34,7 +34,7 @@ test("the docs never say Slack asks before queueing a busy-thread message", () =
 
 test("the parity pages record Added to queue on Teams and Google Chat, because both post the shared card", () => {
   const card = read("src/platforms/queue-choice.ts");
-  assert.match(card, /export function queuedCard\([^)]*\{ acknowledge = true \}/, "Added to queue is on unless a caller leaves it out");
+  assert.match(card, /export function queuedCard\([^)]*\{ acknowledge = true(?:, merge = false)? \}/, "Added to queue is on unless a caller leaves it out");
   for (const file of ["src/platforms/msteams/queue-controls.js", "src/platforms/googlechat/queue-controls.js"]) {
     assert.match(read(file), /queuedCard\(position, queueRef\(queuedEvent\)\)/, `${file} posts the card with Added to queue`);
   }

@@ -54,7 +54,7 @@ type Capabilities = Readonly<Record<string, unknown>> | null | undefined;
 // are their owners' (platforms/question-forms.ts, platforms/harness-switch-choice.ts,
 // platforms/queue-choice.ts QUEUE_LINK_ACTIONS); test/card-link-rung.test.ts holds them together.
 export const CARD_LINK_ACTIONS: readonly string[] = Object.freeze(["questions.submit", "questions.cancel", "harness.switch", "harness.retry",
-  "queue.steer", "queue.cancel"]);
+  "queue.merge", "queue.steer", "queue.cancel"]);
 
 const actionButtons = (card: UiCard): UiActionButton[] => card.actions.filter((button): button is UiActionButton => button.kind === "action");
 

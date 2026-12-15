@@ -9,6 +9,7 @@
 // card's posting and retirement, the signed thread_choice links, and the buttons of cards posted
 // before 0.7.3 (`cg_busy_thread_*`), which reach the same decision. A record from before queued
 // cards (0.7.0: "ask first", the message never ran) re-enters nothing: it answers that it expired.
+import { canMergeQueuedRun, mergeQueuedRun } from "../gateway/queued-run-merge.ts";
 import { runQueue } from "./message-lifecycle.js";
 import { pooledBusy, interruptPooled } from "../engines/session-pool.js";
 import { retireApprovalLinkTokens } from "../gateway/approval-link-tokens.js";
@@ -62,6 +63,14 @@ const slackQueueStore = {
     return { kind: RUN_CHOICE_LANE, eventId, status: runQueue.isQueued(record.runKey, record.queuedRunId) ? "queued" : "started",
       conversationId: record.channelId || record.event?.channel || "", sessionKey: record.runKey,
       authorId: record.authorId || record.event?.user || "", targetRunId: record.targetRunId || "" };
+  },
+  canMergeQueuedEvent({ eventId }) {
+    const record = queuedRecord(eventId);
+    return Boolean(record && canMergeQueuedRun(record.runKey, record.queuedRunId));
+  },
+  mergeQueuedEvent({ eventId }) {
+    const record = queuedRecord(eventId);
+    return Boolean(record && mergeQueuedRun(record.runKey, record.queuedRunId));
   },
   cancelQueuedEvent({ eventId }) {
     const record = queuedRecord(eventId);
@@ -172,7 +181,7 @@ export function auditRunChoiceAdmin(record, responderId, choiceId, choice) {
 // surface without working buttons has no other way to answer, and automation cannot click. The
 // card's own ownership rule ("only the sender of THAT message may choose") is preserved by
 // construction — the links are minted for, and delivered only to, that sender.
-export async function deliverBusyThreadChoiceLinks(client, choiceId, { channelId, threadTs = "", userId } = {}) {
+export async function deliverBusyThreadChoiceLinks(client, choiceId, { channelId, threadTs = "", userId, merge = false } = {}) {
   try {
     const baseUrl = approvalLinkBase({ capabilities: slackAdapter.capabilities, requester: userId });
     if (!baseUrl || !client || !userId) return [];
@@ -183,6 +192,7 @@ export async function deliverBusyThreadChoiceLinks(client, choiceId, { channelId
       requester: userId,
       // Added to queue needs no link: the message is already queued.
       choices: [
+        ...(merge ? [{ action: "merge", scope: "", label: "Merge to previous queue" }] : []),
         { action: "steer", scope: "", label: "Steer Conversation" },
         { action: "cancel", scope: "", label: "Cancel Request" },
       ],
@@ -286,17 +296,18 @@ export async function postQueuedMessageControls(client, { event, runKey, runId, 
   let id;
   try {
     id = busyThreadChoices.create({ event, runKey, queuedRunId: runId, targetRunId });
+    const merge = canMergeQueuedRun(runKey, runId);
     const card = await client.chat.postMessage({
       channel: event.channel,
       ...(threadTs ? { thread_ts: threadTs } : {}),
-      ...renderUiBlocks(queuedCard(runQueue.count(runKey) - 1, queueRef({ kind: RUN_CHOICE_LANE, eventId: id }))),
+      ...renderUiBlocks(queuedCard(runQueue.count(runKey) - 1, queueRef({ kind: RUN_CHOICE_LANE, eventId: id }), { merge })),
     });
     // Stop may have retired the record during the Slack write. Do not resurrect its controls.
     if (!busyThreadChoices.noteCard(id, card.ts) || !runQueue.isQueued(runKey, runId)) {
       busyThreadChoices.discard(id);
       await client.chat.delete?.({ channel: event.channel, ts: card.ts }).catch(() => {});
     } else {
-      await deliverBusyThreadChoiceLinks(client, id, { channelId: event.channel, threadTs, userId: event.user });
+      await deliverBusyThreadChoiceLinks(client, id, { channelId: event.channel, threadTs, userId: event.user, merge });
     }
   } catch {
     if (id) busyThreadChoices.discard(id);
@@ -343,7 +354,7 @@ async function applyQueuedMessageChoice({ choiceId, record, choice, client, chan
       else if (client?.chat?.update) {
         await client.chat.update({ channel: where, ts: messageTs, ...(answer.final
           ? renderUiNoticeBlocks(uiNotice(result.replace.title, result.replace.text))
-          : renderUiBlocks(stillQueuedCard(answer.text, queueRef(event)))) }).catch(() => {});
+          : renderUiBlocks(stillQueuedCard(answer.text, queueRef(event), answer.merge === true))) }).catch(() => {});
       }
     }
     return queueChoiceSummary(answer, choice);

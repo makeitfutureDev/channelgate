@@ -273,8 +273,9 @@ function threadTitleFrom(text: string, fileCount = 0) {
 }
 
 export async function withSlackQueue<Result>(
-  turn: SlackTurn, { promptForClaude, attachmentPaths, provenance }: SlackQueueInput, start: (lane: SlackLane) => Promise<Result>,
+  turn: SlackTurn, input: SlackQueueInput, start: (lane: SlackLane) => Promise<Result>,
 ): Promise<Result | undefined> {
+  const { promptForClaude, attachmentPaths, provenance } = input;
   const { client, event, entry, meta, threadKey, replyTs, threadOpts, runKey, prompt, compactPassthrough, shortcutRuntimeOverrides } = turn;
   const {
     teamId = "", dedupeTrigger,
@@ -329,8 +330,11 @@ export async function withSlackQueue<Result>(
     ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
     ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
     attachments: attachmentPaths,
+    mergeable: !compactPassthrough && !questionSubmissionId && !engineChoiceId && !syntheticFork
+      && !shortcutRuntimeOverrides && !turn.engineSwitched && !turn.options.reactionId && !turn.options.queuedForkHandle,
     startedAt: Date.now(),
   };
+  if (acceptedRun.mergeable) handle.queuedInput = acceptedRun;
   if (questionSubmissionId) {
     const accepted = onQuestionSubmissionAccepted?.({ runId, rec: acceptedRun });
     if (!accepted) throw new Error("These answers have already been submitted or the questions were cancelled.");
@@ -384,6 +388,14 @@ export async function withSlackQueue<Result>(
     // row so boot recovery can replay it instead of losing a queued message at the drain edge.
     if (handle.aborted) finishActiveRun(runId);
     return;
+  }
+
+  // A merge updates the producer payload while this runner waits. Read it only after promotion.
+  if (acceptedRun.mergeable) {
+    input.promptForClaude = acceptedRun.request || promptForClaude;
+    input.attachmentPaths = acceptedRun.attachments;
+    handle.stoppedPrompt = input.promptForClaude;
+    handle.attachments = input.attachmentPaths;
   }
 
   // Workspace user directory (name → id), so "@Display Name" in the reply becomes a real mention.

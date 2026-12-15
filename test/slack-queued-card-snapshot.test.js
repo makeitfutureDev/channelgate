@@ -147,8 +147,9 @@ test("a message in a busy Slack thread is queued with the same card, links and d
       { type: "section", text: { type: "mrkdwn", text: line } },
       { type: "actions", elements: [
         button("queue.queue", 0, "Added to queue", "primary"),
-        button("queue.steer", 1, "Steer Conversation"),
-        button("queue.cancel", 2, "Cancel Request", "danger"),
+        ...(position > 1 ? [button("queue.merge", 1, "Merge to previous queue")] : []),
+        button("queue.steer", position > 1 ? 2 : 1, "Steer Conversation"),
+        button("queue.cancel", position > 1 ? 3 : 2, "Cancel Request", "danger"),
       ] },
     ],
   });
@@ -160,13 +161,14 @@ test("a message in a busy Slack thread is queued with the same card, links and d
   // The private links go to the tester only, in the thread, with Steer and Cancel (no Add to Queue).
   const links = client.ephemeral.map((m) => ({ channel: m.channel, user: m.user, thread_ts: m.thread_ts, text: normalizeLinks(m.text) }));
   assert.equal(links.length, 2);
-  assert.deepEqual(links[0], links[1]);
+  assert.deepEqual({ ...links[1], text: links[1].text.replace(/• \*Merge to previous queue\* — [^\n]+\n/, "") }, links[0]);
   assert.deepEqual(links[0], EXPECTED_LINKS);
 
   // The queued message is durable from acceptance: boot recovery replays it.
   const row = listActiveRuns().find((r) => r.id === `${runKey}::7100.002`);
   assert.ok(row, "the queued message has a durable row");
-  const { startedAt, ...stable } = row;
+  const { startedAt, mergeable, ...stable } = row;
+  assert.equal(mergeable, true);
   assert.equal(typeof startedAt, "number");
   assert.deepEqual(stable, EXPECTED_ROW);
 

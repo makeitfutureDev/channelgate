@@ -11,6 +11,28 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Merge waiting Slack messages (0.7.3, 2026-12-15)
+
+- Automated: `test/queued-run-merge.test.ts` checks ordered text/files, durable source retirement,
+  native redelivery fences, unchanged active run/FIFO, same-author adjacency, incompatible requests,
+  rollback on receipt failure, and shared restart reservation payloads. Both engine integrations
+  in `test/busy-thread-choice.test.js` exercise the real card router, stranger refusal, one combined
+  engine launch and source redelivery. Card snapshots cover green default, Merge second, and links.
+- [ ] `QCARD-SLACK-MERGE`, each with Claude Code and Codex: in a disposable private Worker + Auto
+  test channel, as an approved member, start a new thread with “Run `sleep 90`, then reply
+  ACTIVE-DONE.” While it runs, send “My draft contains FIRST-QUEUE; repeat the full draft when
+  done.”, then “Add SECOND-QUEUE to that same draft.” The first waiting card has the usual three
+  buttons; the next has Added to queue (green), Merge to previous queue, Steer Conversation,
+  Cancel Request. Press Merge on the newer card. Pass: confirmation, active finishes normally,
+  then exactly one successor receives both texts in order; attachment variants preserve both files.
+- [ ] `QCARD-SLACK-MERGE-GUARDS`, each with Claude Code and Codex: repeat with a second member's
+  click (private refusal, unchanged queue); let the predecessor start before clicking the older
+  Merge control (source stays queued); put another sender immediately before source (no cross-author
+  merge). On the disposable testing gateway, merge then restart before target starts. Pass: target
+  recovers once with all content and source never replays. Preserve engine configuration, exact
+  thread URL, screenshots and choice audit. The registry holds private fixture names and tester
+  instructions. Live checks remain unexecuted; no release acceptance is claimed here.
+
 ## A member asking for an admin-only gateway action is told an admin can ask for it here (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "The gateway lists only the tools the caller can use",

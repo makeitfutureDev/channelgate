@@ -333,7 +333,7 @@ export function reserveRecoveryRuns(stale = []) {
     if (receipt?.state === "cancelled" || rec.replySaved || hasSavedTurnAnswer(id)) { finishActiveRun(id); continue; }
     const handle = { aborted: false, controller: new AbortController(), authorId: rec.authorId,
       origin: rec.origin || "slack_foreground", channelId: rec.channelId, threadKey: rec.reactionThreadTs || rec.slackThreadTs || rec.threadKey,
-      durable: true, recovery: true, runId: id };
+      durable: true, recovery: true, runId: id, queuedInput: rec.mergeable ? rec : undefined };
     recordActiveRun(id, { ...rec, id, recoveryPending: true });
     // Attach rejection handling immediately: a full queue must not produce an unhandled rejection
     // while Slack is still connecting. The replay reports it through its normal failure path.

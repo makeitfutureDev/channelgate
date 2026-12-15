@@ -127,6 +127,7 @@ const clip = (value, max = 1_600) => {
 const ACTION_LABEL = {
   approve: { once: "Approve once", thread: "Approve for this thread", forever: "Approve forever (this channel)" },
   deny: { "": "Deny" },
+  merge: { "": "Merge this message into the previous queued request" },
   steer: { "": "Steer the conversation with this message" },
   queue: { "": "Add this message to the queue" },
   cancel: { "": "Cancel this message" },

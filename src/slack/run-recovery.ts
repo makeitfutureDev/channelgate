@@ -386,7 +386,7 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
   const stopped = () => handle.aborted || (handle.controller.signal.aborted && !handle.steered && !forceStopping());
   // The request as the person made it: what a stop of this replay saves for the thread's next
   // message, and what makes the turn one the automatic resume may continue.
-  const request = !delegated && typeof rec.request === "string" ? rec.request : "";
+  let request = !delegated && typeof rec.request === "string" ? rec.request : "";
   const retireControls = async () => {
     const { retireQueuedMessageControls } = await import("./busy-thread-choice.js");
     await retireQueuedMessageControls(id, client);
@@ -500,6 +500,7 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
       const status = lane.status;
       status?.onEvent?.({ kind: "engine_note", text: "waiting to resume after gateway restart" });
       const queueError = await acquired;
+      if (!delegated && typeof rec.request === "string") request = rec.request;
       if (!forceStopping() || handle.aborted || lane.isTerminal()) await retireControls();
       if (queueError) throw queueError;
       // A stop of this replay saves the person's request for the thread's next message, as a
