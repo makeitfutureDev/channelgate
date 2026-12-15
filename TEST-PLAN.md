@@ -1,5 +1,16 @@
 # ChannelGate — Test Plan
 
+## Recover a Google Chat reply when thread listing needs approval
+
+- **Each harness (Claude and Codex).** In a test space without approval to list messages, address
+  the bot in a thread, record its public answer, then start a replacement native session in that
+  thread and ask a follow-up that depends on the earlier answer. Verify the replay includes that
+  answer, respects the current author’s permissions, and excludes deleted, private, unrelated,
+  and post-trigger messages. After a session clear the next handoff omits all pre-clear messages.
+- **Automated regression.** Run `node --test test/googlechat-history.test.js test/platform-thread-hydration.test.js`.
+  Verify the bot can read a recorded answer by ID while the general history reader reports its
+  missing listing permission. Validate the recovery bounds for the chat reader and Slack.
+
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 
 Automated:
