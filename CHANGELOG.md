@@ -2,6 +2,24 @@
 
 ## 0.7.3 — in development
 
+- Fixed: a channel member who asked to restart the gateway was told to ask "someone with access
+  to the host" and given a `systemctl` command, or pointed at the admin dashboard, instead of
+  being told that restarting needs an organization admin who can ask for it in the conversation.
+  The agent of anyone who is not an organization admin is now told that restarting or updating
+  the gateway, the product license key and changes to the operating manual are an admin's, and to
+  answer that an admin can ask for it here, with no shell or host command; the operating manual
+  says the same where it describes restarts and updates. An admin's agent is not told this. Every
+  chat system and harness.
+- Fixed: "show the skills here" answered from one page of the whole skill catalog (the 60 most
+  used) and could leave out a skill active in the conversation. The catalog list without a search
+  now starts with the skills active in this conversation (what "show this conversation's skills"
+  lists for the same person), and a cut page says how many more there are and how to see them.
+  Every chat system and harness.
+- Fixed: with Claude Code, "make me a short feedback form with three questions" wrote an HTML file
+  and described it instead of posting a question card. The operating manual's short description,
+  the part of it Claude Code always sees, now says near its start that a request for a form,
+  survey or questionnaire gets a real question card (`ask_questions`), not a file. Only where the
+  chat system can answer a question form; every harness.
 - Fixed: with Claude Code, asking "which settings does this conversation have?" got an answer
   from the switch list in the agent's instructions instead of the full list with who may change
   each setting, "work in <folder> from now on" ran a `cd` in the container instead of changing the

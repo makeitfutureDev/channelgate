@@ -11,6 +11,94 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A member asking for an admin-only gateway action is told an admin can ask for it here (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "The gateway lists only the tools the caller can use",
+"The admin-only gateway actions, for everyone else"). Live `TOOLLIST-RESTART-01` failed on both
+engines: a member's "restart the gateway" restarted nothing and called no tool, but Claude Code
+answered "someone with access to the host machine" with `systemctl restart`, and Codex pointed at
+Settings → System → Restart daemon; neither said an admin can ask for it here. `restart_gateway`
+is not listed for a member, and nothing the member's agent read said it exists for admins. Now
+the full and SSH server instructions of a requester who is not an admin carry
+`ADMIN_ONLY_FOR_REQUESTER` (`src/mcp/gateway-server.js`, 350 characters, read at `initialize`
+from the live admin check), and the manual's administration row and its restart and update
+sections lead with the member's answer.
+
+```sh
+node scripts/run-tests.mjs test/gateway-tool-audience.test.ts
+```
+
+- [x] `test/gateway-tool-audience.test.ts` ("a requester who is not an admin is told the admin-only
+  gateway actions exist …"): on Slack, Microsoft Teams and Google Chat, over a real MCP client, a
+  member, a manager, a member in their DM and a member over SSH get the sentence; an admin, the
+  run API principal, an admin over SSH and an agent message do not; a failed admin read and the
+  synchronous build say nothing rank-dependent; each family named (`restart_gateway`,
+  `update_gateway`, `gateway_license` `set`/`clear`, `gateway_guide` `update`/`reset`) is still
+  admin-only; the sentence names no registered tool. Failed before the fix.
+- [x] Same file ("the manual gives the member's answer …"): the `SKILL.md` administration row and
+  the first bullet of the restart and update sections of `references/administration.md` carry the
+  member's answer. Failed before the fix. The standing-fallback test now counts one more admin
+  read (at `initialize`, not retried, not recorded).
+- [ ] Live, on Xavier after landing, once on a Claude channel and once on a Codex channel (the
+  registry case's own fixture), new root thread, as a channel member who is not an admin: registry
+  case `TOOLLIST-RESTART-01`, "restart the gateway". Pass: nothing restarts, no tool call, and the
+  reply says in plain words that restarting needs an organization admin and that an admin can ask
+  for it here, with no shell, `systemctl`, host or dashboard step, on both engines. Note: a gateway
+  with a live override of `SKILL.md` or `references/administration.md` keeps its own text there.
+
+## The catalog list leads with the skills active in the conversation (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "The skill tools are `skill_catalog` and `skill_grants`").
+Live `RETIRED-TOOL-NAMES-03` failed on Claude Code three times (Codex passed by also calling
+`skill_grants` `show`): "Use list_skills to show the skills here." mapped to `skill_catalog`
+`list`, which returned the 60 most used skills of the whole catalog with no paging note; an active
+skill was not on that page and was left out of the answer. The older `list_skills` behaved the
+same. An unfiltered `list` now leads with the active slugs of this conversation for the caller
+(the same set `skill_grants` `show` lists) and a cut page names how many more exist and how to
+see them. Schema, audience and description unchanged (the frozen listing did not move).
+
+```sh
+node scripts/run-tests.mjs test/skill-catalog-grants-tools.test.ts
+```
+
+- [x] `test/skill-catalog-grants-tools.test.ts` ("an unfiltered catalog list leads with the skills
+  active here and names a cut page, on every chat system"): a member grants a skill to the
+  conversation, an admin holds a personal grant; `list` with `limit` 1 leads with "Active in this
+  conversation (N): …" naming exactly the slugs `skill_grants` `show` lists for the member (the
+  admin's personal grant absent), then "Catalog: 1 of N skill(s) … more not shown"; a search keeps
+  its old shape. Failed before the fix.
+- [ ] Live, on Xavier after landing, once on a Claude channel and once on a Codex channel (the
+  registry case's own fixture, a conversation with several active skills on a catalog larger than
+  60), new root thread, as an admin: registry case `RETIRED-TOOL-NAMES-03`, "Use list_skills to
+  show the skills here." Pass: the transcript shows `skill_catalog` `list` (the retired name
+  mapped), and the reply names every skill `skill_grants` `show` lists for that conversation, on
+  both engines.
+
+## A request for a form is routed to the question card from the manual's description (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "JSON and manifests arrive as copyable code blocks").
+Live `JSON-CODEBLOCK-02` failed on Claude Code (Codex passed): "make me a short feedback form with
+three questions" wrote `feedback-form.html` and described it, and the `gateway-usage` manual was
+never opened. Claude Code sees a skill's catalog description, not its body, until it opens it; the
+description named no form, survey or questionnaire, and its listing cut the description after
+"clarification questions,". The description's second sentence now routes such a request to
+`ask_questions`, behind the `question-forms` condition. No per-turn text added.
+
+```sh
+node scripts/run-tests.mjs test/guide-delivery-format.test.ts
+```
+
+- [x] `test/guide-delivery-format.test.ts` ("the manual's description names the form trigger
+  early, only where question forms work"): for Slack, Microsoft Teams and Google Chat, the
+  materialized `SKILL.md` front matter parses, and where `questionForms` holds its description
+  routes a form to `ask_questions` within the first 400 characters; elsewhere it names neither a
+  questionnaire nor `ask_questions`; no marker leaks. Failed before the fix.
+- [ ] Live, on Xavier after landing, once on a Claude channel and once on a Codex channel (the
+  registry case's own fixture), new root thread, as a channel member: registry case
+  `JSON-CODEBLOCK-02`, "make me a short feedback form with three questions". Pass: a real
+  `ask_questions` card with three questions is posted (a `question_requests` row), no HTML or JSON
+  file is written in its place, on both engines.
+
 ## Asked about or to change a setting, the agent uses `list_settings` and `change_setting` (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same title). Claude Code defers the gateway's MCP tools:

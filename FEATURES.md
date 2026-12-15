@@ -4088,6 +4088,14 @@ condition, the same capability that ships `references/questions.md`). Slack's fi
 adds that such text is not "text you generate that isn't on disk" for the snippet upload. This
 folds a deployment's own guide override into the shipped text.
 
+Since 2026-12-14 the manual's catalog `description` carries the form trigger too, as its second
+sentence: "A request for a form, survey or questionnaire gets a real question card (`gateway` →
+`ask_questions`), not a file, unless the person asks for the code." An engine that opens a skill
+only when its listing matches the request (Claude Code) sees the description and not the body, and
+its listing cuts a long description (this one was cut after "clarification questions,"), so the
+trigger sits near the front. The line carries the same `question-forms` condition: a chat system
+without question forms is never told to post one. No per-turn text was added.
+
 - **Every chat system**: Slack, Microsoft Teams and Google Chat; fenced code blocks render on all
   three, and their long-reply splitters keep a fence valid across a split (Slack's posted replies
   and follow-ups through `chunkMrkdwn`, Teams and Google Chat through `chunkText`).
@@ -5049,6 +5057,14 @@ Every handler body, refusal, audit row and approval card is the one the old tool
     `skill_grants` with action `add`.") with no card.
 - **`skill_catalog`**: `list` (`query`, `category`, `source`, `limit`), `info` (`skill`), `file`
   (`skill`, `file`) and `usage` (`days`) — read-only, as the four older catalog tools were.
+  Since 2026-12-14 an unfiltered `list` (no `query`, `category` or `source`) leads with "Active in
+  this conversation (N): …", exactly the slugs `skill_grants` `show` lists for the same caller
+  (organization, channel, template and section grants, dependencies, and the caller's own personal
+  and department skills; never another person's), and a page cut at `limit` says "Catalog: X of Y
+  skill(s), most used first; Z more not shown — narrow with `query` or `category`, or raise `limit`
+  (up to 200)". Before, the page was ordered by catalog-wide usage and cut at 60 with no note, so
+  "show the skills here" could leave out a skill active here (as the catalog list did before
+  the merge too). A filtered search keeps its old shape. Schema, audience and description unchanged.
 - **Listing per caller**: an action may narrow single values of its enum fields (`values` in
   `actionTool`, `hiddenFieldValues`); the organization `scope` is listed for admins only, so a
   member, manager or direct-message owner sees `scope: channel | personal`. Listing is never the
@@ -6525,6 +6541,22 @@ is the list its requester can use. No tool was renamed, merged or removed.
   whose it is (a test reads every page). The manual change is in the shipped default files; a
   gateway with a live override of `SKILL.md` keeps its own text until an admin merges the new
   rows and paragraph in or resets the file (TEST-PLAN setup).
+- **The admin-only gateway actions, for everyone else (2026-12-14).** A tool that is not listed
+  looked like something the gateway cannot do at all: a member's "restart the gateway" got "ask
+  someone with access to the host" and a `systemctl` line. In the full and SSH tool sets, a
+  requester who is not an organization admin is now also told, in words and naming no tool, that
+  restarting or updating the gateway, setting or clearing the product license key and changing
+  the gateway-usage manual are organization-admin actions, that the answer is "it needs an
+  organization admin, and an admin can ask for it here", and that nothing is called and no shell,
+  `systemctl` or host command is suggested (`ADMIN_ONLY_FOR_REQUESTER`, 350 characters). The
+  sentence depends on the rank, so the server's `initialize` answer reads it live (the same admin
+  read as the tool list; a read that fails says nothing rank-dependent) and an admin's, the run
+  API's, an agent message's and a memory review's instructions never carry it. A test fails when
+  a family it names stops being admin-only. The manual says the same in the overview's
+  administration row and first in "Restarting the gateway safely" and "Updating the gateway
+  itself" (`references/administration.md`), so a harness that sees only the first 247 characters
+  of the server instructions (Codex) finds it where it reads. Gateway-wide settings have no
+  gateway tool (they are the admin dashboard's), so they are not named.
 - **The settings allow list is unchanged.** `GATEWAY_TOOL_NAMES` and the generated
   `.claude/settings.json` still name every tool: the file is per channel, not per person, and
   naming a tool a caller is not offered admits nothing.

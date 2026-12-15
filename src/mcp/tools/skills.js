@@ -312,13 +312,24 @@ export function register(server, ctx) {
     const sourceRow = source ? listSources().find((s) => String(s.id) === source || s.label.toLowerCase() === source.toLowerCase()) : null;
     if (source && !sourceRow) return text(`No skill source named "${source}".`);
     const usage = usageCountsBySlug({ since: new Date(Date.now() - 30 * 86400000).toISOString() });
-    const skills = listSkills({ query, category, sourceId: sourceRow?.id ?? null, viewer: admin ? "*" : createdBy || "" })
+    const matching = listSkills({ query, category, sourceId: sourceRow?.id ?? null, viewer: admin ? "*" : createdBy || "" })
       .filter((s) => admin || s.discoverable || active.has(s.slug.toLowerCase()))
-      .sort((a, b) => (usage.get(b.slug.toLowerCase())?.total || 0) - (usage.get(a.slug.toLowerCase())?.total || 0) || a.slug.localeCompare(b.slug))
-      .slice(0, limit);
-    if (!skills.length) return text(query || category ? "No catalog skill matches that." : "The catalog is empty — an admin adds sources or skills in the admin UI under Skills, or create one here with skill action `create`.");
+      .sort((a, b) => (usage.get(b.slug.toLowerCase())?.total || 0) - (usage.get(a.slug.toLowerCase())?.total || 0) || a.slug.localeCompare(b.slug));
+    const skills = matching.slice(0, limit);
+    // An unfiltered list is how "show the skills here" is usually asked: it leads with what is
+    // active in this conversation (exactly the slugs skill_grants `show` lists for this caller),
+    // so a page ordered by catalog-wide usage cannot leave one of them out.
+    const filtered = Boolean(query || category || source);
+    const here = filtered ? null : (await channelProfile()).profile.active.map((entry) => entry.slug);
+    const hereLine = here === null ? "" : here.length
+      ? `Active in this conversation (${here.length}): ${here.map((s) => `\`${s}\``).join(", ")}. Tiers and details: skill_grants action \`show\`.\n\n`
+      : "No skills are active in this conversation (skill_grants action `show`).\n\n";
+    if (!skills.length) return text(`${hereLine}${filtered ? "No catalog skill matches that." : "The catalog is empty — an admin adds sources or skills in the admin UI under Skills, or create one here with skill action `create`."}`);
     const cats = listCategories().slice(0, 12).map((c) => `${c.category} (${c.count})`).join(", ");
-    return text(clipText(`${skills.length} skill(s)${query ? ` matching "${query}"` : ""}${category ? ` in ${category}` : ""}:\n${skills.map((s) => skillLine(s)).join("\n")}${cats ? `\n\nCategories: ${cats}` : ""}\nRead one with skill_catalog action \`file\`; activate it here with skill_grants action \`add\` (scope \`channel\`) or for yourself (scope \`personal\`).`));
+    const shown = matching.length > skills.length
+      ? `Catalog: ${skills.length} of ${matching.length} skill(s)${query ? ` matching "${query}"` : ""}${category ? ` in ${category}` : ""}, most used first; ${matching.length - skills.length} more not shown — narrow with \`query\` or \`category\`, or raise \`limit\` (up to 200)`
+      : `${skills.length} skill(s)${query ? ` matching "${query}"` : ""}${category ? ` in ${category}` : ""}`;
+    return text(clipText(`${hereLine}${shown}:\n${skills.map((s) => skillLine(s)).join("\n")}${cats ? `\n\nCategories: ${cats}` : ""}\nRead one with skill_catalog action \`file\`; activate it here with skill_grants action \`add\` (scope \`channel\`) or for yourself (scope \`personal\`).`));
   };
 
   const skillInfoAction = async ({ skill: key }) => {

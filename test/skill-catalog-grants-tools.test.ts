@@ -121,6 +121,38 @@ test("a member grants a skill here and to themselves, and reads the catalog, on 
   }
 });
 
+// The catalog page is ordered by catalog-wide usage and cut at `limit`, so a skill active here can
+// fall off it. An unfiltered list leads with what skill_grants `show` lists for this caller, and a
+// cut page says how much is left. Another person's personal grant never shows.
+test("an unfiltered catalog list leads with the skills active here and names a cut page, on every chat system", async () => {
+  for (const slug of ["grants-zz-active", "grants-aa-other", "grants-admin-own"]) {
+    catalog.putSkillRevision({ files: [{ path: "SKILL.md", content: `---\nname: ${slug}\ndescription: Paging fixture ${slug}.\n---\nFollow the fixture.\n` }] });
+  }
+  for (const place of places) {
+    await withGatewayClient({ ...place.channel, authorId: LISTING_ADMIN }, async (client) => {
+      assert.match(bodyText(await client.callTool({ name: "skill_grants", arguments: { action: "add", scope: "personal", slugs: ["grants-admin-own"] } })), /grants-admin-own/);
+    });
+    await withGatewayClient({ ...place.channel, authorId: LISTING_MEMBER }, async (client) => {
+      const call = async (name: string, args: Record<string, unknown>) => bodyText(await client.callTool({ name, arguments: args }));
+      await call("skill_grants", { action: "add", scope: "channel", slugs: ["grants-zz-active"] });
+      const shown = await call("skill_grants", { action: "show" });
+      const activeHere = [...shown.matchAll(/^• `([^`]+)`/gm)].map((m) => m[1]);
+      assert.ok(activeHere.includes("grants-zz-active"), `${place.platform}: ${shown}`);
+      const list = await call("skill_catalog", { action: "list", limit: 1 });
+      const lead = /^Active in this conversation \((\d+)\): ([^\n]*)\. Tiers and details: skill_grants action `show`\.\n/.exec(list);
+      assert.ok(lead, `${place.platform}: the list leads with the active skills: ${list}`);
+      assert.deepEqual([...lead![2].matchAll(/`([^`]+)`/g)].map((m) => m[1]), activeHere, `${place.platform}: exactly what skill_grants show lists`);
+      assert.equal(Number(lead![1]), activeHere.length);
+      assert.doesNotMatch(lead![2], /grants-admin-own/, `${place.platform}: another person's personal grant is not shown as active`);
+      assert.match(list, /\nCatalog: 1 of (\d+) skill\(s\), most used first; \d+ more not shown — narrow with `query` or `category`, or raise `limit` \(up to 200\):\n• `/, place.platform);
+      // A search keeps its old shape: no leading line, no paging note when everything fits.
+      const search = await call("skill_catalog", { action: "list", query: "grants-zz-" });
+      assert.match(search, /^1 skill\(s\) matching "grants-zz-":\n• `grants-zz-active`/, place.platform);
+      await call("skill_grants", { action: "remove", scope: "channel", slugs: ["grants-zz-active"] });
+    });
+  }
+});
+
 test("an old name is refused and on the record; a field of another action is refused before any card", async () => {
   const place = places[0];
   const approvals: any[] = [];

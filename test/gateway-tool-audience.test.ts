@@ -372,7 +372,9 @@ test("a caller whose standing cannot be read is offered what everyone is offered
   const failing = { requireAdmin: async () => { reads += 1; throw new Error("database is locked"); } };
   const { listed, registered, audiences } = await toolListing(claims, { overrides: failing });
   assert.deepEqual(listed, registered.filter((name) => !RESTRICTED.includes(audiences.get(name)!)));
-  assert.equal(reads, 2, "the read is tried once more before the caller is listed as having no standing");
+  // One read at `initialize` (the rank-dependent instructions: not retried, not recorded, and
+  // then nothing rank-dependent is said), then the list's two.
+  assert.equal(reads, 3, "the list's read is tried once more before the caller is listed as having no standing");
   // Diagnosable: which conversation, whose list, which read, why. Ids and the reason, nothing else.
   const [logged] = fallbacks();
   assert.equal(fallbacks().length, before + 1);
@@ -457,6 +459,53 @@ test("a warm engine process never serves a list read for another author or anoth
 
 // ── 4. What the model is told ────────────────────────────────────────────────────────────────
 
+// TOOLLIST-RESTART-01: a member's "restart the gateway" was answered with "someone with access to
+// the host" and `systemctl`, because nothing the member's agent reads said the action exists for
+// admins. A requester who is not an admin is told, in words, which gateway actions are an
+// admin's and what to answer; an admin never is; only the toolsets that register admin tools.
+const { ADMIN_ONLY_FOR_REQUESTER } = await load("../src/mcp/gateway-server.js");
+// Each family the sentence names, and the registration that makes it admin-only.
+const ADMIN_FAMILIES: { words: RegExp; tool: string; actions?: string[] }[] = [
+  { words: /restarting or updating the gateway/, tool: "restart_gateway" },
+  { words: /restarting or updating the gateway/, tool: "update_gateway" },
+  { words: /setting or clearing the product license key/, tool: "gateway_license", actions: ["set", "clear"] },
+  { words: /changing the gateway-usage manual/, tool: "gateway_guide", actions: ["update", "reset"] },
+];
+test("a requester who is not an admin is told the admin-only gateway actions exist and to say an admin can ask here; an admin is not", async () => {
+  assert.match(ADMIN_ONLY_FOR_REQUESTER, /needs an organization admin and that an admin can ask for it here in this conversation; call nothing, and suggest no shell, systemctl or host command\./);
+  await withGatewayClient({ ...places[0].channel, authorId: LISTING_ADMIN }, async (_client, server) => {
+    for (const family of ADMIN_FAMILIES) {
+      assert.match(ADMIN_ONLY_FOR_REQUESTER, family.words, family.tool);
+      if (!family.actions) assert.equal(server.toolAudiences.get(family.tool), "admin", `${family.tool} is still admin-only`);
+      else for (const action of family.actions) assert.equal(server.toolActionAudiences.get(family.tool)?.[action], "admin", `${family.tool} ${action} is still admin-only`);
+    }
+    // Words only: the sentence names no registered tool.
+    for (const name of server.toolAudiences.keys()) assert.doesNotMatch(ADMIN_ONLY_FOR_REQUESTER, new RegExp(`\\b${name}\\b`), name);
+  });
+  const told = async (claims: Record<string, unknown>) => withGatewayClient(claims, async (client) => (client.getInstructions() || "") as string);
+  for (const place of places) {
+    for (const [who, claims, expected] of [
+      ["member", { ...place.channel, authorId: LISTING_MEMBER }, true],
+      ["manager", { ...place.channel, authorId: LISTING_MANAGER }, true],
+      ["member in their DM", { ...place.dm, authorId: LISTING_MEMBER }, true],
+      ["admin", { ...place.channel, authorId: LISTING_ADMIN }, false],
+      ["run API principal", { ...place.channel, authorId: API_PRINCIPAL, origin: "api_foreground" }, false],
+      ["member over SSH", { ...place.channel, authorId: LISTING_MEMBER, toolset: SSH_TOOLSET, origin: "ssh_session" }, true],
+      ["admin over SSH", { ...place.channel, authorId: LISTING_ADMIN, toolset: SSH_TOOLSET, origin: "ssh_session" }, false],
+      ["agent message", { ...place.channel, authorId: LISTING_MEMBER, toolset: AGENT_MESSAGE_TOOLSET }, false],
+    ] as [string, Record<string, unknown>, boolean][]) {
+      const text = await told(claims);
+      assert.equal(text.includes(ADMIN_ONLY_FOR_REQUESTER), expected, `${place.platform} / ${who}: ${text}`);
+      assert.match(text, /^ChannelGate control plane\./, `${place.platform} / ${who}: the rest of the instructions are kept`);
+    }
+  }
+  // Without the requester's standing (the synchronous build) nothing rank-dependent is said.
+  assert.ok(!(gatewayServerInstructions({ toolset: "full" }) as string).includes(ADMIN_ONLY_FOR_REQUESTER));
+  // A standing that cannot be read says nothing rank-dependent either.
+  const failing = await withGatewayClient({ ...places[0].channel, authorId: LISTING_MEMBER }, async (client) => client.getInstructions() as string, { overrides: { requireAdmin: async () => { throw new Error("database is locked"); } } });
+  assert.ok(!failing.includes(ADMIN_ONLY_FOR_REQUESTER));
+});
+
 test("the server instructions name no tool a member is not offered, and say what a missing tool means", async () => {
   const { audiences } = await toolListing({ ...places[0].channel, authorId: LISTING_ADMIN });
   for (const toolset of ["full", SSH_TOOLSET]) {
@@ -539,6 +588,19 @@ test("the operating manual says who a restricted tool is for wherever it names o
     const paragraph = rule.slice(0, rule.search(/\n(?:\n|- \*\*)/));
     assert.match(paragraph, /request path[\s\S]*`skill_proposals` \(action `propose`\)/, `${page}: the rule names the request path`);
     assert.doesNotMatch(paragraph, /another\s+way/i, `${page}: the rule forbids working around a rank, not asking`);
+  }
+});
+
+test("the manual gives the member's answer to a gateway restart or update in the overview row and ahead of the admin steps", () => {
+  const root = new URL("../src/gateway/gateway-usage/", import.meta.url);
+  const overview = readFileSync(new URL("SKILL.md", root), "utf8");
+  const row = overview.split("\n").find((line) => line.startsWith("| Change a channel/gateway setting, tokens, update/restart"));
+  assert.ok(row, "the routing row exists");
+  assert.match(row!, /for anyone who is not an admin, restarting or updating the gateway or setting the license key needs an organization admin, who can ask for it here — no shell, `systemctl` or host command/);
+  const admin = readFileSync(new URL("references/administration.md", root), "utf8");
+  for (const [heading, verb] of [["## Restarting the gateway safely (admin)", "restarting"], ["## Updating the gateway itself (Enterprise admin)", "updating"]]) {
+    const section = admin.slice(admin.indexOf(heading) + heading.length + 1);
+    assert.match(section, new RegExp(`^- Asked by anyone who is not an organization admin[\\s\\S]*?${verb} the gateway needs an organization admin, and that an admin can ask for it here in\\s+this conversation\\. Call nothing`), heading);
   }
 });
 
