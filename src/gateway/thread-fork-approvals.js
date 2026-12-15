@@ -5,6 +5,7 @@ import { effectiveWorkDir } from "./folders.js";
 import { getSession, getSessionEngine, getSessionRuntime } from "./sessions.js";
 import { getThreadSudo } from "./thread-engine.js";
 import { engineSupports } from "../engines/registry.js";
+import { isProjectAudienceStamp } from "../runtimes/container/names.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { capabilitiesFor, platformOr, platformSupports } from "../platforms/registry.js";
 import { liveConnector } from "../platforms/live.js";
@@ -65,7 +66,7 @@ export async function threadForkTarget(action) {
   if (!sourceSessionId || !engineSupports(sourceEngine, "nativeFork")) throw new Error("This thread needs a supported source session before it can be forked.");
   if (runtime?.backend !== "container") throw new Error("Run another turn in the channel container before proposing forks.");
   const sourceScope = runtime.scope || "admin";
-  if (sourceScope !== (admin ? "admin" : "project")) throw new Error("Run a new turn under your own access level before forking this thread.");
+  if (runtime.audience ? !isProjectAudienceStamp(runtime, slug, platform) : sourceScope !== (admin ? "admin" : "project")) throw new Error("Run a new turn under your own access level before forking this thread.");
   const workDir = effectiveWorkDir(slug, meta);
   if (action.sourceSessionId && (action.sourceSessionId !== sourceSessionId || action.sourceEngine !== sourceEngine || action.sourceScope !== sourceScope || action.workDir !== workDir)) {
     throw new Error("The source session, access level or working folder changed. Submit a fresh proposal.");

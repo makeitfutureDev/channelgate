@@ -1,4 +1,8 @@
 import { assertChannelBudget, budgetRefusal } from "./channel-budget.js";
+import { nativeSessionSources } from "./session-handoff-store.ts";
+import { audienceForTurn, mayForkNativeAudience, selectSessionBinding, withSessionBinding } from "./session-audience.ts";
+import { finishHandoff, handoffCursor, trackHandoffRead } from "./session-handoff.ts";
+import { projectToolset } from "./project-tools.ts";
 import { requireEnterpriseFeature } from "../ee/feature-entitlements.js";
 import { effectiveMeta } from "./effective-meta.js";
 // Orchestrates a single authorized message end-to-end: provision the gated folder, resolve
@@ -708,8 +712,9 @@ export async function runMessage(args) {
     : null;
   try {
     if (question?.sessionThreadKey) await args.verifyQuestionAccess?.();
-    return await runMessageImpl({ ...args, threadKey: sessionKey,
+    return await runBoundMessage({ ...args, threadKey: sessionKey,
       admissionThreadKey: question?.threadKey ?? args.admissionThreadKey ?? args.threadKey,
+      ...(typeof question?.privateAccess === "boolean" ? { privateAccess: question.privateAccess } : {}),
       ...(question?.sessionThreadKey ? { questionThreadKey: question.threadKey, scheduledQuestion: question } : {}) });
   } catch (error) {
     if (error.code === "channel_spending_limit") {
@@ -720,7 +725,16 @@ export async function runMessage(args) {
   } finally { release?.(); }
 }
 
-async function runMessageImpl({ channelId, authorId, workspaceId = "", text, threadKey, admissionThreadKey = threadKey, attachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }) {
+function runBoundMessage(args) {
+  return withSessionBinding(async () => {
+    let finish;
+    const result = await runMessageImpl({ ...args, onAudience: write => { finish = write; } });
+    if (result?.sessionId && !result.interrupted && !result.isError) finish?.();
+    return result;
+  });
+}
+
+async function runMessageImpl({ channelId, authorId, workspaceId = "", text, threadKey, privateAccess, messageTimeMs = 0, onAudience, admissionThreadKey = threadKey, attachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }) {
   // Fail closed before anything else: a run with no declared origin is a programming error, not a
   // default-to-interactive.
   if (!RUN_ORIGINS.includes(origin)) throw new Error(`runMessage requires a valid origin (got ${JSON.stringify(origin)}); one of: ${RUN_ORIGINS.join(", ")}`);
@@ -748,7 +762,13 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // ending while background Agent/Task subagents are running; Codex's own orchestrator already
   // joins subagents before a turn completes. Work meant to OUTLIVE the turn goes through the
   // daemon's run_in_background / run_agent_in_background tools, which re-invoke the thread.
-  const turnText = String(text ?? "");
+  let turnText = String(text ?? "");
+  if (privateAccess === true && untrustedPrincipal) throw new Error("Personal access requires an authenticated author.");
+  const audience = privateAccess === undefined ? undefined : audienceForTurn({ isDM: Boolean(entry.isDM), sudo: false, privateAccess, ownerId: authorId });
+  const project = audience?.kind === "project";
+  const personal = audience?.kind === "private";
+  const handoff = audience && getFallbackContext ? trackHandoffRead(getFallbackContext) : null;
+  if (handoff) getFallbackContext = handoff.fetch;
 
   // The channel tier is the assigned skill template's CURRENT skills plus the conversation's own
   // additions (skills/templates.js) — resolved live, so a template edit reaches every follower.
@@ -770,7 +790,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     channel: channelMeta,
     thread: threadGrantTier(threadSettings),
     authorId,
-    untrustedPrincipal,
+    untrustedPrincipal: untrustedPrincipal || project,
     loadUser: getUser,
     lookupSkill: getSkill,
   });
@@ -784,7 +804,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // An override may only REDUCE capability, never introduce adminMode: like an admin's message, an
   // API run works within the channel's configured mode, which only the channel's settings change.
   const trustedAdminAuthor = apiKeyPrincipal || (!rankUntrusted && await isAdmin(authorId));
-  meta = authorModeMeta(meta, { isAdminAuthor: trustedAdminAuthor, untrustedPrincipal: rankUntrusted });
+  selectSessionBinding(entry.slug, threadKey, audience, trustedAdminAuthor && Boolean(meta.adminMode));
+  meta = authorModeMeta(meta, { isAdminAuthor: trustedAdminAuthor && !project, untrustedPrincipal: rankUntrusted });
+  if (project) meta = { ...meta, adminMode: false };
   // What the channel's container is built from is the CHANNEL's posture, not this run's: a per-run
   // `mode` only narrows tools. Resolving mounts from the overridden view dropped an Admin channel's
   // operator-home grant for one API run, which changed the container's mounts — so it waited for
@@ -806,6 +828,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   const sudoThread = Boolean(sudoKey && await getThreadSudo(entry.slug, sudoKey));
   const sudoSchedule = Boolean(sudoScheduleId && await authorizedSudoSchedule({ id: sudoScheduleId, channelId, authorId, origin, untrustedPrincipal }));
   const sudoQuestion = scheduledQuestion?.sourceSudo === true;
+  if (audience && (sudoThread || sudoSchedule || sudoQuestion)) throw new Error("This turn was admitted to a container before the thread changed to direct-host access. Send a new request under the current settings.");
   if ((sudoThread || sudoSchedule || sudoQuestion) && trustedAdminAuthor) meta = sudoModeMeta(meta);
 
   // Engine: an explicit per-run API override is the most specific ask and beats everything
@@ -996,7 +1019,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     engine: runtimeEngine,
     codexHarness: codexHarnessFor(runtimeEngine),
     ...(overrides ? { adminMode: Boolean(meta.adminMode || channelAdminMode) } : {}),
-  }, { isAdminAuthor: trustedAdminAuthor });
+  }, { isAdminAuthor: trustedAdminAuthor && !project && (!audience || channelAdminMode), ...(audience ? { audience } : {}) });
   const isolatedRuntime = runtimeSupports(target, "isolated");
   // The engine's own credential inside an isolated runtime: the container has no access to the
   // daemon's Claude state dir, so a setup-token — or a relay of the resolved login's current access
@@ -1035,6 +1058,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   const runtimeStampFor = (engineId) => JSON.stringify({
     backend: target.backend,
     scope: target.runtimeScope,
+    ...(audience ? { audience: target.container.name } : {}),
     history: sharesChannelHistory(engineId) ? "channel-v1" : "",
     container: target.container?.name || "",
     fingerprint: target.runtime.fingerprint(target),
@@ -1068,6 +1092,18 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // tombstone — this run's late unwind (a subprocess that finished at the kill, a resume-heal
   // re-mint, the Codex-fallback save) is silently dropped instead of resurrecting the session.
   const sessionGen = sessionGeneration(entry.slug, threadKey);
+  if (forkSourceSessionId) {
+    const source = nativeSessionSources(entry.slug, forkSourceSessionId);
+    if (!mayForkNativeAudience(source, audience ? target.container.name : "")) {
+      forkSourceSessionId = "";
+      turnText = (await getForkFallbackContext?.().catch(() => "") ?? "") + turnText;
+    }
+  }
+  if (audience) onAudience(() => {
+    if (sessionGen !== sessionGeneration(entry.slug, threadKey)) return;
+    const start = Number.isSafeInteger(messageTimeMs) && messageTimeMs > 0 && messageTimeMs <= Date.now() ? messageTimeMs : 0;
+    finishHandoff(entry.slug, threadKey, target.container.name, start, handoff?.retryFrom() ?? null);
+  });
   // Adopt successful fallback sessions written by older gateway versions. Those versions kept
   // the answer under a suffixed key and retried the limited engine on the next message. A user's
   // explicit thread/runtime choice still wins, including a thread-scoped model selection.
@@ -1085,9 +1121,11 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     isNew = true;
   } else {
     ({ sessionId, isNew, engine: sessionEngine, runtime: sessionRuntime } = await resolveSession(entry.slug, threadKey, engine, runtimeStampFor(engine)));
-    if (!isNew && target.backend === "container" && target.runtimeScope) {
+    if (!isNew) {
       let prior = null;
       try { prior = JSON.parse(sessionRuntime); } catch { /* legacy unclassified state */ }
+      const audienceChanged = (prior?.audience || "") !== (audience ? target.container.name : "");
+      const containerScope = target.backend === "container" && target.runtimeScope;
       const previousScope = prior?.scope || "admin";
       // The harness that will actually resume this row: a mere channel/global default change does
       // not move an existing thread (decideThreadEngine below), so the history-mode question is
@@ -1097,10 +1135,10 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       const sharedSource = sharesHistory && prior?.backend === "container"
         && (prior.history === "channel-v1" || prior.scope === "project");
       const historyChanged = sharesHistory && !sharedSource;
-      if (previousScope !== target.runtimeScope || historyChanged) {
+      if (audienceChanged || (containerScope && (previousScope !== target.runtimeScope || historyChanged))) {
         abortPooled(`${entry.slug}::${threadKey}`);
       }
-      if ((previousScope !== target.runtimeScope || historyChanged) && !sharedSource) {
+      if (audienceChanged || (containerScope && (previousScope !== target.runtimeScope || historyChanged) && !sharedSource)) {
         if (!engineExplicit && sessionEngine && isEngineEnabled(sessionEngine)) engine = sessionEngine;
         sessionId = await resetSession(entry.slug, threadKey, engine, sessionGen, runtimeStampFor(engine));
         isNew = true;
@@ -1246,7 +1284,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // on its declared hosts — and a name without one arrives raw and is flagged unprotected (or is
   // withheld under egressSecretsStrict). `redactionValues` carries hidden values for the redactor.
   const egressRunEnv = await resolveEgressRunEnv({
-    meta, channelId, authorId, untrustedPrincipal, clean, target,
+    meta, channelId, authorId, untrustedPrincipal: untrustedPrincipal || project, clean, target,
     thread: { key: settingsKey, env: threadSettings.secrets.env, removed: threadSettings.secrets.removed },
   });
   const { env: resolvedRunEnv, scopes: runEnvScopes } = egressRunEnv;
@@ -1298,7 +1336,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   const skillUsage = createSkillUsageRecorder({
     channelSlug: entry.slug,
     conversationId: channelId,
-    userId: untrustedPrincipal ? "" : authorId,
+    userId: untrustedPrincipal || project ? "" : authorId,
     engine,
     sessionId,
     runId: randomUUID(),
@@ -1337,7 +1375,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   const {
     userIdentity, composio, composioUserToken, composioToken, composioUserEndpoint, composioEndpoint, emailSecrets = [],
     makeToolboxUrl, makeToolboxKey, customMcps, composioIdentityPrefix,
-  } = await resolveRunIntegrations({ meta, channelId, authorId, threadKey, workspaceId, clean, untrustedPrincipal });
+  } = await resolveRunIntegrations({ meta, channelId, authorId, threadKey, workspaceId, clean, untrustedPrincipal: untrustedPrincipal || project });
   const authorIsAdmin = userIdentity.isAdmin || apiKeyPrincipal;
   outputSecrets.push(composioUserToken, composioToken, makeToolboxKey, ...customMcpTokens(customMcps), ...emailSecrets);
   // Engine homes are deliberately isolated. Resolve these once in the daemon and carry them into
@@ -1356,11 +1394,12 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     ...(settingsKey !== threadKey ? { settingsThreadKey: settingsKey } : {}),
     questionThreadKey, sudoSchedule: sudoSchedule || sudoQuestion,
     progressReport: progressReportEnabled,
-    principalTrusted: !untrustedPrincipal,
+    principalTrusted: !untrustedPrincipal && !project,
     gatewayFsRoot, gatewayWorkspaceRoot,
     // A caller-chosen REDUCED gateway tool surface (gateway-server.js toolsets); blank is "full".
     // Signed into the capability, so a run can never widen it from its own environment.
-    toolset,
+    ...(audience ? { privateAccess: personal } : {}),
+    toolset: project ? projectToolset(untrustedPrincipal && (!toolset || toolset === "full") ? "agent-message" : toolset) : toolset,
   };
   // Minted LAZILY — after the run slot is admitted, never here. The gateway capability is a signed
   // grant with a six-hour TTL, and the queue ahead of this turn is unbounded: a turn parked behind
@@ -1658,7 +1697,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       composioScript = await writeComposioExecGrant({
         target, artifactRoot: runArtifactRoot(target), cwd,
         channelId, slug: entry.slug, authorId, threadKey, origin, engine,
-        principalTrusted: !untrustedPrincipal, composioUserEndpoint, composioEndpoint,
+        principalTrusted: !untrustedPrincipal && !project, composioUserEndpoint, composioEndpoint,
       }).catch((error) => {
         console.warn(`[gateway] Composio script grant unavailable: ${error.message}`);
         return null;
@@ -1693,7 +1732,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       target, claudeOauthToken, artifactDir: target.artifactDir,
       runtime: {
         target, claudeOauthToken, claudeTokenFingerprint: claudeTokenFp, artifactDir: target.artifactDir,
-        preferCold: preferCold || Boolean(forkSourceSessionId), keepAliveMs: keepAliveMs(), poolKey: `${entry.slug}::${threadKey}`,
+        preferCold: preferCold || Boolean(audience) || Boolean(forkSourceSessionId), keepAliveMs: keepAliveMs(), poolKey: `${entry.slug}::${threadKey}`,
         mcpConfigFile, mcpConfigJson, mcpConfigFingerprint, strictMcp, dangerouslySkip, settingsFile: runSettingsFile,
         model: modelOverride, effort, permissionPromptTool, timeoutMs, maxSilenceMs, signal, onDelta: scopedOnDelta, onEvent: scopedOnEvent,
         onSessionResolved: sessionResolved(threadKey, engine),
@@ -1813,6 +1852,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   };
 
   const baseMeta = {
+    ...(audience ? { privateAccess: personal } : {}),
     slug: entry.slug,
     cwd,
     model, // configured cascade: thread → channel/DM → gateway default ("" = engine default)
@@ -2110,7 +2150,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     };
     // `model` = the configured pick that governed the fallback (shown in the footer);
     // `runtimeModel` keeps the CLI-reported model for context-window/cost internals.
-    return { ...redactSecretFields(fallbackResult, outputSecrets), loopWakeup, runtimeModel: resolveCurrentModel(fallbackResult), model: fallbackModel || resolveCurrentModel(fallbackResult) };
+    return { ...redactSecretFields(fallbackResult, outputSecrets), ...(audience ? { privateAccess: personal } : {}), loopWakeup, runtimeModel: resolveCurrentModel(fallbackResult), model: fallbackModel || resolveCurrentModel(fallbackResult) };
   };
 
   // Bring the run environment up, announcing the wait only once it is slow enough to be worth a
@@ -2233,7 +2273,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     runtimeLease = target.runtime.acquireLease(target, { kind: "run", id: newRunId("run") });
     // The turn is live work in this channel from here to the finally: the egress proxy swaps this
     // channel's (and, for this author, their personal) placeholders only while it is.
-    releaseEgressLive = markLive({ channelId, ownerId: untrustedPrincipal ? "" : authorId, kind: "turn", id: threadKey, threadKey: settingsKey });
+    releaseEgressLive = markLive({ channelId, ownerId: untrustedPrincipal || project ? "" : authorId, kind: "turn", id: threadKey, threadKey: settingsKey });
     await bringRuntimeUp();
     // Every gateway note below is part of `content` for surfaces with no stream — and ANNOUNCED, so a
     // surface that writes its answer from the live stream delivers it too (see announceAnswerNote).
@@ -2336,7 +2376,14 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       abortPooled(`${entry.slug}::${threadKey}`);
       sid = await resetSession(entry.slug, threadKey, engine, sessionGen, runtimeStampFor(engine));
     };
-    const initialPromptOverride = switchedEngine ? await healedPrompt() : null;
+    let initialPromptOverride = switchedEngine ? await healedPrompt() : null;
+    if (!initialPromptOverride && audience && getFallbackContext) {
+      const after = handoffCursor(entry.slug, threadKey, target.container.name, personal);
+      if (after != null) {
+        const excerpt = await getFallbackContext(after).catch(() => "");
+        if (excerpt) initialPromptOverride = excerpt + turnText;
+      }
+    }
     try {
       // An explicit engine switch starts a fresh session that can't carry the old conversation —
       // replay the thread transcript into it (same treatment as a session heal) so the new engine

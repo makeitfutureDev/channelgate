@@ -89,6 +89,7 @@ function finishEngineMcpRuntime({ payload, optional, managed, engine, pluginRunt
     origin: identity.origin || "",
     engine: parsed.mcpServers.gateway.env.CG_ENGINE || engine,
     principalTrusted: identity.principalTrusted !== false,
+    privateAccess: identity.privateAccess,
     renewalBucket: Math.floor(Number(fingerprintNow) / CAPABILITY_FINGERPRINT_BUCKET_MS),
   });
   for (const server of Object.values(fingerprintView.mcpServers)) {

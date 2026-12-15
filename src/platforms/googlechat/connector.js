@@ -1,4 +1,5 @@
 // The Google Chat ChatConnector: the only place that knows how bytes reach a Chat space.
+import { readRecordedThreadMessages } from "./thread-receipts.ts";
 import { validateConnector } from "../connector.js";
 import { parseConversationId } from "../ids.js";
 import { createChatApi, isSpaceName, isThreadName, isUserName, isMessageName, isPrivateViewerName } from "./api.js";
@@ -84,17 +85,21 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
     const thread = threadKey ? scopedThread(space, threadKey) : "";
     if (threadKey && !thread) throw new Error("That is not a Google Chat thread name.");
     const client = typeof historyApi === "function" ? historyApi() : historyApi;
-    if (!client?.listMessages) throw new Error(HISTORY_SCOPE_REMEDY);
+    if (!client?.listMessages) throw Object.assign(new Error(HISTORY_SCOPE_REMEDY), { code: "ESCOPE" });
     let messages;
     try {
       messages = await client.listMessages(space, { threadName: thread, limit });
     } catch (error) {
       // An unapproved app scope fails when the token is minted (400/401) or at the call (403).
       if ([400, 401, 403].includes(error?.status) || /unauthorized_client|access_denied|invalid_scope/i.test(String(error?.message))) {
-        throw new Error(HISTORY_SCOPE_REMEDY);
+        throw Object.assign(new Error(HISTORY_SCOPE_REMEDY), { code: "ESCOPE" });
       }
       throw error;
     }
+    return historyRows(messages, space);
+  }
+
+  async function historyRows(messages, space) {
     const names = new Map();
     try { for (const m of await chat.listMembers(space)) names.set(m.id, m.name); } catch {}
     return messages.map((m) => ({
@@ -259,6 +264,22 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
 
     openDm,
     readHistory,
+    // A turn in an existing thread can recover messages the app has receipts for even when
+    // this installation cannot enumerate the space. The general history tool still reports its
+    // actual scope. Every per-message GET uses the ordinary bot credential and current visibility.
+    async readHandoff({ conversationId, threadKey, limit, triggerIds, triggerTime, signal }) {
+      try { return await readHistory({ conversationId, threadKey, limit }); }
+      catch (error) {
+        if (error.code !== "ESCOPE" || !threadKey || !chat.getMessage || signal?.aborted) throw error;
+        const space = toSpaceName(conversationId);
+        const messages = await readRecordedThreadMessages({
+          space, thread: scopedThread(space, threadKey), triggerIds, triggerTime, signal,
+          read: name => chat.getMessage(name, { signal }),
+        });
+        if (!messages.length) throw error;
+        return historyRows(messages, space);
+      }
+    },
     historyFile,
     hydrationScope,
     threadFor,

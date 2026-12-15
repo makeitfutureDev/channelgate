@@ -16,7 +16,8 @@
 // while it waits. Created thread names are journaled on the approval row as they appear; a restart
 // consumes the batch without recreating anything.
 import { randomUUID } from 'node:crypto';
-import { getUser } from '../../config/store.js';
+import { handoffAfterClear } from "../../gateway/session-handoff.ts";
+import { getChannelEntry, getUser } from '../../config/store.js';
 import { threadForkTarget } from '../../gateway/thread-fork-approvals.js';
 import { transitionApprovalRequest } from '../../gateway/approval-requests.js';
 import { getThreadModel, getThreadEffort, getThreadClean, setThreadEngine, setThreadModel, setThreadEffort, setThreadClean } from '../../gateway/thread-engine.js';
@@ -107,11 +108,12 @@ export function createGoogleChatThreadForks({ connector, conversation, formatTex
 
   // The source thread's earlier messages for a child whose engine refuses the native copy before
   // running anything (run.js isForkUnavailable). Needs the history app scope; "" without it.
-  function fallbackContext({ space, sourceThreadKey, cutoff }) {
+  function fallbackContext({ conversationId, space, sourceThreadKey, cutoff }) {
     return async () => {
       if (typeof connector.readHistory !== 'function') return '';
       const rows = await connector.readHistory({ conversationId: space, threadKey: sourceThreadKey, limit: 30 });
-      return formatThreadExcerpt(rows, { label: 'Google Chat', triggerTime: cutoff });
+      const entry = await getChannelEntry(conversationId);
+      return formatThreadExcerpt(rows, { label: 'Google Chat', triggerTime: cutoff, afterMs: entry ? handoffAfterClear(entry.slug, sourceThreadKey) : 0 });
     };
   }
 
@@ -279,7 +281,7 @@ export function createGoogleChatThreadForks({ connector, conversation, formatTex
       return await ingest(message, { ...options, fork: {
         sourceSessionId: String(fork.sourceSessionId || ''),
         onSourceForked: () => hook?.onSourceForked?.(),
-        fallbackContext: fork.clean ? null : fallbackContext({ space, sourceThreadKey: fork.sourceThreadKey, cutoff: fork.cutoff }),
+        fallbackContext: fork.clean ? null : fallbackContext({ conversationId: message.conversationId, space, sourceThreadKey: fork.sourceThreadKey, cutoff: fork.cutoff }),
       } });
     } finally { hook?.settled(); }
   }

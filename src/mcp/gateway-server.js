@@ -15,6 +15,7 @@ import { registerIncomingCallTool, incomingCallProblem } from "./tools/incoming-
 //     comes from the bearer alone (ctxFromClaims).
 // Everything a tool needs therefore travels in `ctx` — including `ctx.threadKey`, which used to be
 // smuggled through `process.env.CG_THREAD_KEY`. A per-connection server cannot own process env.
+import { PROJECT_TOOLSET } from "../gateway/project-tools.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { readFileSync } from "node:fs";
@@ -160,8 +161,9 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
   // rank — never the API principal's admin standing, never a member's. It keeps its own id so the
   // audit trail names the source channel, and every personal/admin/manager check refuses it.
   const agentPrincipal = isAgentPrincipal(claimedAuthor);
-  const apiPrincipal = !agentPrincipal && (claims.principalTrusted !== true || isApiPrincipal(claimedAuthor));
-  const principalTrusted = !apiPrincipal && !agentPrincipal;
+  const project = claims.privateAccess === false;
+  const apiPrincipal = !project && !agentPrincipal && (claims.principalTrusted !== true || isApiPrincipal(claimedAuthor));
+  const principalTrusted = !project && !apiPrincipal && !agentPrincipal;
   const createdBy = agentPrincipal ? claimedAuthor : apiPrincipal ? (claimedAuthor ? API_PRINCIPAL : "") : claimedAuthor;
   const claimedEngine = ENGINE_CLAIMS.includes(claims.engine) ? claims.engine : "";
   const activeEngine = claimedEngine || (ENGINE_CLAIMS.includes(engine) ? engine : getDefaultEngine());
@@ -173,9 +175,9 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
   // member / listed manager. The author comes only from the verified run capability.
   // The HTTP run API principal ranks as an admin: its key is an admin credential. Control-plane
   // changes still need a human click on their approval card, exactly as for an admin's message.
-  const requireAdmin = async () => Boolean(createdBy) && !agentPrincipal && (apiPrincipal || (await isAdmin(createdBy)));
+  const requireAdmin = async () => Boolean(createdBy) && !project && !agentPrincipal && (apiPrincipal || (await isAdmin(createdBy)));
   const requireManage = async () => {
-    if (!createdBy || agentPrincipal) return false;
+    if (!createdBy || project || agentPrincipal) return false;
     if (apiPrincipal) return true;
     const meta = await loadMeta();
     return canManage(meta || {}, {
@@ -212,6 +214,7 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
     origin,
     activeEngine,
     principalTrusted,
+    privateAccess: claims.privateAccess,
     apiPrincipal,
     agentPrincipal,
     // A NON-EMPTY signed toolset wins (only the daemon can mint one, and every value but "full"
@@ -226,7 +229,7 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
     daemon: (() => {
       const transport = daemon || createDirectDaemonIpc({});
       return { ...transport, call: (kind, body, options) => transport.call(kind,
-        kind === "background" ? { ...body, admissionThreadKey: claims.admissionThreadKey ?? threadKey, settingsThreadKey: claims.settingsThreadKey || threadKey } : body, options) };
+        kind === "background" ? { ...body, privateAccess: claims.privateAccess, admissionThreadKey: claims.admissionThreadKey ?? threadKey, settingsThreadKey: claims.settingsThreadKey || threadKey } : body, options) };
     })(),
     // Re-checked at every tool call. Defaults to "the claims we were built from are still valid",
     // which is only correct for a caller that has no token to re-verify (tests).
@@ -552,6 +555,12 @@ export function createGatewayMcpServer(ctx) {
       // mapped it to the API principal, so the author it names never becomes authority here —
       // personal tools refuse it, admin tools refuse it, and approvals never auto-pass as an admin.
       let humanApproved = false;
+      if (["create_schedule", "list_schedules", "update_schedule", "delete_schedule", "get_schedule_runs"].includes(name)) {
+        if (ctx.privateAccess === true) return refuse("The automation board is shared. Schedule personal work in your direct message, or publish a project schedule in this thread.");
+        if (ctx.privateAccess === false && args.id && !listForChannel(ctx.channelId).some(row => row.id === args.id && row.privateAccess === false)) {
+          return refuse("No project schedule with that id in this channel.");
+        }
+      }
       if (gate) {
         // Fail CLOSED at the chokepoint. The precheck mirrors the handler's own authz so an
         // unauthorized caller gets one refusal and no approval spam — but if the two ever drift
@@ -666,14 +675,24 @@ export function createGatewayMcpServer(ctx) {
     registerEmail(server, ctx);
     registerCodeChannels(server, ctx);
     registerThreadForks(server, ctx);
-  } else if (ctx.toolset === AGENT_MESSAGE_TOOLSET) {
+  } else if (ctx.toolset === AGENT_MESSAGE_TOOLSET || ctx.toolset === PROJECT_TOOLSET) {
+    const projectLaunch = ctx.toolset === PROJECT_TOOLSET && ctx.privateAccess === false
+      && ["slack_foreground", "msteams_foreground", "googlechat_foreground"].includes(ctx.origin);
+    if (ctx.toolset === PROJECT_TOOLSET) {
+      if (projectLaunch || ctx.origin === "approval") registerSchedules(server, ctx);
+      registerChannelDatabase(server, ctx);
+      registerEmail(server, ctx);
+    }
     registerWorkspaceRead(server, ctx);
     registerMemoryReadTools(server, ctx);
     registerMemoryTool(server, ctx);
     registerSlackNative(server, ctx);
     registerTeamsNative(server, ctx);
     registerConversationHistory(server, ctx);
-    registerPermissionPrompt(server, ctx);
+    if (projectLaunch) {
+      registerBackground(server, ctx);
+      registerQuestions(server, ctx);
+    } else registerPermissionPrompt(server, ctx);
   } else {
     registerMemoryTool(server, ctx);
   }

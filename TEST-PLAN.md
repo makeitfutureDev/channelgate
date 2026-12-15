@@ -1,5 +1,23 @@
 # ChannelGate — Test Plan
 
+## Session audience and visible handoff (stable hotfix candidate)
+
+- Automated coverage includes isolated project and personal HOME volumes, native continuation, two different private owners, demotion, concurrent session writes, clear and source-checked fork boundaries.
+- [ ] `SESSION-AUDIENCE-SWITCH-01` on Claude and Codex. Have an admin post a project marker and ask for it as a member. Have each use a private fixture in the same project and post only a status. Verify the returning project session resumes its native ID and receives the posted status. Check that the personal marker and admin-only grants are absent from the member session. Repeat after demotion, after clearing the thread, and with Google Chat thread listing unavailable.
+
+- [ ] In a group, send a project request and a `/private` request from one author before the queue drains. Verify separate sessions across restart, correct form continuation, and a background result visible only to its authorized audience. Check that shared scheduling preserves project access and a private recurring request leaves the shared schedule board untouched.
+
+## Recover a Google Chat reply when thread listing needs approval
+
+- **Each harness (Claude and Codex).** In a test space without approval to list messages, address
+  the bot in a thread, record its public answer, then start a replacement native session in that
+  thread and ask a follow-up that depends on the earlier answer. Verify the replay includes that
+  answer, respects the current author’s permissions, and excludes deleted, private, unrelated,
+  and post-trigger messages. After a session clear the next handoff omits all pre-clear messages.
+- **Automated regression.** Run `node --test test/googlechat-history.test.js test/platform-thread-hydration.test.js`.
+  Verify the bot can read a recorded answer by ID while the general history reader reports its
+  missing listing permission. Validate the recovery bounds for the chat reader and Slack.
+
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 
 Automated:

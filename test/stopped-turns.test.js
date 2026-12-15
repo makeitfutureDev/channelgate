@@ -37,3 +37,12 @@ test("formats stopped request as context with current message authoritative", ()
   assert.match(block, /<previous_stopped_request>\nplease finish the migration\n<\/previous_stopped_request>/);
   assert.equal(formatStoppedTurnContext(null), "");
 });
+
+
+test("a project thread only recovers stops recorded with project access", () => {
+  saveStoppedTurn({ slug: "channel", threadKey: "scope", text: "legacy request" });
+  assert.equal(takeStoppedTurn("channel", "scope", true), null);
+  saveStoppedTurn({ slug: "channel", threadKey: "scope", text: "project request", projectWork: true });
+  assert.equal(takeStoppedTurn("channel", "scope"), null);
+  assert.equal(takeStoppedTurn("channel", "scope", true).text, "project request");
+});

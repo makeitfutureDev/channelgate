@@ -5,6 +5,7 @@
 // pending schema migrations, and performs the one-time import of legacy JSON — all guarded so it's
 // safe when the daemon and the MCP server open the same file concurrently (WAL + busy_timeout,
 // migrations inside an IMMEDIATE transaction).
+import { createPrivateSessions } from "./private-sessions.ts";
 import { ensureMemoryFtsTable } from "./fts.js";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -94,6 +95,9 @@ export function getDb() {
   if (db) return db;
   db = open();
   runMigrations(db);
+  // Newer release lines own the intervening migration numbers. These additive tables
+  // are also created idempotently by the forward migration when this install upgrades.
+  createPrivateSessions(db);
   // The memory search index is optional per engine build (see fts.js): create it when this Node
   // can, so a box that upgraded Node since migration 17 ran gains it without a new migration.
   try {

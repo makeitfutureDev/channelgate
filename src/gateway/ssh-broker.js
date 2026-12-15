@@ -164,7 +164,7 @@ async function runSession(socket, header, leftover, state) {
   const id = randomUUID();
   // Match this person's chat runtime. Rank comes from current authorization, never the
   // client header. The old Admin+home policy is still checked by authorizeSshAttach.
-  const target = deps.resolveTarget(entry.slug, meta, { isAdminAuthor: user.admin === true });
+  const target = deps.resolveTarget(entry.slug, meta, { isAdminAuthor: user.admin === true, ...(entry.isDM || meta.isDM ? {} : { audience: { kind: "private", ownerId: user.id } }) });
   if (!target?.container?.name || operatorHomeGranted(target)) {
     writeLine(socket, { ok: false, error: !target?.container?.name
       ? "this channel does not run in a container"
@@ -225,7 +225,7 @@ async function runSession(socket, header, leftover, state) {
   session.finish = finish;
   try {
     await target.runtime.ensureUp(target, { announce() {}, lease });
-    const keys = await keysForUsers(sshUsersOf(meta));
+    const keys = await keysForUsers(target.audience?.kind === "private" ? [user.id] : sshUsersOf(meta));
     cliBin = await deps.cliBin(target);
     let containerEnv = [];
     try { containerEnv = await deps.containerEnv(target, cliBin); }
@@ -251,7 +251,7 @@ async function runSession(socket, header, leftover, state) {
             await finish("SSH access is no longer authorized");
             return false;
           }
-          currentTarget = deps.resolveTarget(current.entry.slug, current.meta, { isAdminAuthor: current.user.admin === true });
+          currentTarget = deps.resolveTarget(current.entry.slug, current.meta, { isAdminAuthor: current.user.admin === true, ...(current.entry.isDM || current.meta.isDM ? {} : { audience: { kind: "private", ownerId: current.user.id } }) });
           if (operatorHomeGranted(currentTarget) || sessionTargetKey(currentTarget) !== targetKey) {
             await finish("the channel runtime changed — reconnect to use its current configuration");
             return false;

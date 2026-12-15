@@ -1,3 +1,7 @@
+import { isProjectAudienceStamp } from "../runtimes/container/names.js";
+import { foregroundAudience, foregroundRunFacts, slackMessageTime } from "../gateway/foreground-audience.ts";
+import { checkForkReplay } from "../gateway/fork-replay.ts";
+import { handoffAfterClear } from "../gateway/session-handoff.ts";
 import { userReplyMentionsEnabled } from "../config/user-preferences.js";
 import { resolveStreamRecipientTeam } from "./stream-recipient.js";
 import { shouldAutoStartVoice } from "./voice-auto-trigger.js";
@@ -139,7 +143,7 @@ export function abortRunsInChannel(channelId, slug, byUser, threadKey = null) {
         slug,
         threadKey: key.slice(prefix.length),
         authorId: res.active.authorId || byUser,
-        text: res.active.stoppedPrompt,
+        text: res.active.stoppedPrompt, projectWork: res.active.projectWork === true,
         attachments: res.active.attachments || [],
       });
     }
@@ -425,7 +429,7 @@ export function forkFallbackContextGetter(client, { channelId, botUserId = "", f
   };
 }
 
-export async function fetchThreadContext(client, { channelId, threadTs, currentTs, botUserId, raw = false, completedReplyCutoff = 0 }) {
+export async function fetchThreadContext(client, { channelId, threadTs, currentTs, botUserId, raw = false, completedReplyCutoff = 0, afterMs = 0 }) {
   try {
     const messages = [];
     let cursor;
@@ -437,8 +441,10 @@ export async function fetchThreadContext(client, { channelId, threadTs, currentT
 
     // Ordinary handoffs exclude the triggering message and later messages. A queued fork also
     // includes bot replies completed while it waited, without copying later human requests.
+    const source = await getChannelEntry(channelId);
+    if (source?.slug) afterMs = Math.max(afterMs, handoffAfterClear(source.slug, threadTs));
     let prior = messages.filter((m) =>
-      m.ts && (Number(m.ts) < Number(currentTs) ||
+      m.ts && Number(m.ts) > afterMs / 1000 && (Number(m.ts) < Number(currentTs) ||
         (m.user === botUserId && Number(m.ts) < completedReplyCutoff)) &&
         (m.text || m.files?.length || extractSlackTables(m).length)
     );
@@ -840,6 +846,15 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       if (!sudo.task) return;
       prompt = sudo.task;
     }
+    const choice = foregroundAudience(prompt, { isDM, sudo: Boolean(sudo) || await getThreadSudo(entry.slug, threadKey),
+      maySelect: !syntheticFork && !questionSubmissionId && ["message", "app_mention"].includes(event.type) });
+    if (choice.privateAccess && !choice.text && !files.length && !slackTables.length) {
+      await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: "Use `/private <task>` to work with your personal access in this thread. Your reply is visible here." });
+      return;
+    }
+    prompt = choice.text;
+    const messageTimeMs = slackMessageTime(event.edited?.ts || event.event_ts || event.ts);
+
 
     // "stop"/"cancel" interrupts the in-flight run for this thread. Handled here (not via the
     // run path) so it isn't queued behind the very run it's trying to cancel.
@@ -919,7 +934,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
           if (!engineSupports(sourceEngine, "nativeFork")) { await reply("This thread's engine does not support session forks."); return; }
           if (sourceRuntime?.backend !== "container") { await reply("This session's history is outside the channel container. Run another turn here to carry it into the container before forking."); return; }
           const sourceScope = sourceRuntime.scope || "admin";
-          if (sourceScope !== (authorIsAdmin ? "admin" : "project")) {
+          if (sourceRuntime.audience ? !isProjectAudienceStamp(sourceRuntime, entry.slug, "slack") : sourceScope !== (authorIsAdmin ? "admin" : "project")) {
             await reply("Run a new turn under your own access level before forking this thread."); return;
           }
           let forkTarget = null;
@@ -945,6 +960,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
           const sourceClean = Boolean(meta.cleanMode || await getThreadClean(entry.slug, threadKey));
           if (nativeFork) abortPooled(runKey); // settle the source transcript before cloning
           const sourceUrl = await slackPermalink(client, event.channel, threadKey);
+          const forkBoundary = { threadKey, afterMs: handoffAfterClear(entry.slug, threadKey) };
           let sourceContext = "";
           if (!nativeFork && !sourceClean) {
             sourceContext = await fetchThreadContext(client, { channelId: event.channel, threadTs: threadKey, currentTs: event.ts, botUserId,
@@ -986,7 +1002,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
             if (queuedForkHandle?.aborted || queuedForkHandle?.controller.signal.aborted || isForceStopping()) return;
             await processMessageEvent({ ...event, ts: requestTs, thread_ts: forkKey, text: task, files: [] }, client, {
               botUserId, teamId, bypassMention: true, syntheticFork: {
-                sourceSessionId: nativeFork ? sourceId : "", sourceRunKey: runKey, threadContext: sourceContext, fallbackHistory,
+                sourceSessionId: nativeFork ? sourceId : "", sourceRunKey: runKey, threadContext: sourceContext, fallbackHistory, forkBoundary,
                 onAccepted: () => { if (queuedForkHandle) clearActiveRun(queuedForkHandle.runId); },
                 onSourceForked: () => { if (queuedForkHandle) runQueue.release(runKey, queuedForkHandle); },
               },
@@ -1074,12 +1090,15 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         // reopened by a bare CLI on the host, and its transcript is not in the daemon's engine dirs
         // either. A resolve failure must not swallow either half — both fall back to the host form.
         let runtimeTarget = null;
-        try { runtimeTarget = resolveRuntime(entry.slug, meta, { isAdminAuthor: authorIsAdmin }); } catch { /* fall back to the host form */ }
+        const audience = isDM || await getThreadSudo(entry.slug, threadKey) ? undefined : { kind: "project" };
+        try { runtimeTarget = resolveRuntime(entry.slug, meta, { isAdminAuthor: authorIsAdmin, audience }); }
+        catch { await reply("The session runtime is unavailable."); return; }
         if (!sc.arg) {
           const storedRuntime = await getSessionRuntime(entry.slug, threadKey);
           const adminSession = storedRuntime?.scope !== "project";
           if (adminSession && !authorIsAdmin) { await reply("Run a new turn under your own access level before resuming this thread."); return; }
-          runtimeTarget = resolveRuntime(entry.slug, meta, { isAdminAuthor: adminSession });
+          runtimeTarget = resolveRuntime(entry.slug, meta, { isAdminAuthor: adminSession, audience: storedRuntime?.audience ? { kind: "project" } : undefined });
+          if (storedRuntime?.audience && runtimeTarget?.container?.name !== storedRuntime.audience) { await reply("This session is private."); return; }
           const cmd = buildResumeCommand(workDir, sessionId, threadEngine, runtimeTarget);
           await reply(resumeCommandReply(cmd, sessionId, threadEngine));
           return;
@@ -1106,7 +1125,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         // engine resolution could hand a Claude session to Codex (or back), or to a license that
         // keeps its transcripts elsewhere, and run.js would drop it or start over. Evict any warm process still bound to the OLD session id, and drop the
         // stopped-turn/context remnants of the conversation being replaced.
-        await saveSession(entry.slug, threadKey, plan.sessionId, plan.engine, undefined, JSON.stringify({ backend: runtimeTarget?.backend || "host", scope: runtimeTarget?.runtimeScope, container: runtimeTarget?.container?.name || "" }));
+        await saveSession(entry.slug, threadKey, plan.sessionId, plan.engine, undefined, JSON.stringify({ backend: runtimeTarget?.backend || "host", scope: runtimeTarget?.runtimeScope, container: runtimeTarget?.container?.name || "", ...(runtimeTarget?.audience ? { audience: runtimeTarget.container.name } : {}) }));
         // The adopted id names one license. A thread already pinned to it keeps the further
         // licenses it may move to; any other pin's pool belonged to that pin and goes.
         await setThreadEngine(entry.slug, threadKey, plan.engine, {
@@ -1620,7 +1639,8 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       aborted: false,
       controller: new AbortController(),
       authorId: event.user,
-      replayStoppedTurn: sessionBeforeRun,
+      projectWork: choice.privateAccess === false,
+      replayStoppedTurn: choice.privateAccess !== true && sessionBeforeRun,
       stoppedPrompt: promptForClaude,
       attachments: attachmentPaths,
     };
@@ -1631,6 +1651,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
     const runId = `${runKey}::${event.ts}`;
     handle.runId = runId;
     const acceptedRun = {
+      ...foregroundRunFacts(choice.privateAccess, messageTimeMs, Boolean(questionSubmissionId)),
       channelId: event.channel,
       slug: entry.slug,
       workspaceId: teamId,
@@ -1641,6 +1662,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       ...(questionSubmissionId ? { questionSubmissionId } : {}),
       text: provenance + (syntheticFork?.threadContext || "") + promptForClaude,
       ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
+      ...(syntheticFork?.forkBoundary ? { forkBoundary: syntheticFork.forkBoundary } : {}),
       ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
       ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
       attachments: attachmentPaths,
@@ -1793,11 +1815,12 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       }
       const continuationQuestionId = questionSubmissionId || scheduledQuestions[0]?.id || "";
       const scheduledContinuation = scheduledQuestions.length > 0 || Boolean(questionSubmissionId && getQuestion(questionSubmissionId)?.sessionThreadKey);
+      checkForkReplay(entry.slug, syntheticFork?.forkBoundary);
       let threadContext = threadClean ? "" : syntheticFork?.threadContext || "";
       // Replay the earlier thread when the bot is first pulled into an existing thread OR when the
       // engine was just switched (the new engine starts a fresh, blind session — give it context).
       if (!scheduledContinuation && !syntheticFork && !threadClean && event.thread_ts && (!(await hasThreadSession(entry.slug, threadKey)) || engineSwitched)) {
-        threadContext = await fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId });
+        threadContext = await fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId, afterMs: handoffAfterClear(entry.slug, threadKey) });
       }
       // The first turn in a code channel starts blind: give it the origin thread the channel was
       // opened from, so the task's discussion so far is in front of it.
@@ -1827,7 +1850,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         await status.stop();
         return;
       }
-      const stoppedContext = formatStoppedTurnContext(takeStoppedTurn(entry.slug, threadKey));
+      const stoppedContext = choice.privateAccess === true || pendingQuestionReplies.length || questionSubmissionId ? "" : formatStoppedTurnContext(takeStoppedTurn(entry.slug, threadKey, choice.privateAccess === false));
       if (pendingQuestionReplies.length) {
         const snapshot = pendingQuestionReplies.map(({ title, questions, answers }) => ({ title, questions, draftAnswers: answers }));
         promptForClaude = "The user replied in the thread while these questions were pending. The following JSON is question context; draft answers are not submitted answers. Interpret the user's message below and do not assume unanswered questions are resolved.\n" +
@@ -1837,6 +1860,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       // Durable in-flight marker: if the daemon restarts mid-run, boot recovery re-runs this exact
       // turn (same threadKey → resumes the session). Deleted in the finally on normal completion.
       const promotedRun = {
+        ...foregroundRunFacts(choice.privateAccess, messageTimeMs, Boolean(continuationQuestionId || pendingQuestionReplies.length)),
         channelId: event.channel,
         slug: entry.slug,
         workspaceId: teamId,
@@ -1847,6 +1871,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         ...(continuationQuestionId ? { questionSubmissionId: continuationQuestionId } : {}),
         text: textForRun,
         ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
+        ...(syntheticFork?.forkBoundary ? { forkBoundary: syntheticFork.forkBoundary } : {}),
         ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
         ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
         attachments: attachmentPaths,
@@ -1859,6 +1884,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       }
       let memorySavesInTurn = 0;
       const runArgs = {
+        ...foregroundRunFacts(choice.privateAccess, messageTimeMs, Boolean(continuationQuestionId || pendingQuestionReplies.length)),
         channelId: event.channel,
         authorId: event.user,
         workspaceId: teamId,
@@ -1896,8 +1922,9 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
           updateActiveRunRuntime(runId, runtime);
           status.onRuntimeResolved?.(runtime);
         },
-        getFallbackContext: fallbackContextFetcher({ threadContext, threadClean }, () =>
-          fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId })),
+        getFallbackContext: fallbackContextFetcher({ threadContext, threadClean }, (afterMs = 0) =>
+          fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId,
+          afterMs: Math.max(afterMs, handoffAfterClear(entry.slug, threadKey)) })),
       };
       // ONE bounded auto-resume: a recoverable process death (see runDeathRecovery) doesn't
       // surface an error the user would answer with "continue" anyway — send that turn
@@ -2006,7 +2033,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       // Background memory review (gateway/memory-review.js): after the answer is delivered, decide
       // whether this thread deserves a reviewer pass that saves what the model itself did not.
       // Fire-and-forget — it must never delay or fail the turn; the module rate-limits itself.
-      if (!codeChannel || replyTs) maybeQueueMemoryReview({
+      if (!result.privateAccess && (!codeChannel || replyTs)) maybeQueueMemoryReview({
         client,
         channelId: event.channel,
         slug: entry.slug,
@@ -2025,6 +2052,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       // exactly the loop the user is watching.
       if (result.loopWakeup) {
         await applyLoopWakeup({
+        privateAccess: result.privateAccess,
           client,
           channelId: event.channel,
           slug: entry.slug,

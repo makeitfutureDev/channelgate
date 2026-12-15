@@ -32,6 +32,7 @@ export function makeInbound({
   mentionsBot = false,
   trigger = "message",
   reactionAction = "",
+  sentAt = "",
   attachments = [],
   raw = null,
 } = {}) {
@@ -50,6 +51,7 @@ export function makeInbound({
     // conversation. The gateway's session key is derived from it, never parsed out of it.
     threadKey: String(threadKey || ""),
     messageId: String(messageId || ""),
+    sentAt: typeof sentAt === "string" ? sentAt : "",
     // A quoted message ID, distinct from a native thread address.
     replyToId: String(replyToId || ""),
     userId: String(userId || ""),

@@ -6,6 +6,7 @@
 // Fail-closed is the rule (CLAUDE.md): no CLI, no image, no engine login ⇒ the run ends with a
 // message naming the remedy. It NEVER silently falls back to the host backend — only the explicit
 // gateway kill switch does that, in resolve.js.
+import { audienceArtifactDir } from "./audience.ts";
 import { channelArtifactDir, runtimeSocketDir } from "../../config/paths.js";
 import { containerLabels, containerName, homeVolumeName, tmpVolumeNames, runtimeArtifactDir } from "./names.js";
 import { createContainerCli } from "./cli.js";
@@ -113,7 +114,7 @@ export const containerBackend = Object.freeze({
   // fingerprint is computed and before anything is created.
   prepareTarget(base) {
     // Fail closed for daemon callers that did not resolve a verified author scope.
-    base = { ...base, runtimeScope: base.runtimeScope === "admin" ? "admin" : "project" };
+    base = { ...base, runtimeScope: base.runtimeScope === "admin" && base.audience?.kind !== "project" ? "admin" : "project" };
     const settings = base.settings || {};
     const name = containerName(base);
     const uid = typeof process.getuid === "function" ? process.getuid() : null;
@@ -126,8 +127,8 @@ export const containerBackend = Object.freeze({
       name,
       homeVolume: homeVolumeName(base),
       // Conversation files are channel-owned; HOME still isolates credentials and configuration.
-      sharedHistory: true,
-      historyRoot: channelHistoryRoot(base),
+      sharedHistory: !base.audience,
+      historyRoot: base.audience ? "" : channelHistoryRoot(base),
       // The persistent /tmp and /var/tmp volumes, keyed by mount kind (lifecycle.js).
       tmpVolumes: tmpVolumeNames(base),
       // Host volume location for legacy adoption discovery only. Usage reads inside the
@@ -174,7 +175,7 @@ export const containerBackend = Object.freeze({
       ...base,
       backend: "container",
       runtime: containerBackend,
-      artifactDir: base.artifactDir || runtimeArtifactDir(base.slug, base.platform, base.runtimeScope),
+      artifactDir: base.audience ? audienceArtifactDir(name) : base.artifactDir || runtimeArtifactDir(base.slug, base.platform, base.runtimeScope),
       socketDir: runtimeSocketDir(),
       // The declared credential source; ensureUp replaces it with the resolved real path, or drops
       // the mount when the gateway has no Codex login at all. Behind the egress proxy there is no

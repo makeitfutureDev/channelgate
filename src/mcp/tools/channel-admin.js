@@ -881,6 +881,7 @@ const memoryOpShape = {
   content: z.string().optional(),
 };
 export function registerMemoryTool(server, ctx) {
+  if (ctx.privateAccess === true) return;
   const { channelId, slug, createdBy, origin, text } = ctx;
   server.registerTool(
     "update_channel_memory",

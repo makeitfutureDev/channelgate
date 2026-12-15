@@ -101,6 +101,7 @@ export function normalizeActivity(activity, { botId = "", fetchImpl = fetch, res
     // chat is flat, so nothing is carried and replies land in the chat itself.
     threadKey: threadKey || (kind === "channel" ? String((reaction ? activity.replyToId : activity.id) || "") : ""),
     messageId: String(activity.id || ""),
+    sentAt: activity.timestamp,
     trigger: reaction ? "reaction" : edit ? "edit" : "message",
     reactionAction,
     // Teams SDK quoted replies carry an entity; text markup alone is not a trustworthy

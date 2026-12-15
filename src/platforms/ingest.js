@@ -1,3 +1,4 @@
+import { foregroundAudience, foregroundRunFacts } from "../gateway/foreground-audience.ts";
 import { runAdmissionRefusalKind } from "../gateway/run-admission-result.js";
 import { recordPlatformThreadMessage, recordPlatformThreadOutcome } from "../gateway/platform-threads.js";
 import { autoApproveUser } from "../gateway/user-auto-approval.js";
@@ -191,6 +192,16 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       cancelPendingForSession: connector.cancelPendingForSession ? scope => connector.cancelPendingForSession({ ...scope, isEligible: pendingAdmission }) : null,
     };
     if (!fork && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
+    const choice = foregroundAudience(message.text, {
+      isDM: message.isDM, sudo: await getThreadSudo(entry.slug, sessionKey), maySelect: !fork && message.trigger !== "reaction",
+    });
+    if (choice.privateAccess) {
+      if (!choice.text && !message.attachments.length) {
+        await reply("Use `/private <task>` to work with your personal access in this thread. Your reply is visible here.");
+        return { command: true };
+      }
+      message = { ...message, text: choice.text, promptText: choice.text };
+    }
     if (!fork && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
     // Ask directive: "@app ask #space <message>" hands the exact text to THAT conversation's agent
     // (gateway/agent-mail.js), as Slack's typed form does — on a surface that can prove membership
@@ -293,12 +304,13 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       const threadContext = await hydrateFreshThread({ connector, message, slug: entry.slug, sessionKey, log });
       signal.throwIfAborted();
       result = await run({
+        ...foregroundRunFacts(choice.privateAccess, Date.parse(message.sentAt)),
         channelId: message.conversationId,
         authorId: message.userId,
         text: threadContext + prepared.text,
         // A session healed, switched or failed over mid-turn replays the thread the same way,
         // unless this turn already carries it.
-        getFallbackContext: threadContext ? null : threadContextFetcher({ connector, message, log }),
+        getFallbackContext: threadContext ? null : threadContextFetcher({ connector, message, slug: entry.slug, sessionKey, log }),
         // Session roots for flat chats must never become native reply addresses.
         threadKey: sessionKey,
         ...(fork?.sourceSessionId ? {

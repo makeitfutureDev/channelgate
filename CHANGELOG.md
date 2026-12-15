@@ -1,6 +1,14 @@
 # Changelog — ChannelGate
 
+## Pending stable hotfix
+
+- Shared project turns can resume one Claude or Codex session across authors. Personal access uses an author-specific session, with visible thread replies available to the next project turn.
+
 ## 0.7.0 — candidate, pending approval
+
+- Google Chat thread recovery can retrieve earlier addressed messages and delivered replies by
+  their recorded IDs with the bot credential when Workspace history approval is unavailable.
+  The gateway checks current message visibility and observes the last session clear.
 
 - Composio calls the gateway refuses now say why (for example a batch's `tools` sent as text
   instead of a list, or a disabled executor and what to use instead), so the agent can correct the
