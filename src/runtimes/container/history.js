@@ -1,6 +1,7 @@
 // Channel-native transcripts are shared by the two container scopes. Everything else in HOME
 // (logins, settings, personal MCP payloads, jobs and SQLite state) remains scope-local.
 import path from "node:path";
+import { HARNESSES, LICENSE_KINDS, licenseContainerDir, licenseRecords } from "../../engines/license-state.js";
 import { runtimeArtifactsRoot } from "../../config/paths.js";
 import { runtimeArtifactDir, homeVolumeName, currentInstallId } from "./names.js";
 
@@ -25,6 +26,22 @@ export function historySeedMarker(target) {
   return path.join(channelHistoryRoot(target), MARKER);
 }
 
+// Only transcript directories are shared, separately for every license. The plan is sorted so
+// an unchanged catalog does not spuriously rebuild containers. Removed licenses' stored files
+// remain preserved, but no longer get a mount.
+export function licenseHistoryPlan(target) {
+  return licenseRecords().filter(record => !record.channelId || record.channelId === (target.meta?.channelId || target.channelId))
+    .sort((a, b) => a.id.localeCompare(b.id)).flatMap(record => {
+      const dirs = HARNESSES.find(h => h.id === LICENSE_KINDS[record.kind]?.harness)?.sharedHistoryDirs || [];
+      return dirs.length ? [{ id: record.id, dirs, home: licenseContainerDir(record.id) }] : [];
+    });
+}
+
+export function historySeedMarkers(target) {
+  return [historySeedMarker(target), ...licenseHistoryPlan(target).map(({ id }) =>
+    path.join(channelHistoryRoot(target), "licenses", id, MARKER))];
+}
+
 export function historyMounts(target) {
   const root = channelHistoryRoot(target);
   return [
@@ -33,7 +50,10 @@ export function historyMounts(target) {
     ["codex-archived-sessions", "/home/agent/.codex/archived_sessions"],
   ].map(([name, destination]) => ({
     kind: `history-${name}`, type: "bind", source: path.join(root, name), target: destination, mode: "rw",
-  }));
+  })).concat(licenseHistoryPlan(target).flatMap(({ id, dirs, home }) => dirs.map(dir => ({
+    kind: `history-${id}-${dir}`, type: "bind", source: path.join(root, "licenses", id, dir),
+    target: `${home}/${dir}`, mode: "rw",
+  }))));
 }
 
 // Self-contained so the SAME audited implementation runs in an unprivileged, network-less helper.
@@ -43,6 +63,7 @@ export function historyMounts(target) {
 export async function seedProjectHistory({
   sourceRoot,
   sharedRoot,
+  trees = [[".claude/projects", "claude-projects"], [".codex/sessions", "codex-sessions"], [".codex/archived_sessions", "codex-archived-sessions"]],
   maxFiles = 20_000,
   maxEntries = 40_000,
   maxBytes = 512 * 1024 * 1024,
@@ -57,6 +78,11 @@ export async function seedProjectHistory({
     if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("Invalid channel history migration limit");
   }
   if (!sourceRoot || !sharedRoot) throw new Error("Channel history migration requires two directories");
+  const inputs = new Set([".claude/projects", ".codex/sessions", ".codex/archived_sessions", "projects", "sessions", "archived_sessions"]);
+  const outputs = new Set(["claude-projects", "codex-sessions", "codex-archived-sessions", "projects", "sessions", "archived_sessions"]);
+  if (!Array.isArray(trees) || !trees.length || trees.some(pair => !Array.isArray(pair) || pair.length !== 2 || !inputs.has(pair[0]) || !outputs.has(pair[1]))) {
+    throw new Error("Invalid channel history transcript trees");
+  }
   const source = path.resolve(sourceRoot);
   const destination = path.resolve(sharedRoot);
   if (source === destination || source.startsWith(`${destination}${path.sep}`) || destination.startsWith(`${source}${path.sep}`)) {
@@ -104,7 +130,8 @@ export async function seedProjectHistory({
     } finally { await handle.close(); }
   }
 
-  await directory(source);
+  // A newly added license may not have been used in the old project HOME yet.
+  try { await directory(source); } catch (error) { if (error.code !== "ENOENT") throw error; }
   await directory(destination, true);
   try {
     const saved = await readFile(marker, 4096);
@@ -150,11 +177,7 @@ export async function seedProjectHistory({
     }
   }
 
-  for (const [input, output] of [
-    [".claude/projects", "claude-projects"],
-    [".codex/sessions", "codex-sessions"],
-    [".codex/archived_sessions", "codex-archived-sessions"],
-  ]) {
+  for (const [input, output] of trees) {
     const from = path.join(source, input);
     try { await directory(from); }
     catch (error) { if (error.code === "ENOENT") { await directory(path.join(destination, output), true); continue; } throw error; }
@@ -180,7 +203,10 @@ export function buildHistorySeedArgs(target, caps) {
   else if (c.uid != null && c.gid != null) args.push("--user", `${c.uid}:${c.gid}`);
   args.push("-v", `${homeVolumeName({ ...target, runtimeScope: "project" })}:/legacy:ro`);
   args.push("-v", `${channelHistoryRoot(target)}:/shared`);
+  const jobs = [{ sourceRoot: "/legacy", sharedRoot: "/shared" },
+    ...licenseHistoryPlan(target).map(({ id, dirs }) => ({ sourceRoot: `/legacy/.cg-licenses/${id}`,
+      sharedRoot: `/shared/licenses/${id}`, trees: dirs.map(dir => [dir, dir]) }))];
   args.push("--entrypoint", "node", c.image, "--input-type=module", "-e",
-    `const result = await (${seedProjectHistory.toString()})({ sourceRoot: "/legacy", sharedRoot: "/shared" }); process.stdout.write(JSON.stringify(result));`);
+    `const results = []; for (const job of ${JSON.stringify(jobs)}) results.push(await (${seedProjectHistory.toString()})(job)); process.stdout.write(JSON.stringify(results));`);
   return args;
 }

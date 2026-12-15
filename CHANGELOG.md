@@ -8,6 +8,12 @@
   default, followed by Merge when available, Steer Conversation and Cancel Request. Merged work
   survives restart and the consumed message cannot run again separately.
 
+- Fixed: added Claude Code and Codex licenses now keep the same conversation session when an
+  admin and a member take turns in one thread. Only transcript folders are shared between the
+  role containers; each turn still uses its author's permissions and credentials. Existing
+  project histories migrate once per license, including licenses added later. Normal native
+  continuation no longer depends on the chat system's history-reading permission.
+
 - Fixed: a channel member who asked to restart the gateway was told to ask "someone with access
   to the host" and given a `systemctl` command, or pointed at the admin dashboard, instead of
   being told that restarting needs an organization admin who can ask for it in the conversation.

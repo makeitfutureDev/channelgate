@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { acquireKeyedLock } from "../../util/keyed-lock.js";
 import { containerLabels, containerName, installFilterArgs, isOurContainer, labelArgs, LABEL_CHANNEL, LABEL_FINGERPRINT, LABEL_IMAGE, LABEL_INSTALL, LABEL_MOUNTS, LABEL_PLATFORM, runtimeArtifactDir, runtimeArtifactRoots } from "./names.js";
-import { buildHistorySeedArgs, historyMounts, historySeedMarker } from "./history.js";
+import { buildHistorySeedArgs, historyMounts, historySeedMarkers } from "./history.js";
 import { CODEX_CONTAINER_AUTH_FILE, containerEnvDefaults, settleCredentialModes } from "./credentials.js";
 import { CONTAINER_AGENT_SSH_DIR, CONTAINER_EGRESS_CA, CONTAINER_EGRESS_DIR, CONTAINER_SOCKET_DIR } from "./image-paths.js";
 import { ensureEgressFor, releaseEgressFor } from "./egress-hook.js";
@@ -594,10 +594,10 @@ export function createContainerLifecycle({
   // Serialize both role lanes, and wait for old project writers before taking the one-time copy.
   async function prepareSharedHistory(caps, target, { ownLeaseId, signal, announce }) {
     if (!target.container?.sharedHistory) return;
-    const marker = historySeedMarker(target);
+    const markers = historySeedMarkers(target);
     const releaseHistory = await acquireKeyedLock("cg-channel-history", target.container.historyRoot, { signal });
     try {
-      if (existsSync(marker)) return;
+      if (markers.every(marker => existsSync(marker))) return;
       const projectName = containerName({ ...target, runtimeScope: "project" });
       const occupants = () => {
         const excluded = new Set([ownLeaseId]);

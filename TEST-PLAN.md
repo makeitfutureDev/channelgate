@@ -33,6 +33,26 @@
   thread URL, screenshots and choice audit. The registry holds private fixture names and tester
   instructions. Live checks remain unexecuted; no release acceptance is claimed here.
 
+## Added-license sessions survive changing authors (0.7.3, 2026-12-15)
+
+Registry: `SESSION-LICENSE-AUTHORS-01` (Claude and Codex) and `SESSION-LICENSE-MOUNTS-01`
+(disposable real containers with both transcript layouts; no provider/model call).
+
+- [ ] In one private QA channel per harness, select an added license. As an admin, ask the
+  agent to remember a unique token without saving a file. As the approved non-admin, reply in
+  the same thread "What token did I give you?"; as the admin, continue again. Require the exact
+  token, one session ID across all three turns, current-role runtime and permissions on every
+  turn, and no history replay or resume-heal. Run with history reading unavailable too.
+- [ ] In disposable real admin/project containers, write fixture transcript bytes through each
+  added license's mounted history directory. Read/append as the other role, then read the
+  appended bytes as the first. Prove a fixture auth file outside that directory stays private.
+  Both Claude and Codex layouts must pass; this proves mounts, not a live model's recall.
+- [ ] Start from an already-completed built-in history migration, then add a license with a
+  legacy project transcript. Its separate marker must seed that transcript before mounting;
+  add another license afterward and repeat. Preserve original bytes and never copy auth,
+  config or admin/host histories. Conflicting bytes and unsafe links must fail closed.
+
+
 ## A member asking for an admin-only gateway action is told an admin can ask for it here (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "The gateway lists only the tools the caller can use",

@@ -61,8 +61,9 @@ const licenseFacts = (record) => Object.freeze({
 
 const sessionDirs = (base, id) => Object.freeze({
   ...base.sessionState,
-  // Another license's transcripts are not this one's history.
-  channelHistory: false,
+  // Each license has its own channel-wide transcript mounts. Credentials and configuration
+  // still belong to the current author's container HOME.
+  channelHistory: base.sessionState.channelHistory === true,
   hostDir: () => licenseLoginHome(id),
   // No fixed key on the image's path table can name a directory per license; `containerDir`
   // computes it from the target's container facts (registry.js engineStateDir, the container
