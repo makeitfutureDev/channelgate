@@ -5,6 +5,8 @@ export const QUEUE_FULL = "RunQueueFull";
 export const DUPLICATE_REQUEST = "DuplicateTurnRequest";
 export const duplicateRequest = () => Object.assign(new Error("This request already has a turn."), { name: DUPLICATE_REQUEST });
 
+export interface QueuedRunInput { request?: string; text?: string; attachments?: string[] }
+
 export interface TurnHandle {
   runId?: string;
   authorId?: string;
@@ -19,6 +21,8 @@ export interface TurnHandle {
   finished?: boolean;
   recovery?: boolean;
   durable?: boolean;
+  // Producer-owned payload, shared with its waiting runner (including restart reservations).
+  queuedInput?: QueuedRunInput;
   controller?: AbortController;
 }
 type State = "queued" | "active" | "finished" | "cancelled";
@@ -226,6 +230,22 @@ export function createRunQueue({ waitNoticeMs = 1500, maxQueued = 20, receipts }
       if (index < 0) return false;
       const entry = slot.queued[index];
       cancelReceipt(key, entry);
+      slot.queued.splice(index, 1);
+      entry.handle.aborted = true;
+      entry.wake?.();
+      changed(key);
+      return true;
+    },
+    // Consume a waiting request into its immediate predecessor. The producer commits both
+    // payloads and this request's terminal receipt before any in-memory entry is removed/woken.
+    mergeQueued(key: string, id: string, commit: (previous: TurnHandle, source: TurnHandle, cancel: () => void) => boolean) {
+      const slot = slots.get(key);
+      if (!slot || clearing.has(key)) return false;
+      const index = slot.queued.findIndex(e => e.requestId === id && !e.handle.aborted);
+      if (index < 1) return false;
+      const entry = slot.queued[index], previous = slot.queued[index - 1];
+      if (!entry.handle.authorId || entry.handle.authorId !== previous.handle.authorId || previous.handle.aborted) return false;
+      if (!commit(previous.handle, entry.handle, () => cancelReceipt(key, entry))) return false;
       slot.queued.splice(index, 1);
       entry.handle.aborted = true;
       entry.wake?.();

@@ -11,7 +11,7 @@ process.env.SESSION_KEEPALIVE = "0";
 process.env.PROGRESS_VIEW = "shimmer";
 ensureTestEnv();
 const { useFakeRuntime: __useFakeRuntime } = await import("./runtime-fake.js");
-await __useFakeRuntime();
+const mergeRuntime = await __useFakeRuntime();
 
 const { setUser, upsertChannelEntry, saveChannelMeta, defaultChannelMeta } = await import("../src/config/store.js");
 const { readEvents } = await import("../src/util/logger.js");
@@ -836,3 +836,47 @@ test("a queued message's Steer and Added to queue decided outside a click need n
     await r.cleanup();
   }
 });
+
+for (const engine of ["claude", "codex"]) {
+  test(`merge previous queue: ${engine} executes both texts in one request and rejects a stranger`, async t => {
+    const priorPath = process.env.PATH;
+    t.after(() => { process.env.PATH = priorPath; saveSettings({ engine: "claude", composioMode: "personal" }); });
+    process.env.PATH = `${path.join(projectRoot, "test", "fixtures", ...(engine === "claude" ? ["prompt-echo"] : []))}${path.delimiter}${priorPath}`;
+    saveSettings({ engine, composioMode: "personal" });
+    await setUser(USER, { name: "Busy User", approved: true });
+    const client = fakeSlack();
+    const thread = `merge-${engine}`;
+    const runKey = `dm-u_busy_choice::${thread}`;
+    const active = { runId: `${runKey}::active`, authorId: USER, controller: new AbortController() };
+    await runQueue.acquire(runKey, active);
+    const event = (n, text) => ({ type: "message", channel: CHANNEL, channel_type: "im", user: USER, thread_ts: thread, ts: `${thread}.${n}`, text });
+    const first = processMessageEvent(event(1, "MERGE-FIRST-TEXT"), client, { botUserId: "U_BOT", teamId: "T_BUSY" });
+    await waitForCard(client, thread);
+    const second = processMessageEvent(event(2, "MERGE-SECOND-TEXT"), client, { botUserId: "U_BOT", teamId: "T_BUSY" });
+    t.after(async () => { runQueue.release(runKey, active); await Promise.all([first, second]); });
+    let card;
+    for (let i = 0; i < 200 && !card; i++) { card = client.posted.find(m => m.thread_ts === thread && cardButtons(m).some(b => actionOf(b) === "queue.merge")); if (!card) await delay(10); }
+    assert.ok(card, "second waiting message offers merge");
+    const buttons = cardButtons(card);
+    assert.deepEqual(buttons.map(b => b.text.text), ["Added to queue", "Merge to previous queue", "Steer Conversation", "Cancel Request"]);
+    assert.equal(buttons[0].style, "primary");
+    const record = busyThreadChoices.list().find(r => r.queuedRunId === `${runKey}::${thread}.2`);
+    const click = user => handleSlackUiAction({ ack: async () => {}, client,
+      body: { type: "block_actions", actions: [buttons[1]], user: { id: user }, channel: { id: CHANNEL }, message: { ts: record.choiceMessageTs, thread_ts: thread } } }, { transport: slackQueueTransport() });
+    await click("U_STRANGER_MERGE");
+    assert.equal(runQueue.count(runKey), 3);
+    const spawnStart = mergeRuntime.calls.spawn.length;
+    await click(USER);
+    assert.equal(runQueue.count(runKey), 2);
+    assert.equal(active.controller.signal.aborted, false);
+    assert.ok(client.updated.some(m => /Merged into/.test(m.text)), "settled card confirms the merge");
+    await processMessageEvent(event(2, "MERGE-SECOND-TEXT"), client, { botUserId: "U_BOT", teamId: "T_BUSY" });
+    assert.equal(runQueue.count(runKey), 2, "redelivery cannot requeue the consumed message");
+    runQueue.release(runKey, active);
+    await Promise.all([first, second]);
+    const mergedSpawns = mergeRuntime.calls.spawn.slice(spawnStart).filter(call => call.args.some(arg => arg.includes("MERGE-FIRST-TEXT")));
+    assert.equal(mergedSpawns.length, 1);
+    assert.match(mergedSpawns[0].args.join(" "), /MERGE-FIRST-TEXT[\s\S]*MERGE-SECOND-TEXT/);
+    assert.equal(runQueue.count(runKey), 0);
+  });
+}

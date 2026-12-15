@@ -28,15 +28,16 @@ import { uiActionButton, uiCard, uiNotice, type UiCard } from "./ui-intent.ts";
 import type { CardActionResult } from "../gateway/card-actions.ts";
 
 export const QUEUE_QUEUE_ACTION = "queue.queue";
+export const QUEUE_MERGE_ACTION = "queue.merge";
 export const QUEUE_STEER_ACTION = "queue.steer";
 export const QUEUE_CANCEL_ACTION = "queue.cancel";
 // The card's three answers, in Slack's button order.
-export const QUEUE_ACTIONS: readonly string[] = Object.freeze([QUEUE_QUEUE_ACTION, QUEUE_STEER_ACTION, QUEUE_CANCEL_ACTION]);
+export const QUEUE_ACTIONS: readonly string[] = Object.freeze([QUEUE_QUEUE_ACTION, QUEUE_MERGE_ACTION, QUEUE_STEER_ACTION, QUEUE_CANCEL_ACTION]);
 export const isQueueAction = (action: unknown): boolean => QUEUE_ACTIONS.includes(action as string);
 // The same answers as words: what the admin approvals API and the signed thread_choice links accept.
-export const BUSY_THREAD_CHOICES = ["steer", "queue", "cancel"];
-export type QueueChoice = "steer" | "queue" | "cancel";
-const CHOICE_OF: Record<string, QueueChoice> = { [QUEUE_QUEUE_ACTION]: "queue", [QUEUE_STEER_ACTION]: "steer", [QUEUE_CANCEL_ACTION]: "cancel" };
+export const BUSY_THREAD_CHOICES = ["steer", "queue", "merge", "cancel"];
+export type QueueChoice = "steer" | "queue" | "merge" | "cancel";
+const CHOICE_OF: Record<string, QueueChoice> = { [QUEUE_MERGE_ACTION]: "merge", [QUEUE_QUEUE_ACTION]: "queue", [QUEUE_STEER_ACTION]: "steer", [QUEUE_CANCEL_ACTION]: "cancel" };
 export const queueChoiceOf = (action: unknown): QueueChoice | "" => CHOICE_OF[action as string] || "";
 export const queueActionOf = (choice: unknown): string => Object.keys(CHOICE_OF).find((action) => CHOICE_OF[action] === choice) || "";
 
@@ -52,13 +53,14 @@ export const QUEUE_ADDED_TEXT = "Added to queue — it runs automatically when t
 export const QUEUE_SETTLED_TITLE = "Queued message";
 const QUEUE_BUTTONS = Object.freeze([
   { action: QUEUE_QUEUE_ACTION, label: "Added to queue", style: "primary" as const },
+  { action: QUEUE_MERGE_ACTION, label: "Merge to previous queue" },
   { action: QUEUE_STEER_ACTION, label: "Steer Conversation" },
   // Cancel discards ONLY the waiting message. The turn already running keeps going — stopping that
   // is what `stop` is for.
   { action: QUEUE_CANCEL_ACTION, label: "Cancel Request", style: "danger" as const },
 ]);
 // The two answers a private link may take (src/platforms/ui-plan.ts): Added to queue needs none.
-export const QUEUE_LINK_ACTIONS: readonly string[] = Object.freeze([QUEUE_STEER_ACTION, QUEUE_CANCEL_ACTION]);
+export const QUEUE_LINK_ACTIONS: readonly string[] = Object.freeze([QUEUE_MERGE_ACTION, QUEUE_STEER_ACTION, QUEUE_CANCEL_ACTION]);
 
 // ── The card's reference to its waiting row ────────────────────────────────────────────────────
 // `lane:eventId` names the row. A card's ref (ui-intent.ts) and a card link's id are closed to
@@ -87,18 +89,18 @@ export function parseQueueRef(ref: unknown): QueuedEventRef | null {
   return { kind: kind.slice(0, -ENCODED.length), eventId: Buffer.from(id, "base64url").toString("utf8") };
 }
 
-const buttons = (acknowledge: boolean) => QUEUE_BUTTONS.filter((item) => acknowledge || item.action !== QUEUE_QUEUE_ACTION)
+const buttons = (acknowledge: boolean, merge: boolean) => QUEUE_BUTTONS.filter((item) => (acknowledge || item.action !== QUEUE_QUEUE_ACTION) && (merge || item.action !== QUEUE_MERGE_ACTION))
   .map((item) => uiActionButton(item));
 
 /** The queued-message card: Slack's wording and buttons, on every chat system. `acknowledge: false` leaves Added to queue out (the link rung). */
-export function queuedCard(position: number, ref?: string, { acknowledge = true }: { acknowledge?: boolean } = {}): UiCard {
+export function queuedCard(position: number, ref?: string, { acknowledge = true, merge = false }: { acknowledge?: boolean; merge?: boolean } = {}): UiCard {
   const title = queuedCardTitle(position);
-  return uiCard({ ...(ref ? { ref } : {}), title, text: `${title} ${QUEUED_CARD_LINE}`, body: [{ kind: "text", md: QUEUED_CARD_LINE }], actions: buttons(acknowledge) });
+  return uiCard({ ...(ref ? { ref } : {}), title, text: `${title} ${QUEUED_CARD_LINE}`, body: [{ kind: "text", md: QUEUED_CARD_LINE }], actions: buttons(acknowledge, merge) });
 }
 
 /** The sender's answer while the message still waits: why, and the three buttons again. */
-export function stillQueuedCard(text: string, ref?: string): UiCard {
-  return uiCard({ ...(ref ? { ref } : {}), title: STILL_QUEUED_TITLE, text, body: [{ kind: "text", md: text }], actions: buttons(true) });
+export function stillQueuedCard(text: string, ref?: string, merge = false): UiCard {
+  return uiCard({ ...(ref ? { ref } : {}), title: STILL_QUEUED_TITLE, text, body: [{ kind: "text", md: text }], actions: buttons(true, merge) });
 }
 
 // ── Who may answer ─────────────────────────────────────────────────────────────────────────────
@@ -138,6 +140,8 @@ async function authority({ conversationId, actorId, isMember }: { conversationId
 // A lane's operations on its waiting rows (platforms/queued-events.js for the durable inboxes).
 export interface QueueLaneStore {
   queuedEvent?: (event: QueuedEventRef) => QueuedTarget | null;
+  canMergeQueuedEvent?: (event: QueuedEventRef) => boolean;
+  mergeQueuedEvent?: (event: QueuedEventRef) => boolean;
   cancelQueuedEvent: (event: QueuedEventRef) => boolean;
   queuedAhead: (event: QueuedEventRef) => { authorId?: string }[] | null;
   prioritizeQueuedEvent: (event: QueuedEventRef) => boolean;
@@ -159,6 +163,7 @@ export interface QueueChoiceAnswer {
   text: string;
   // The card's question is settled: the shared card should lose its buttons.
   final: boolean;
+  merge?: boolean;
   // The clicker may not answer it at all.
   denied?: boolean;
   // Added to queue: the card closes (deleted where that leaves nothing behind).
@@ -209,6 +214,7 @@ export async function answerQueueChoice({ action, data, conversationId, actorId,
   }
   const audit = (outcome: string) => logEvent(auditEvent, { channel: target.conversationId, author: actorId,
     requesterId: target.authorId, choice, outcome, admin: allowed.admin });
+  const waiting = (text: string, outcome: string): QueueChoiceAnswer => ({ text, final: false, outcome, merge: store.canMergeQueuedEvent?.(event) === true });
   const sessionKey = String(target.sessionKey || ""), authorId = String(target.authorId || "");
   if (choice === "queue") {
     // An acknowledgement of a message already queued: the queue and its durable row stay exactly as
@@ -217,6 +223,21 @@ export async function answerQueueChoice({ action, data, conversationId, actorId,
     if (!now || now.status !== "queued") { await audit("not-queued"); return settled(QUEUE_DONE_TEXT, "not-queued"); }
     await audit("acknowledged");
     return settled(QUEUE_ADDED_TEXT, "acknowledged", { close: true });
+  }
+  if (choice === "merge") {
+    // The lane rechecks adjacency, author and waiting state synchronously with its commit.
+    const merged = store.mergeQueuedEvent?.(event) === true;
+    if (!merged) {
+      const now = store.queuedEvent?.(event);
+      if (!now || now.status !== "queued") { await audit("not-queued"); return settled(QUEUE_DONE_TEXT, "not-queued"); }
+      await audit("merge-unavailable");
+      return waiting("There is no compatible previous queued message from you to merge into. Your message stays queued.", "merge-unavailable");
+    }
+    // Retire controls before yielding: consuming the source wakes its runner, which also retires
+    // controls on exit. This keeps the merge confirmation visible instead of deleting it there.
+    const answer = settled("Merged into your previous queued request. It will run as one message when its turn comes.", "merged");
+    await audit("merged");
+    return answer;
   }
   if (choice === "cancel") {
     // Re-read inside the same synchronous step as the write: a row that started meanwhile is
@@ -231,12 +252,12 @@ export async function answerQueueChoice({ action, data, conversationId, actorId,
   if (!ahead) { await audit("not-queued"); return settled(QUEUE_DONE_TEXT, "not-queued"); }
   if (store.othersAheadKeepPlace !== false && ahead.some((row) => row.authorId !== target.authorId)) {
     await audit("other-author-queued");
-    return { text: QUEUE_AHEAD_TEXT, final: false, outcome: "other-author-queued" };
+    return waiting(QUEUE_AHEAD_TEXT, "other-author-queued");
   }
   const state = conversation.steerState(target.conversationId, sessionKey, authorId, target);
   if (state === "other-author" || state === "clearing" || state === "changed") {
     await audit(state);
-    return { text: state === "clearing" ? QUEUE_CLEARING_TEXT : QUEUE_KEPT_TEXT, final: false, outcome: state };
+    return waiting(state === "clearing" ? QUEUE_CLEARING_TEXT : QUEUE_KEPT_TEXT, state);
   }
   if (!store.prioritizeQueuedEvent(event)) { await audit("not-queued"); return settled(QUEUE_DONE_TEXT, "not-queued"); }
   const steered = conversation.steer({ conversationId: target.conversationId, sessionKey, authorId, target });
@@ -245,7 +266,7 @@ export async function answerQueueChoice({ action, data, conversationId, actorId,
 }
 
 /** Did the answer change or acknowledge the waiting message (as a chat system's own callers report it)? */
-export const queueChoiceTaken = (answer: QueueChoiceAnswer) => ["acknowledged", "cancelled", "steered", "prioritized"].includes(answer.outcome);
+export const queueChoiceTaken = (answer: QueueChoiceAnswer) => ["acknowledged", "merged", "cancelled", "steered", "prioritized"].includes(answer.outcome);
 
 /** Does closing a card on this chat system delete it without a trace (its capabilities, never its name)? */
 export const closesByDeleting = (platform: string): boolean =>
@@ -263,7 +284,7 @@ export function queueChoiceResult(answer: QueueChoiceAnswer, { platform, event }
     return { final: true, text, replace: uiNotice(QUEUE_SETTLED_TITLE, text), ...(answer.close && closesByDeleting(platform) ? { remove: true as const } : {}) };
   }
   if (answer.denied) return { final: false, denied: true, text, reply: { text, privately: true } };
-  return { final: false, text, reply: { text, privately: true, card: stillQueuedCard(text, queueRef(event)) } };
+  return { final: false, text, reply: { text, privately: true, card: stillQueuedCard(text, queueRef(event), answer.merge === true) } };
 }
 
 // ── Slack's waiting-run choice records ─────────────────────────────────────────────────────────

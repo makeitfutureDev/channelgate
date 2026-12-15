@@ -2,6 +2,12 @@
 
 ## 0.7.3 — in development
 
+- Added: Slack queued-message cards offer **Merge to previous queue** when the immediately
+  preceding waiting request is compatible and from the same sender. It combines text and files
+  into that request without interrupting the active turn. **Added to queue** remains the green
+  default, followed by Merge when available, Steer Conversation and Cancel Request. Merged work
+  survives restart and the consumed message cannot run again separately.
+
 - Fixed: a channel member who asked to restart the gateway was told to ask "someone with access
   to the host" and given a `systemctl` command, or pointed at the admin dashboard, instead of
   being told that restarting needs an organization admin who can ask for it in the conversation.

@@ -20,7 +20,7 @@ import { getUser } from "../config/store.js";
 import { CLOSED_CARD_NOTICE, handlePlatformApproval } from "./approvals.ts";
 import { BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobStatus, backgroundStatusUi } from "./background-status.js";
 import { REMINDER_ACK_ACTION, REMINDER_ACK_REASONS, acknowledgeReminder, closeReminderCards } from "./reminder-acks.ts";
-import { QUEUE_CANCEL_ACTION, QUEUE_QUEUE_ACTION, QUEUE_REF, QUEUE_STEER_ACTION, answerQueueChoice, parseQueueRef, queueChoiceResult, rosterMembership } from "../platforms/queue-choice.ts";
+import { QUEUE_ACTIONS, QUEUE_REF, answerQueueChoice, parseQueueRef, queueChoiceResult, rosterMembership } from "../platforms/queue-choice.ts";
 import { HARNESS_CHOICE_ID, HARNESS_RETRY_ACTION, HARNESS_SWITCH_ACTION, answerHarnessSwitchChoice } from "../platforms/harness-switch-choice.ts";
 import { QUESTION_CANCEL_ACTION, QUESTION_ID, QUESTION_SUBMIT_ACTION, answerQuestionForm } from "../platforms/question-forms.ts";
 import { uiNotice, type UiCard } from "../platforms/ui-intent.ts";
@@ -168,7 +168,7 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
   };
 
   return [
-    queue(QUEUE_QUEUE_ACTION), queue(QUEUE_STEER_ACTION), queue(QUEUE_CANCEL_ACTION),
+    ...QUEUE_ACTIONS.map(queue),
     harness(HARNESS_SWITCH_ACTION), harness(HARNESS_RETRY_ACTION),
     questions(QUESTION_SUBMIT_ACTION), questions(QUESTION_CANCEL_ACTION),
     approval, backgroundStatus, reminder,

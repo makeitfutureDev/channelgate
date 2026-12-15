@@ -142,13 +142,13 @@ console.log(JSON.stringify({ before, after: cardActions.names().length, text: re
   const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", env: process.env });
   assert.equal(run.status, 0, run.stderr);
   const { before, after, text } = JSON.parse(run.stdout.trim().split("\n").at(-1) ?? "");
-  assert.deepEqual([before, after, text], [0, 10, CARD_ACTION_REFUSED_TEXT]);
+  assert.deepEqual([before, after, text], [0, 11, CARD_ACTION_REFUSED_TEXT]);
 });
 
 test("every neutral handler reads its record under `r`, as the card renderers write it, and under the key older cards carry", () => {
   const byName = new Map(neutralCardActions().map((definition: any) => [definition.name, definition]));
   const legacy: Record<string, Record<string, unknown>> = {
-    "queue.queue": { q: "bot", e: "fp-1" }, "queue.steer": { q: "bot", e: "fp-1" }, "queue.cancel": { q: "bot", e: "fp-1" },
+    "queue.merge": { q: "bot", e: "fp-1" }, "queue.queue": { q: "bot", e: "fp-1" }, "queue.steer": { q: "bot", e: "fp-1" }, "queue.cancel": { q: "bot", e: "fp-1" },
     "harness.switch": { h: "bot:fp-1" }, "harness.retry": { h: "bot:fp-1" },
     "questions.submit": { q: "bot:fp-1" }, "questions.cancel": { q: "bot:fp-1" },
     "approval.respond": { id: "bot:fp-1" }, "bgjob.status": { id: "bot:fp-1" }, "reminder.ack": { a: "bot:fp-1" },
@@ -165,9 +165,9 @@ test("every neutral handler reads its record under `r`, as the card renderers wr
 
 test("the gateway's router has the neutral handlers registered, and a second registration is refused", () => {
   assert.deepEqual(cardActions.names(), ["approval.respond", "bgjob.status", "harness.retry", "harness.switch", "questions.cancel", "questions.submit",
-    "queue.cancel", "queue.queue", "queue.steer", "reminder.ack"]);
+    "queue.cancel", "queue.merge", "queue.queue", "queue.steer", "reminder.ack"]);
   assert.throws(() => registerNeutralCardActions(cardActions), /already registered/);
-  assert.equal(registerNeutralCardActions(createCardActionRouter()).names().length, 10);
+  assert.equal(registerNeutralCardActions(createCardActionRouter()).names().length, 11);
 });
 
 // ── each handler decides as the Teams control does ───────────────────────────────────────────

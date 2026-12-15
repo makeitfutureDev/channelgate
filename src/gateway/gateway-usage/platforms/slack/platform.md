@@ -30,7 +30,9 @@ a takeaway and its visuals arrive as one message.
 - A message sent while the thread is busy is queued and runs on its own; its card offers **Added
   to queue** (closes the card and changes nothing), **Steer Conversation** (interrupt the sender's
   own running request and answer this one next) and **Cancel Request** (drop only this message).
-  Only the sender or an admitted admin can use them.
+  When there is a compatible earlier waiting request from the same sender, **Merge to previous
+  queue** appears second and combines the new message and files into that request without
+  interrupting the active run. Only the sender or an admitted admin can use them.
 - Every reply ends with the run footer, the 📂 Files · 🔑 Variables · ⚙️ Settings · 📊 Dashboard menu
   (plus 📞 Call while the gateway offers voice calls, and a 📄 button per file you named) and native
   👍/👎 feedback controls. Dashboard and Call answer whoever clicks, privately, with a sign-in link

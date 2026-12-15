@@ -1,5 +1,25 @@
 # ChannelGate — Features
 
+## Merge a Slack message into the previous queued request (0.7.3, 2026-12-15)
+
+While a turn runs, later messages still queue automatically and the green **Added to queue**
+button closes their optional card. When a message has a compatible waiting request immediately
+before it from the same sender, its card offers **Added to queue**, **Merge to previous queue**,
+**Steer Conversation**, **Cancel Request**, in that order. Merge appends the newer text and
+attachments to that earlier request, keeping its place and author, and consumes the newer slot.
+The active run continues. The sender's private signed links offer Merge too when available.
+
+The shared card decision rechecks ownership and live waiting state. Merge never reaches a running
+request, another author, or special fork, question-answer or runtime-selection continuations.
+A stale merge leaves the message queued with an explanation. The producer payload, source message
+receipt and source turn retirement commit atomically before queue removal; both live and restart
+reservations see the combined payload. A failed write leaves both requests intact. Slack exposes
+this action; Teams and Google Chat retain their existing controls.
+
+Regression: `queued-run-merge.test.ts`, both engine paths in `busy-thread-choice.test.js`, and the
+queued-card/link snapshots. Live acceptance: `QCARD-SLACK-MERGE`, `QCARD-SLACK-MERGE-GUARDS`
+(Claude and Codex; execution pending on the testing gateway).
+
 ## Asked about or to change a setting, the agent uses `list_settings` and `change_setting` (0.7.3, 2026-12-14)
 
 Fixed (instruction text). With Claude Code, which defers the gateway's tools (before a tool
