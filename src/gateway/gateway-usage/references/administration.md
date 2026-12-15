@@ -491,6 +491,10 @@ THIS channel's container, the same box you work in. One key per person, granted 
   @person"), which is immediate. Removing one's own access is always immediate, as are personal
   key registration and removal. Changes for OTHER people require a manager/admin. Granting gives
   a full shell as the channel (its files, its CLI logins, Claude and Codex); announce that result.
+  A grant names its person exactly: their user id or @mention, never a display name. A revoke
+  also takes the display name action `show` lists beside each id; if the tool answers that no
+  one with access is called that, or that several are, nothing changed: relay that, never "they
+  have no access", and use the id it lists.
 - `channel_ssh` with action `show` — whether the host is set up, who is granted, live sessions, and the
   `~/.ssh/config` block to paste (the channel rides in the ProxyCommand; one key reaches several
   channels). Use it for "how do I SSH in", "who has SSH here", "give me the connection info".

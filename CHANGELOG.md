@@ -2,6 +2,17 @@
 
 ## 0.7.3 — in development
 
+- Fixed: asking the agent to "revoke <name>'s SSH access" could leave that person's access in
+  place while the agent reported it gone. The SSH tool (`channel_ssh`) took any word it was given
+  as an account id, so a display name, as the SSH listing shows people, matched nobody and the
+  answer was "<name> has no SSH access here". A revoke now resolves a display name (any case, a
+  leading `@` ignored) against the people who hold SSH access in that conversation: one match is
+  revoked and named with its id; a name several holders share is refused with their ids; a name
+  nobody there has is refused with the list of who does, and nothing changes. A grant still names
+  its person exactly: a value that is neither a mention nor the id of a known account is refused
+  with "name the person as a user id or @mention" instead of "not an approved user". The SSH
+  listing now shows each person's id beside their name. Every chat system and harness.
+
 - Fixed: the admin dashboard's event list showed `changed: [object Object], [object Object]` for
   a thread's settings change (`thread_setting_changed`, written when a thread's harness, license,
   model or effort changes from any door). The row now reads like a conversation's settings

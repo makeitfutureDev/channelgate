@@ -563,3 +563,94 @@ test("show SSH access explains the requester's current-role history scope", asyn
     assert.match(shown, /role change requires reconnecting/);
   }
 });
+
+// The listing names people by display name, so an agent asked to "revoke Apps' access" passes
+// `user: "Apps"`. That string is a name, not an account id: it is resolved against the people who
+// hold access here, and a name that resolves to nobody is never answered "has no SSH access".
+const TWIN_A = "U_SSH_TWIN_A";
+const TWIN_B = "W_SSH_TWIN_B";
+await setUser(TWIN_A, { name: "Twin", isAdmin: false, approved: true });
+await setUser(TWIN_B, { name: "twin", isAdmin: false, approved: true });
+const HOLDERS = [DEV, TWIN_A, TWIN_B];
+const sshUsersNow = async () => (await getChannelMeta(entry.slug)).sshUsers || [];
+async function withHolders(holders, body) {
+  const original = await getChannelMeta(entry.slug);
+  try {
+    await saveChannelMeta(entry.slug, { ...original, sshUsers: holders });
+    await body(() => saveChannelMeta(entry.slug, { ...original, sshUsers: holders }));
+  } finally {
+    await saveChannelMeta(entry.slug, original);
+  }
+}
+
+test("tools: show gives the id beside each display name", async () => {
+  await withHolders(HOLDERS, async () => {
+    const shown = reply(await toolsFor(ADMIN).get("channel_ssh")({ action: "show" }));
+    assert.match(shown, new RegExp(`Granted: @Apps \\(\`${DEV}\`\\)`));
+    assert.match(shown, new RegExp(`@Twin \\(\`${TWIN_A}\`\\)`));
+  });
+});
+
+test("tools: revoke by a display name with one holder of it revokes that person and names them with their id", async () => {
+  const admin = toolsFor(ADMIN).get("channel_ssh");
+  await withHolders(HOLDERS, async (reset) => {
+    for (const user of ["Apps", "@Apps", "apps", " @APPS "]) {
+      await reset();
+      const revoked = reply(await admin({ action: "revoke", user }));
+      assert.match(revoked, /revoked here/, user);
+      assert.match(revoked, new RegExp(`@Apps \\(\`${DEV}\`\\)`), user);
+      assert.deepEqual(await sshUsersNow(), [TWIN_A, TWIN_B], user);
+      await reset();
+    }
+  });
+});
+
+test("tools: revoke by a name no holder has is refused without claiming the person has no access, and changes nothing", async () => {
+  const admin = toolsFor(ADMIN).get("channel_ssh");
+  await withHolders(HOLDERS, async () => {
+    for (const user of ["Ghost", "@Ghost", "Somebody Else"]) {
+      const answer = reply(await admin({ action: "revoke", user }));
+      assert.doesNotMatch(answer, /has no SSH access/, user);
+      assert.match(answer, /No person with SSH access here is called/, user);
+      assert.match(answer, new RegExp(`@Apps \\(\`${DEV}\`\\)`), "who does hold access is listed with ids");
+      assert.match(answer, /user id or @mention/);
+      assert.deepEqual(await sshUsersNow(), HOLDERS, `nothing changes for ${user}`);
+    }
+    // A non-manager naming someone else is refused as before and learns nothing about who holds access.
+    const memberAnswer = reply(await toolsFor(DEV).get("channel_ssh")({ action: "revoke", user: "Ghost" }));
+    assert.match(memberAnswer, /Only this channel's managers/);
+    assert.deepEqual(await sshUsersNow(), HOLDERS);
+  });
+});
+
+test("tools: revoke by a display name two holders share is refused and lists both ids", async () => {
+  await withHolders(HOLDERS, async () => {
+    const ambiguous = reply(await toolsFor(ADMIN).get("channel_ssh")({ action: "revoke", user: "@twin" }));
+    assert.match(ambiguous, /Several people/);
+    assert.ok(ambiguous.includes(TWIN_A) && ambiguous.includes(TWIN_B), ambiguous);
+    assert.doesNotMatch(ambiguous, /revoked here/);
+    assert.deepEqual(await sshUsersNow(), HOLDERS);
+  });
+});
+
+test("tools: revoke by id and by mention is unchanged", async () => {
+  const admin = toolsFor(ADMIN).get("channel_ssh");
+  await withHolders(HOLDERS, async () => {
+    assert.match(reply(await admin({ action: "revoke", user: TWIN_A })), /revoked here/);
+    assert.match(reply(await admin({ action: "revoke", user: `<@${TWIN_B}|twin>` })), /revoked here/);
+    assert.deepEqual(await sshUsersNow(), [DEV]);
+    assert.match(reply(await admin({ action: "revoke", user: TWIN_A })), /has no SSH access here/, "a known account's id that holds no access is answered as before");
+  });
+});
+
+test("tools: grant never takes an unknown value or a display name as an id: refused, and nothing is stored", async () => {
+  const admin = toolsFor(ADMIN).get("channel_ssh");
+  await withHolders([TWIN_A], async () => {
+    for (const user of ["Ghost", "@Ghost", "Apps"]) {
+      const answer = reply(await admin({ action: "grant", user }));
+      assert.match(answer, /user id or @mention/, user);
+      assert.doesNotMatch(answer, /not an approved user|may now SSH/, user);
+      assert.deepEqual(await sshUsersNow(), [TWIN_A], `nothing stored for ${user}`);
+    }
+  });
+});

@@ -16,8 +16,9 @@ import { SSH_SELF_GRANT_NEEDS_MANAGER, sshSelfGrantIsAutomatic } from "../../gat
 import { effectiveWorkDir } from "../../gateway/folders.js";
 import {
   addSshKey, connectSnippet, exportHostAuthorizedKeys, grantSshUser, keysForUsers, listSshKeys, listSshSessions,
-  removeSshKey, revokeSshUser, sshAccessState, sshBlockedByHomeGrant, sshRequestTarget, sshUsersOf, SSH_PUBLIC_KEY_HELP,
+  removeSshKey, revokeSshUser, sshAccessState, sshBlockedByHomeGrant, sshUsersOf, SSH_PUBLIC_KEY_HELP,
 } from "../../gateway/ssh-access.js";
+import { resolveSshUser, sshEchoInput, sshPeople, sshPersonLabel } from "../../gateway/ssh-user-ref.ts";
 import { actionTool } from "../tool-actions.ts";
 
 // `user` of the grant and revoke actions: one schema, so the flat listing schema holds one entry.
@@ -101,6 +102,13 @@ export function register(server, ctx) {
     const user = await getUser(userId);
     return user?.name ? `@${user.name}` : userId;
   };
+  // A person as the listing and the revoke answers name them: display name with the id beside it.
+  const labelOf = async (userId) => sshPersonLabel((await sshPeople([userId], getUser))[0]);
+  const labelsOf = (people) => people.map(sshPersonLabel).join(", ");
+  // Who `user` names (gateway/ssh-user-ref.ts): never an unknown value taken as an account id.
+  const targetOf = async (user, byName) => resolveSshUser(user, {
+    requester: String(createdBy || ""), holders: sshUsersOf(await loadMeta()), lookup: getUser, byName,
+  });
   async function patchAuditedMeta(patch) {
     let replaced = null;
     const next = await patchChannelMeta(slug, (meta) => {
@@ -115,8 +123,14 @@ export function register(server, ctx) {
   }
 
   const grantAccess = async ({ user }) => {
-    const userId = sshRequestTarget(user, createdBy);
-    if (!userId) return text("Name the person as a user id or @mention.");
+    const target = await targetOf(user, false);
+    if (target.kind === "empty") return text("Name the person as a user id or @mention.");
+    if (target.kind !== "person") {
+      if (!(await requireManage())) return text("Only this channel's managers (or an admin) can grant SSH access to another person.");
+      return text(`“${sshEchoInput(target.input)}” is not the id of an account this gateway knows, so nothing was granted. `
+        + "Name the person as a user id or @mention: a grant never guesses a person from a display name (action `show` lists who already has access, with ids).");
+    }
+    const userId = target.id;
     const self = principalTrusted && userId === createdBy;
     if (self) {
       if (!(await admittedAuthor())) return text("You are not allowed in this channel.");
@@ -151,16 +165,24 @@ export function register(server, ctx) {
   };
 
   const revokeAccess = async ({ user }) => {
-    const userId = sshRequestTarget(user, createdBy);
-    if (!userId) return text("Name the person as a user id or @mention.");
-    if (!(principalTrusted && userId === createdBy) && !(await requireManage())) return text("Only this channel's managers (or an admin) can revoke SSH access to another person.");
+    const target = await targetOf(user, true);
+    if (target.kind === "empty") return text("Name the person as a user id or @mention.");
+    const userId = target.kind === "person" ? target.id : "";
+    if (!(principalTrusted && userId && userId === createdBy) && !(await requireManage())) return text("Only this channel's managers (or an admin) can revoke SSH access to another person.");
+    if (target.kind === "ambiguous") {
+      return text(`Several people with SSH access here are called “${sshEchoInput(target.input)}”: ${labelsOf(target.matches)}. Nothing was changed. Name the one you mean as a user id or @mention.`);
+    }
+    if (target.kind === "unknown") {
+      return text(`No person with SSH access here is called “${sshEchoInput(target.input)}”, and it is not the id of an account this gateway knows. Nothing was changed. `
+        + `${target.holders.length ? `People with SSH access here: ${labelsOf(target.holders)}.` : "Nobody has SSH access here."} Name the person as a user id or @mention.`);
+    }
     const meta = await loadMeta();
     if (!meta) return text("Channel isn't set up yet — send a normal message first.");
     const change = revokeSshUser(meta, userId);
-    if (!change.changed) return text(`${await displayName(userId)} has no SSH access here.`);
+    if (!change.changed) return text(`${await labelOf(userId)} has no SSH access here.`);
     if (!(await patchAuditedMeta(current => ({ sshUsers: revokeSshUser(current, userId).sshUsers })))) return text("Channel isn't set up yet — send a normal message first.");
     const live = listSshSessions({ slug, live: true }).filter((session) => session.userId === userId);
-    return text(`✅ SSH access for ${await displayName(userId)} revoked here. New connections are refused at once.${live.length ? ` ${live.length} open session(s) of theirs will be closed on the next refresh.` : ""}`);
+    return text(`✅ SSH access for ${await labelOf(userId)} revoked here. New connections are refused at once.${live.length ? ` ${live.length} open session(s) of theirs will be closed on the next refresh.` : ""}`);
   };
 
   const showAccess = async () => {
@@ -185,7 +207,7 @@ export function register(server, ctx) {
       const parts = [];
       for (const userId of granted) {
         const keys = await keysForUsers([userId]);
-        parts.push(`${await displayName(userId)}${keys.length ? "" : " (no key registered yet)"}`);
+        parts.push(`${await labelOf(userId)}${keys.length ? "" : " (no key registered yet)"}`);
       }
       lines.push(`• Granted: ${parts.join(", ")}`);
     }
@@ -233,7 +255,7 @@ export function register(server, ctx) {
         audience: "everyone",
         fields: { user: USER },
         line: "remove YOUR OWN SSH access immediately (omit `user` or pass your own id/mention); getting it back follows action `grant`'s rule again. "
-          + "Revoking another person's access requires a channel manager/admin, for whom it is immediate. New connections are refused at once; open sessions are closed on the next refresh",
+          + "Revoking another person's access requires a channel manager/admin, for whom it is immediate: pass their user id, @mention, or the display name action `show` lists (a name shared by several holders is refused with their ids). New connections are refused at once; open sessions are closed on the next refresh",
         handler: revokeAccess,
       },
     },
