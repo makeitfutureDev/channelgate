@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Fixed: "show the skills here" answered from one page of the whole skill catalog (the 60 most
+  used) and could leave out a skill active in the conversation. The catalog list without a search
+  now starts with the skills active in this conversation (what "show this conversation's skills"
+  lists for the same person), and a cut page says how many more there are and how to see them.
+  Every chat system and harness.
 - Fixed: with Claude Code, "make me a short feedback form with three questions" wrote an HTML file
   and described it instead of posting a question card. The operating manual's short description,
   the part of it Claude Code always sees, now says near its start that a request for a form,

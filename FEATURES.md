@@ -5057,6 +5057,14 @@ Every handler body, refusal, audit row and approval card is the one the old tool
     `skill_grants` with action `add`.") with no card.
 - **`skill_catalog`**: `list` (`query`, `category`, `source`, `limit`), `info` (`skill`), `file`
   (`skill`, `file`) and `usage` (`days`) — read-only, as the four older catalog tools were.
+  Since 2026-12-14 an unfiltered `list` (no `query`, `category` or `source`) leads with "Active in
+  this conversation (N): …", exactly the slugs `skill_grants` `show` lists for the same caller
+  (organization, channel, template and section grants, dependencies, and the caller's own personal
+  and department skills; never another person's), and a page cut at `limit` says "Catalog: X of Y
+  skill(s), most used first; Z more not shown — narrow with `query` or `category`, or raise `limit`
+  (up to 200)". Before, the page was ordered by catalog-wide usage and cut at 60 with no note, so
+  "show the skills here" could leave out a skill active here (as the catalog list did before
+  the merge too). A filtered search keeps its old shape. Schema, audience and description unchanged.
 - **Listing per caller**: an action may narrow single values of its enum fields (`values` in
   `actionTool`, `hiddenFieldValues`); the organization `scope` is listed for admins only, so a
   member, manager or direct-message owner sees `scope: channel | personal`. Listing is never the

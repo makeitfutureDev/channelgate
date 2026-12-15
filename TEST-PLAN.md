@@ -11,6 +11,34 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The catalog list leads with the skills active in the conversation (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "The skill tools are `skill_catalog` and `skill_grants`").
+Live `RETIRED-TOOL-NAMES-03` failed on Claude Code three times (Codex passed by also calling
+`skill_grants` `show`): "Use list_skills to show the skills here." mapped to `skill_catalog`
+`list`, which returned the 60 most used skills of the whole catalog with no paging note; an active
+skill was not on that page and was left out of the answer. The older `list_skills` behaved the
+same. An unfiltered `list` now leads with the active slugs of this conversation for the caller
+(the same set `skill_grants` `show` lists) and a cut page names how many more exist and how to
+see them. Schema, audience and description unchanged (the frozen listing did not move).
+
+```sh
+node scripts/run-tests.mjs test/skill-catalog-grants-tools.test.ts
+```
+
+- [x] `test/skill-catalog-grants-tools.test.ts` ("an unfiltered catalog list leads with the skills
+  active here and names a cut page, on every chat system"): a member grants a skill to the
+  conversation, an admin holds a personal grant; `list` with `limit` 1 leads with "Active in this
+  conversation (N): …" naming exactly the slugs `skill_grants` `show` lists for the member (the
+  admin's personal grant absent), then "Catalog: 1 of N skill(s) … more not shown"; a search keeps
+  its old shape. Failed before the fix.
+- [ ] Live, on Xavier after landing, once on a Claude channel and once on a Codex channel (the
+  registry case's own fixture, a conversation with several active skills on a catalog larger than
+  60), new root thread, as an admin: registry case `RETIRED-TOOL-NAMES-03`, "Use list_skills to
+  show the skills here." Pass: the transcript shows `skill_catalog` `list` (the retired name
+  mapped), and the reply names every skill `skill_grants` `show` lists for that conversation, on
+  both engines.
+
 ## A request for a form is routed to the question card from the manual's description (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "JSON and manifests arrive as copyable code blocks").
