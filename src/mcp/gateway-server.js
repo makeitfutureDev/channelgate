@@ -1102,9 +1102,11 @@ export function createGatewayMcpServer(ctx) {
   // admin read as the tool list (a warm engine process is retired when the rank changes: the
   // listing stamp). The SDK's own answer is kept and only its `instructions` is replaced. A read
   // that fails says nothing rank-dependent (an admin must never be told an admin action is not
-  // theirs); the tool list makes its own read, retry and record.
-  if (registersRankedTools(ctx)) {
-    if (typeof protocol._oninitialize !== "function") throw new Error("MCP SDK: the server's initialize handler moved; the gateway's rank-dependent instructions need it.");
+  // theirs); the tool list makes its own read, retry and record. The SDK's own handler is a private
+  // method: if an SDK release moves it, the server keeps the instructions it was built with (no
+  // rank-dependent sentence) instead of failing every turn, and test/gateway-tool-audience.test.ts
+  // fails on the missing sentence.
+  if (registersRankedTools(ctx) && typeof protocol._oninitialize === "function") {
     setRequestHandler(InitializeRequestSchema, async (request) => {
       const result = await protocol._oninitialize(request);
       let standing = null;
