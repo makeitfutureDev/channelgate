@@ -57,6 +57,42 @@ node scripts/run-tests.mjs test/composio-approval.test.js test/mcp-socket-server
   tool "Approve connector access change". Pass when all hold.
 - [ ] Live, Codex (`COMPOSIO-CARD-CLOSES-ON-STOP-02`): the same steps and expected evidence with
   Codex selected for the thread.
+## The channel audit records additional folders by path and mode (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). `shape()` in `src/config/channel-audit.js` reduced every value it had
+no rule for with `String(value)`, so `extraFolders` (stored as `[{ path, mode }]`) became `""` or
+`[object Object]` in the `channel_meta_changed` row, and `policyDiff`, which compares the shapes,
+saw two different lists of one length as equal and wrote no row. `extraFolders` now has its own
+shape, a sorted list of `<path> (<mode>)`; an object-valued list entry without a name or id, and
+any other object value, is written as JSON cut to 500 characters. Engine-independent: the audit is
+written by the settings write, not by an engine turn. Every chat system. Proposed QA registry case
+`AUDIT-EXTRA-FOLDERS-01`.
+
+```sh
+node scripts/run-tests.mjs test/channel-policy-audit.test.js
+```
+
+- [x] `test/channel-policy-audit.test.js`: one folder added → `{ from: [], to: ["/srv/shared (ro)"] }`.
+  Fails before the fix.
+- [x] Same file: a folder's mode changed from `ro` to `rw` → a row naming both. Fails before the fix.
+- [x] Same file: one folder swapped for another (same count) → a row. Fails before the fix (no row).
+- [x] Same file: folders cleared → the removed folders in `from`, `[]` in `to`; a reorder is no
+  change; absent and empty are the same. Fails before the fix.
+- [x] Same file: 16 long folders → the row's size bound collapses the key to counts. Fails before the fix.
+- [x] Same file: every audited key and retired list key, given an object and a list of objects,
+  never records `[object Object]`, and a list of objects is a change for every key. Fails before the fix.
+- [x] Same file: an object in a string key (`runtime`) is bounded JSON of at most 500 characters.
+  Fails before the fix.
+- [x] Same file: no channel field with a listing mask (`masked`, `omitted`, `projected`) is on the
+  audit allowlist (a guard; passed before the fix).
+- [ ] Live, engine-independent (`AUDIT-EXTRA-FOLDERS-01`): on Xavier's admin dashboard, open a QA
+  test channel's Runtime pane, add an additional folder (an existing directory under the allowed
+  root) as read-only and save; then change it to read-write and save; then replace it with another
+  directory and save; then remove it and save. Open Activity → Show all events (or
+  `sqlite3 ~/.channelgate/gateway.db "SELECT ts, data FROM events WHERE event = 'channel_meta_changed' AND channel = '<channel id>' ORDER BY id DESC LIMIT 4"`).
+  Expected: four rows, each `extraFolders` with the folders as `<path> (ro)` / `<path> (rw)`
+  (`(none)` on the page for an empty list), in the order of the four saves. Pass when all four rows
+  exist and none contains `[object Object]`.
 
 ## The Slack membership sweep audits an archive, an unarchive and a removal (0.7.3, 2026-12-14)
 
