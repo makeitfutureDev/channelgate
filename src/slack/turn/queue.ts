@@ -113,6 +113,7 @@ export type SlackTurnHandle = TurnHandle & {
   authorId: string;
   steered?: boolean;
   replayStoppedTurn: boolean;
+  projectWork: boolean;
   stoppedPrompt: string;
   attachments: string[];
 };
@@ -304,7 +305,8 @@ export async function withSlackQueue<Result>(
     controller: new AbortController(),
     authorId: event.user,
     origin: "slack_foreground", channelId: event.channel, threadKey: replyTs || event.ts, durable: true,
-    replayStoppedTurn: !compactPassthrough && sessionBeforeRun,
+    projectWork: turn.privateAccess === false,
+    replayStoppedTurn: turn.privateAccess !== true && !questionSubmissionId && !compactPassthrough && sessionBeforeRun,
     stoppedPrompt: compactPassthrough ? "" : promptForClaude,
     attachments: attachmentPaths,
   };

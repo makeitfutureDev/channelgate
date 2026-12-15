@@ -33,13 +33,13 @@ export function formatStoppedTurnContext(rec, { label = "Slack" } = {}) {
   );
 }
 
-export function saveStoppedTurn({ channelId = "", slug = "", threadKey = "", authorId = "", text = "", attachments = [] } = {}) {
+export function saveStoppedTurn({ channelId = "", slug = "", threadKey = "", authorId = "", text = "", attachments = [], projectWork = false } = {}) {
   const clean = truncatePrompt(text);
   if (!slug || !threadKey || !clean) return false;
   try {
     getDb()
       .prepare("INSERT INTO stopped_turns(slug, thread_key, data) VALUES(?, ?, ?) ON CONFLICT(slug, thread_key) DO UPDATE SET data = excluded.data")
-      .run(slug, threadKey, toJson({ channelId, slug, threadKey, authorId, text: clean, attachments, stoppedAt: Date.now() }));
+      .run(slug, threadKey, toJson({ channelId, slug, threadKey, authorId, text: clean, attachments, projectWork, stoppedAt: Date.now() }));
     return true;
   } catch {
     return false;
@@ -50,13 +50,14 @@ export function saveStoppedTurn({ channelId = "", slug = "", threadKey = "", aut
 // intake request id). The row then stays, marked as that turn's, until the turn settles
 // (`releaseStoppedTurn`), so the one re-run reads the same request again; to every other turn it
 // is already taken. Without a claimant, taking removes it at once.
-export function takeStoppedTurn(slug, threadKey, claimant = "") {
+export function takeStoppedTurn(slug, threadKey, claimant = "", projectWork = false) {
   if (!slug || !threadKey) return null;
   const db = getDb();
   try {
     const row = db.prepare("SELECT data FROM stopped_turns WHERE slug = ? AND thread_key = ?").get(slug, threadKey);
     if (!row) return null;
     const rec = fromJson(row.data, null);
+    if (!rec || Boolean(rec.projectWork) !== projectWork) return null;
     if (claimant && (!rec?.takenBy || rec.takenBy === claimant)) {
       if (!rec.takenBy) db.prepare("UPDATE stopped_turns SET data = ? WHERE slug = ? AND thread_key = ?").run(toJson({ ...rec, takenBy: claimant }), slug, threadKey);
       return rec;

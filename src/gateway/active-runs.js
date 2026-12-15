@@ -34,11 +34,8 @@ export async function recoveryForkSessionId(rec = {}) {
   const sourceId = String(rec.forkSourceSessionId || "");
   if (!sourceId) return "";
   const rows = sessionRuntimes(rec.slug, sourceId);
-  const stamps = rows.flatMap(row => {
-    try { return [JSON.parse(row.runtime)]; } catch { return []; }
-  });
-  const marked = stamps.filter(stamp => stamp?.audience);
-  if (marked.length) return marked.every(stamp => isProjectAudienceStamp(stamp, rec.slug, platformOfConversation(rec.channelId))) ? sourceId : "";
+  const stamps = rows.map(row => { try { return JSON.parse(row.runtime); } catch { return null; } });
+  if (stamps.some(stamp => stamp?.audience)) return stamps.every(stamp => isProjectAudienceStamp(stamp, rec.slug, platformOfConversation(rec.channelId))) ? sourceId : "";
   if ((await getUser(rec.authorId))?.isAdmin === true) return sourceId;
   return stamps.some(runtime => runtime?.backend === "container" && (runtime.scope === "project" || runtime.history === "channel-v1")) ? sourceId : "";
 }

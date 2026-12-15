@@ -514,7 +514,7 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
       // resumes an existing session is replayed that way.
       if (request) {
         const sessions = await Promise.resolve(getSessionMap(rec.slug) as Promise<Record<string, unknown>>).catch(() => ({} as Record<string, unknown>));
-        Object.assign(handle, { replayStoppedTurn: Boolean(sessions[rec.threadKey]), stoppedPrompt: request,
+        Object.assign(handle, { projectWork: rec.privateAccess === false, replayStoppedTurn: rec.privateAccess !== true && !rec.questionSubmissionId && Boolean(sessions[rec.threadKey]), stoppedPrompt: request,
           attachments: Array.isArray(rec.attachments) ? rec.attachments : [] } satisfies StoppableWork);
       }
       // Submitting a form authenticates the requester at that instant. A restart (or its queue

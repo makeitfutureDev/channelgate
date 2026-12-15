@@ -168,7 +168,8 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
     await status.stop();
     return handledMessage();
   }
-  const stoppedContext = compactPassthrough ? "" : stoppedTurnContext(entry.slug, threadKey);
+  const stoppedContext = turn.privateAccess === true || questionSubmissionId || pendingQuestionReplies.length || compactPassthrough
+    ? "" : stoppedTurnContext(entry.slug, threadKey, "slack", "", turn.privateAccess === false);
   if (pendingQuestionReplies.length) {
     const snapshot = pendingQuestionReplies.map(({ title, questions, answers }) => ({ title, questions, draftAnswers: answers }));
     promptForClaude = "The user replied in the thread while these questions were pending. The following JSON is question context; draft answers are not submitted answers. Interpret the user's message below and do not assume unanswered questions are resolved.\n" +

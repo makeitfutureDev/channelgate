@@ -164,10 +164,10 @@ export function conversationTurn({
       // accepted (gateway/stopped-turn-context.ts). Read now, before the queue.
       const hadSession = automation ? Promise.resolve(false)
         : sessionsOf(entry.slug).then(sessions => Boolean(sessions[sessionKey]), () => false);
-      const stoppable = automation ? null : { replayStoppedTurn: false, stoppedPrompt: String(message.promptText ?? message.text ?? ""), attachments: [] };
+      const stoppable = automation ? null : { projectWork: privateAccess === false, replayStoppedTurn: false, stoppedPrompt: String(message.promptText ?? message.text ?? ""), attachments: [] };
       const requestId = currentInboundRequestId();
       return controls.execute({ message, sessionKey, requestId, origin, queued: reply, recovery: rerun, stoppable, work: async (signal: AbortSignal, noteStoppable: ((work: StoppableWork) => void) | undefined, handle: TurnHandle) => {
-        if (!automation) noteStoppable?.({ replayStoppedTurn: await hadSession });
+        if (!automation) noteStoppable?.({ replayStoppedTurn: privateAccess !== true && !questionSubmissionId && await hadSession });
         if (rerun) {
           let told = false;
           if (interruptedWorking?.messageId && connector.edit) {
@@ -282,7 +282,7 @@ export function conversationTurn({
       // Nobody typed an automated turn, so it never takes a person's stopped request. It stays
       // this turn's until the turn ends (withQueue), so the one re-run after a restart carries
       // it again, as Slack's replay does from its saved prompt.
-      const stoppedContext = automation ? "" : stoppedTurnContext(entry.slug, sessionKey, adapter.id, currentInboundRequestId());
+      const stoppedContext = automation || privateAccess === true || questionSubmissionId || questionContext ? "" : stoppedTurnContext(entry.slug, sessionKey, adapter.id, currentInboundRequestId(), privateAccess === false);
       return { voicePrompt, skipped: saved.skipped, stoppedContext, threadContext, threadClean, filesNote, files: saved.paths.length, savedMemory: () => memorySaves > 0, noteEvent };
     },
 
