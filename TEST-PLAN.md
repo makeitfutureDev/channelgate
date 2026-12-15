@@ -11,6 +11,69 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Slack messages held after a reconnect are accepted in channel order (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md "Slack messages held until channel membership is
+verified"). The membership hold (`src/slack/membership-hold.ts`) replays a channel's held messages
+one at a time, the next only once the previous is a durable turn (`onHeldTurnAccepted`), but a
+message that reached the intake after the gate opened went straight through and could be accepted
+before a held message of the same channel the queue had not replayed yet, or was still replaying.
+In one thread that reversed the conversation. Now the intake (`src/slack/message-pipeline.js`,
+right after `ensureRegistered`, so an archived channel still answers as archived first) asks
+`holdBehindHeldMessages`: while the channel has a `queued`, `running` or `interrupted` row in
+namespace `slack-membership-hold` (`countOpenInboundEvents`, `src/gateway/inbound-event-store.ts`),
+a plain message joins the end of that queue with the reply `MEMBERSHIP_BEHIND_TEXT` ("I'm still
+picking up the messages sent here while I was reconnecting to Slack…") and the journal line
+`[slack] held a message in <channel> behind the channel's earlier held messages (hold 1)`. A
+replay (`heldReplay`) and an interactive continuation are never held behind; a channel without
+held rows is untouched. What is ordered is ACCEPTANCE per channel; turns of different threads still
+run concurrently and may finish in any order. Slack only (the gate exists only there).
+Engine-independent: the order is decided before any engine is chosen; the live case still runs
+once on a Claude channel and once on a Codex channel. QA registry case `SLACK-MEMBERSHIP-HOLD-01`.
+
+```sh
+node scripts/run-tests.mjs test/slack-membership-hold.test.js test/bot-membership-recovery.test.js test/durable-inbox-store.test.ts test/durable-inbox-restart-rerun.test.ts test/durable-inbox-retention.test.js
+```
+
+- [x] `test/slack-membership-hold.test.js` ("in the same thread, a message sent after the gate
+  opened waits behind the held message"): message 1 held, the channel confirmed, message 2 (a
+  reply in message 1's thread) reaches the intake before the queue replays message 1 → the
+  engine receives message 1 first, then message 2; the replays run in order
+  (`replay 1, accepted 1, replay 2, accepted 2`); message 2 gets the "still picking up" reply and
+  no second reconnecting notice. Failed before the fix: the engine received message 2 first.
+- [x] Same file ("in another thread of the channel…"): the same with message 2 top-level → message
+  2 is replayed only after message 1 is accepted. Failed before the fix: message 2 never entered
+  the queue (it ran at once, ahead of message 1).
+- [x] Same file ("a message arriving while a held message is being replayed…"): message 1's
+  replay is paused inside the intake (its thread context being read, row `running`) when message
+  2 for the same thread arrives → message 1 still reaches the engine first. Failed before the fix:
+  message 2 ran first.
+- [x] Same file ("…keeps its place across a restart"): both rows still queued (the connection
+  dropped again), a new hold over the same queue (a restart) replays them in order.
+- [x] Same file ("…leaves interactive continuations, other channels and archived channels
+  alone"): a channel without held rows runs at once; a `busyChoice` continuation and a replay are
+  not held behind; a channel archived while it has a held row answers the new message as
+  archived and holds nothing more (a guard: it passed before the fix too).
+- [x] Existing hold, membership-recovery and durable-inbox tests unchanged and passing;
+  `npm run -s check:static` and `npm run -s check:types` exit 0.
+- [ ] Live, engine-independent (`SLACK-MEMBERSHIP-HOLD-01`, step 2 revised), on Xavier, in a QA
+  test channel the bot is in, once on a Claude channel and once on a Codex channel. Use two
+  different test identities so the `run_start` rows tell the messages apart (`run_start` carries
+  `author`, not the thread). Restart the service; right after Slack reconnects, identity A sends
+  `@agent reply with the word first` top-level; once its thread shows the reconnecting notice and
+  the journal shows `held a message in <channel> until Slack membership is verified`, identity B
+  sends `@agent reply with the word second` top-level, ideally just after the journal's
+  membership pass line. Read the starts:
+  `sqlite3 ~/.channelgate/gateway.db "SELECT id, ts, author FROM events WHERE event = 'run_start' AND channel = '<channel id>' ORDER BY id DESC LIMIT 2"`.
+  Pass: A's `run_start` has the lower id (A's turn started first), whether or not B's message was
+  itself held; if B's was sent after the gate opened while A's was still held, the journal shows
+  `behind the channel's earlier held messages` for it and its thread the "still picking up"
+  reply, not the reconnecting one. The order the two ANSWERS appear in is not part of the pass
+  rule (two threads run side by side). Same-thread variant: identity A sends the first message
+  top-level as above, then (as soon as the reconnecting notice appears) replies in that thread
+  `@agent reply with the word second`; pass when the `run_start` rows are A then the reply's
+  author and the thread shows `first` answered before `second`.
+
 ## A Composio connector card closes when the call waiting on it ends (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3). The "Approve connector access change" card is asked by

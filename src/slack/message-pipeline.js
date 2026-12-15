@@ -66,7 +66,7 @@ import { codeChannelReplyTarget, isCodeChannelMeta, syncCodeChannelMeta } from "
 import { retireCancelledMessageControls, BUSY_THREAD_CHOICE_KIND } from "./busy-thread-choice.js";
 
 import { pendingForkThreads, pendingForkSources } from "./fork-state.js";
-import { holdForMembership } from "./membership-hold.ts";
+import { holdBehindHeldMessages, holdForMembership } from "./membership-hold.ts";
 import { deleteThreadMessages } from "./thread-delete.ts";
 
 // The thread's run queue, the abort a `stop` and `/clear` share, and the thread's lane as the
@@ -358,6 +358,10 @@ export async function processMessageEvent(event, client, options = {}) {
     }
 
     const { entry, meta } = await ensureRegistered(client, event);
+    // The gate is open, but this channel still holds messages from before it opened that are not
+    // turns yet: wait behind them, so the channel's turns are accepted in the order they arrived.
+    // (A channel the pass decided is gone already answered as archived inside ensureRegistered.)
+    if (await holdBehindHeldMessages(event, client, options).catch(() => false)) return;
     await ensureUserKnown(client, event.user);
     await autoApproveSlackUser(client, event.user);
     // In a code channel the whole channel is one session and replies go TOP-LEVEL (or into the

@@ -36,6 +36,15 @@ export function countWaitingInboundEventsInEither(namespaceA: string, namespaceB
     .get(namespaceA, namespaceB, conversationKey) as { n: number }).n;
 }
 
+/**
+ * Rows under one conversation key that still stand in its queue: queued, running or interrupted
+ * (the statuses whose oldest row is the conversation's head in `readyInboundEventHeads`).
+ */
+export function countOpenInboundEvents(namespace: string, conversationKey: string): number {
+  return (getDb().prepare("SELECT count(*) AS n FROM inbound_events WHERE namespace = ? AND conversation_id = ? AND status IN ('queued', 'running', 'interrupted')")
+    .get(namespace, conversationKey) as { n: number }).n;
+}
+
 /** A row while this event is still queued (not started, cancelled or done). */
 export function inboundEventQueued(namespace: string, eventId: string): Presence {
   return getDb().prepare("SELECT 1 FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'queued'")
