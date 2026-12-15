@@ -11,6 +11,11 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Session audience and visible handoff (0.7.3, 2026-12-15)
+
+- Automated coverage includes isolated project and personal HOME volumes, native continuation, two different private owners, demotion, concurrent session writes, clear and source-checked fork boundaries.
+- [ ] `SESSION-AUDIENCE-SWITCH-01` on Claude and Codex. Have an admin post a project marker and ask for it as a member. Have each use a private fixture in the same project and post only a status. Verify the returning project session resumes its native ID and receives the posted status. Check that the personal marker and admin-only grants are absent from the member session. Repeat after demotion, after clearing the thread, and with Google Chat thread listing unavailable.
+
 ## Merge waiting Slack messages (0.7.3, 2026-12-15)
 
 - Automated: `test/queued-run-merge.test.ts` checks ordered text/files, durable source retirement,
