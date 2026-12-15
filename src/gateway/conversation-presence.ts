@@ -28,6 +28,13 @@
 // signal never undoes it, and a closure never undoes or replaces an archive for a removed agent.
 // The readers above treat both reasons alike; `archivedExplanation` words each for people.
 //
+// Every change of a record between live and archived is audited once, the same way, by
+// `auditPresenceChange`: `conversation_archived` with the archive's reason, `conversation_restored`
+// (with CONVERSATION_CLOSED_REASON when the chat system had closed it). The functions below call it,
+// and so do Slack's own patches (its membership events and its five-minute membership sweep), which
+// hand it the record as it was before their write and as it was stored. A write that only confirms
+// the state the record already had writes no event.
+//
 // Marking never registers a conversation and never grants or removes anyone's access.
 import { getChannelEntry, getChannelMeta, listChannels, patchChannelMeta } from "../config/store.js";
 import { logEvent } from "../util/logger.js";
@@ -70,6 +77,34 @@ export const agentRemovedFrom = (meta: Lifecycle | null | undefined): boolean =>
 const restoredPatch = (current: Lifecycle) => ({ ...agentPresentPatch(), ...(current.archivedGroups ? { archivedGroups: null } : {}) });
 
 interface MarkOptions { detail?: string; platform?: string }
+
+type PresenceEvent = { event: "conversation_archived" | "conversation_restored"; reason?: string };
+
+/**
+ * What a record change means for the audit: archived (from live), restored (to live), or nothing
+ * (still live, still archived, or only another reason for the same archive).
+ */
+export function presenceTransition(before: Lifecycle | null | undefined, after: Lifecycle | null | undefined): PresenceEvent | null {
+  const was = Boolean(before?.archived), is = Boolean(after?.archived);
+  if (!was && is) return { event: "conversation_archived", reason: after?.archivedReason || AGENT_REMOVED_REASON };
+  if (was && !is) return closedByChatSystem(before) ? { event: "conversation_restored", reason: CONVERSATION_CLOSED_REASON } : { event: "conversation_restored" };
+  return null;
+}
+
+/**
+ * Write the audit event for one record change (`before` as it was read inside the write, `after`
+ * as stored). True when the change was a transition and its event was written.
+ */
+export async function auditPresenceChange(conversationId: unknown, slug: string, before: Lifecycle | null | undefined, after: Lifecycle | null | undefined, { detail = "", platform = "" }: MarkOptions = {}): Promise<boolean> {
+  const transition = presenceTransition(before, after);
+  if (!transition) return false;
+  await logEvent(transition.event, { channel: String(conversationId || ""), slug, ...(transition.reason ? { reason: transition.reason } : {}), ...(detail ? { detail } : {}), ...(platform ? { platform } : {}) }).catch(() => {});
+  return true;
+}
+
+// The lifecycle fields of a record as a write saw it, kept apart from the object the write changes.
+export const lifecycleOf = (current: Lifecycle | null | undefined): Lifecycle | null =>
+  current ? { archived: current.archived, archivedAt: current.archivedAt, archivedReason: current.archivedReason, botMembership: current.botMembership } : null;
 interface RemovedOptions extends MarkOptions {
   /** Opaque references of the group(s) this removal was for (see the header). */
   groups?: string[];
@@ -93,9 +128,13 @@ export async function markAgentRemoved(conversationId: unknown, { detail = "", p
   const channelId = String(conversationId || "");
   const entry = (channelId ? await getChannelEntry(channelId) : null) as Entry | null;
   if (!entry?.slug) return false;
-  const next = await (patchChannelMeta as unknown as Patch)(entry.slug, (current) => !current || current.archived ? null : agentRemovedPatch({ at: eventTime(at), groups }));
+  let before: Lifecycle | null = null;
+  const next = await (patchChannelMeta as unknown as Patch)(entry.slug, (current) => {
+    before = lifecycleOf(current);
+    return !current || current.archived ? null : agentRemovedPatch({ at: eventTime(at), groups });
+  });
   if (!next) return false;
-  await logEvent("conversation_archived", { channel: channelId, slug: entry.slug, reason: AGENT_REMOVED_REASON, ...(detail ? { detail } : {}), ...(platform ? { platform } : {}) }).catch(() => {});
+  await auditPresenceChange(channelId, entry.slug, before, next, { detail, platform });
   return true;
 }
 
@@ -117,9 +156,13 @@ export async function markAgentPresent(conversationId: unknown, { detail = "", p
   const restores = (current: Lifecycle | null) => removedAgent(current) && !predates(since, current);
   if (!restores(await getChannelMeta(entry.slug) as Lifecycle | null)) return false;
   // Decided again inside the write: the record may have changed since the read.
-  const next = await (patchChannelMeta as unknown as Patch)(entry.slug, (current) => restores(current) ? restoredPatch(current as Lifecycle) : null);
+  let before: Lifecycle | null = null;
+  const next = await (patchChannelMeta as unknown as Patch)(entry.slug, (current) => {
+    before = lifecycleOf(current);
+    return restores(current) ? restoredPatch(current as Lifecycle) : null;
+  });
   if (!next) return false;
-  await logEvent("conversation_restored", { channel: channelId, slug: entry.slug, ...(detail ? { detail } : {}), ...(platform ? { platform } : {}) }).catch(() => {});
+  await auditPresenceChange(channelId, entry.slug, before, next, { detail, platform });
   return true;
 }
 
@@ -176,9 +219,13 @@ export async function markConversationClosed(conversationId: unknown, { detail =
   const channelId = String(conversationId || "");
   const entry = (channelId ? await getChannelEntry(channelId) : null) as Entry | null;
   if (!entry?.slug) return false;
-  const next = await (patchChannelMeta as unknown as Patch)(entry.slug, (current) => !current || current.archived ? null : conversationClosedPatch({ at: eventTime(at) }));
+  let before: Lifecycle | null = null;
+  const next = await (patchChannelMeta as unknown as Patch)(entry.slug, (current) => {
+    before = lifecycleOf(current);
+    return !current || current.archived ? null : conversationClosedPatch({ at: eventTime(at) });
+  });
   if (!next) return false;
-  await logEvent("conversation_archived", { channel: channelId, slug: entry.slug, reason: CONVERSATION_CLOSED_REASON, ...(detail ? { detail } : {}), ...(platform ? { platform } : {}) }).catch(() => {});
+  await auditPresenceChange(channelId, entry.slug, before, next, { detail, platform });
   return true;
 }
 
@@ -191,8 +238,12 @@ export async function markConversationReopened(conversationId: unknown, { detail
   const entry = (channelId ? await getChannelEntry(channelId) : null) as Entry | null;
   if (!entry?.slug) return false;
   if (!closedByChatSystem(await getChannelMeta(entry.slug) as Lifecycle | null)) return false;
-  const next = await (patchChannelMeta as unknown as Patch)(entry.slug, (current) => closedByChatSystem(current) ? conversationReopenedPatch() : null);
+  let before: Lifecycle | null = null;
+  const next = await (patchChannelMeta as unknown as Patch)(entry.slug, (current) => {
+    before = lifecycleOf(current);
+    return closedByChatSystem(current) ? conversationReopenedPatch() : null;
+  });
   if (!next) return false;
-  await logEvent("conversation_restored", { channel: channelId, slug: entry.slug, reason: CONVERSATION_CLOSED_REASON, ...(detail ? { detail } : {}), ...(platform ? { platform } : {}) }).catch(() => {});
+  await auditPresenceChange(channelId, entry.slug, before, next, { detail, platform });
   return true;
 }

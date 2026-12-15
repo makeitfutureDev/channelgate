@@ -3,7 +3,7 @@
 import { listChannels, patchChannelMeta } from "../config/store.js";
 import { isSlackMembershipChannel, invalidateSlackMembership, slackMembershipEpoch, confirmSlackMembership, settleSlackMembership } from "../gateway/channel-membership.js";
 import { botMembershipActivity, withChannelMembershipLock } from "./members.js";
-import { CONVERSATION_CLOSED_REASON, agentPresentPatch, agentRemovedPatch, closedByChatSystem, conversationClosedPatch } from "../gateway/conversation-presence.ts";
+import { CONVERSATION_CLOSED_REASON, agentPresentPatch, agentRemovedPatch, auditPresenceChange, closedByChatSystem, conversationClosedPatch, lifecycleOf } from "../gateway/conversation-presence.ts";
 import { renameConversation } from "../gateway/conversation-name.ts";
 
 // Both sweeps below write every conversation, and nothing in a store write waits on I/O: awaited
@@ -112,14 +112,20 @@ export function createBotMembershipRecovery({
         await withChannelMembershipLock(row.channelId, async () => {
           let accepted = false;
           let wasArchived = false;
+          let before = null;
           const conversation = listed.get(row.channelId);
           const next = await patch(row.slug, (current) => {
             if (!current || !fresh()) return null;
             accepted = true;
             wasArchived = Boolean(current.archived);
+            before = lifecycleOf(current);
             // The record changes every chat system writes (gateway/conversation-presence.ts).
             return sweptState(current, conversation);
           });
+          // Audited like Slack's own lifecycle and membership events: an install not subscribed to
+          // those learns of an archive, an unarchive or a removal only here. A pass that only
+          // confirms the stored state writes nothing (gateway/conversation-presence.ts).
+          if (next) await auditPresenceChange(row.channelId, row.slug, before, next, { detail: "membership-sweep", platform: "slack" });
           if (!accepted || !fresh()) return;
           if (conversation) {
             confirmSlackMembership(row.channelId, epoch);
