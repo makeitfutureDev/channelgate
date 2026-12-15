@@ -89,7 +89,7 @@ export async function normalizeGraphEvents(message, row, { botId, resolveMember,
       kind, threadKey: kind === "channel" ? String(message.replyToId || message.id) : "",
       messageId: reaction ? `reaction:${eventId}` : String(message.id),
       replyToId: reaction ? String(message.id) : quotedReplyId({ text: message.body?.content }),
-      trigger, reactionAction, userId: member.id, userName: member.name, userEmail: member.email,
+      trigger, reactionAction, sentAt: stamp, userId: member.id, userName: member.name, userEmail: member.email,
       text: reaction && ownBot ? "Continue the task from this message." : body || ((message.attachments || []).length ? "Handle the attached message." : ""),
       mentionsBot,
       // Graph attachment retrieval has a separate permission path. Preserve descriptors so the

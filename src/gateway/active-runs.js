@@ -1,3 +1,4 @@
+import { foregroundRunFacts, slackMessageTime } from "./foreground-audience.ts";
 import { checkRecoveredReplay } from "./fork-replay.ts";
 // Restart recovery for interactive Slack turns. Engine subprocesses run in detached process groups
 // so stop/restart can kill their MCP grandchildren too; controlled daemon shutdown explicitly
@@ -597,6 +598,7 @@ export async function recoverRuns(stale, {
       await logEvent("run_recover", { slug: rec.slug, channel: rec.channelId, threadKey: rec.threadKey, attempts });
       checkRecoveredReplay(rec);
       const result = await runner({
+        ...foregroundRunFacts(rec.privateAccess, rec.messageTimeMs ?? slackMessageTime(rec.slackMessageTs)),
         channelId: rec.channelId,
         authorId: rec.authorId,
         workspaceId: rec.workspaceId || process.env.CG_SLACK_TEAM_ID || "",

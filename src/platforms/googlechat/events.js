@@ -181,6 +181,7 @@ export function normalizeMessage({ message, space, appCommand = false }, { botUs
     kind,
     threadKey: resolveThreadKey({ kind, threadName, seen }),
     messageId: String(message?.name || ""),
+    sentAt: message?.lastUpdateTime || message?.createTime,
     replyToId: isMessageName(quoted) && quoted.startsWith(`${spaceName}/messages/`) ? quoted : '',
     // The email is the identity an operator recognizes and the one that matches a gateway user
     // record; the users/NNN resource name is kept for the Chat API calls that need it.

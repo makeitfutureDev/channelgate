@@ -1,3 +1,4 @@
+import { foregroundAudience, foregroundRunFacts, slackMessageTime } from "../gateway/foreground-audience.ts";
 import { checkForkReplay } from "../gateway/fork-replay.ts";
 import { handoffAfterClear } from "../gateway/session-handoff.ts";
 import { userReplyMentionsEnabled } from "../config/user-preferences.js";
@@ -844,6 +845,15 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       if (!sudo.task) return;
       prompt = sudo.task;
     }
+    const choice = foregroundAudience(prompt, { isDM, sudo: Boolean(sudo) || await getThreadSudo(entry.slug, threadKey),
+      maySelect: !syntheticFork && !questionSubmissionId && ["message", "app_mention"].includes(event.type) });
+    if (choice.privateAccess && !choice.text && !files.length && !slackTables.length) {
+      await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: "Use `/private <task>` to work with your personal access in this thread. Your reply is visible here." });
+      return;
+    }
+    prompt = choice.text;
+    const messageTimeMs = slackMessageTime(event.edited?.ts || event.event_ts || event.ts);
+
 
     // "stop"/"cancel" interrupts the in-flight run for this thread. Handled here (not via the
     // run path) so it isn't queued behind the very run it's trying to cancel.
@@ -1636,6 +1646,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
     const runId = `${runKey}::${event.ts}`;
     handle.runId = runId;
     const acceptedRun = {
+      ...foregroundRunFacts(choice.privateAccess, messageTimeMs, Boolean(questionSubmissionId)),
       channelId: event.channel,
       slug: entry.slug,
       workspaceId: teamId,
@@ -1844,6 +1855,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       // Durable in-flight marker: if the daemon restarts mid-run, boot recovery re-runs this exact
       // turn (same threadKey → resumes the session). Deleted in the finally on normal completion.
       const promotedRun = {
+        ...foregroundRunFacts(choice.privateAccess, messageTimeMs, Boolean(continuationQuestionId || pendingQuestionReplies.length)),
         channelId: event.channel,
         slug: entry.slug,
         workspaceId: teamId,
@@ -1867,6 +1879,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       }
       let memorySavesInTurn = 0;
       const runArgs = {
+        ...foregroundRunFacts(choice.privateAccess, messageTimeMs, Boolean(continuationQuestionId || pendingQuestionReplies.length)),
         channelId: event.channel,
         authorId: event.user,
         workspaceId: teamId,
