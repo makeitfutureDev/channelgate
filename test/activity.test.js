@@ -477,8 +477,9 @@ test("a Reconnect link opens the person's own Connections page on the first pres
     assert.equal(page.status, 200, `${press} press: signed in as the person on their Connections page`);
     f.advance(4 * 60_000);
   }
-  // Still within its ten-minute life after eight minutes; refused after it.
-  f.advance(2 * 60_000 + 1);
+  // Still within its ten-minute life after eight minutes; refused after it. The link was minted on
+  // the wall clock, which runs a little ahead of the fixture's, so go a minute past its life.
+  f.advance(3 * 60_000);
   const late = await runLaunchPage(f, url);
   assert.match(late.status, LINK_FAILED);
   assert.deepEqual(late.replaced, []);
