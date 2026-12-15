@@ -274,7 +274,7 @@ export class BackgroundJobs {
           // behaving exactly as before (pid + kernel start time are its identity); a job in an
           // isolated runtime is found again by its runId, because its pid belongs to a client
           // process that is already gone.
-          ins.run(j.id, toJson({ id: j.id, kind: j.kind || "shell", channelId: j.channelId, slug: j.slug, authorId: j.authorId, threadKey: j.threadKey, admissionThreadKey: j.admissionThreadKey, settingsThreadKey: j.settingsThreadKey || j.threadKey, label: j.label, command: j.command, task: j.task || "", startedAt: j.startedAt, pid: j.pid || null, startTime: j.startTime || "", maxMs: j.maxMs, logFile: j.logFile || "", approvalId: j.approvalId || "", runtime: j.runtime || null, pendingDelivery: j.pendingDelivery || null, deliveryAttempts: j.deliveryAttempts || 0, overrides: j.overrides || null }));
+          ins.run(j.id, toJson({ id: j.id, kind: j.kind || "shell", channelId: j.channelId, slug: j.slug, authorId: j.authorId, threadKey: j.threadKey, admissionThreadKey: j.admissionThreadKey, settingsThreadKey: j.settingsThreadKey || j.threadKey, privateAccess: j.privateAccess, label: j.label, command: j.command, task: j.task || "", startedAt: j.startedAt, pid: j.pid || null, startTime: j.startTime || "", maxMs: j.maxMs, logFile: j.logFile || "", approvalId: j.approvalId || "", runtime: j.runtime || null, pendingDelivery: j.pendingDelivery || null, deliveryAttempts: j.deliveryAttempts || 0, overrides: j.overrides || null }));
         }
         db.exec("COMMIT");
       } catch (e) {
@@ -320,7 +320,14 @@ export class BackgroundJobs {
     });
   }
 
-  async _start({ channelId, slug, authorId, threadKey, admissionThreadKey = threadKey, settingsThreadKey = "", command, label, maxMs = 0, kind = "shell", task, engine = "", model = "" }, approval = {}) {
+  async _targetOptions(meta, authorId, privateAccess) {
+    const isAdminAuthor = await isAdminAuthorNow(authorId);
+    if (privateAccess === false) return { isAdminAuthor: false, audience: { kind: "project" } };
+    if (privateAccess === true) return { isAdminAuthor: isAdminAuthor && meta.adminMode === true, audience: { kind: "private", ownerId: authorId } };
+    return { isAdminAuthor };
+  }
+
+  async _start({ channelId, slug, authorId, threadKey, admissionThreadKey = threadKey, settingsThreadKey = "", privateAccess = undefined, command, label, maxMs = 0, kind = "shell", task, engine = "", model = "" }, approval = {}) {
     // Never persist a new job while boot recovery still has un-re-tracked rows in bg_jobs.
     if (this._recoveryGate) await this._recoveryGate;
     const isAgent = kind === "agent";
@@ -369,6 +376,7 @@ export class BackgroundJobs {
       return { ok: false, error: `Background work was not started: the person it would run as is no longer allowed to use the agent in this conversation.` };
     }
     const sudoThread = await getThreadSudo(entry.slug, threadKey);
+    if (sudoThread && privateAccess !== undefined) return { ok: false, error: "This job requires its original container. The thread is now sudo." };
     if (sudoThread) {
       if (!(await isAdminAuthorNow(authorId))) {
         return { ok: false, error: "This is a sudo thread. Only organization admins can run background work here." };
@@ -394,7 +402,7 @@ export class BackgroundJobs {
     let isolatedJob = false;
     if (!isAgent) {
       try {
-        target = this.resolveTarget(entry.slug, meta, { isAdminAuthor: await isAdminAuthorNow(authorId) });
+        target = this.resolveTarget(entry.slug, meta, await this._targetOptions(meta, authorId, privateAccess));
         isolatedJob = runtimeSupports(target, "isolated");
       } catch (e) {
         return { ok: false, error: `Background job could not resolve this channel's runtime: ${redactSecretValues(e.message, serviceSecretValues())}` };
@@ -406,7 +414,7 @@ export class BackgroundJobs {
 
     if (!isAgent) {
       // The author's rank, where the HTTP run API principal (an admin key) counts as an admin.
-      const adminAuthorInAdminMode = meta.adminMode === true && (await isAdminAuthorNow(authorId));
+      const adminAuthorInAdminMode = privateAccess !== false && meta.adminMode === true && (await isAdminAuthorNow(authorId));
       const allowed = meta.autoMode === true || adminAuthorInAdminMode;
       // Auto mode inside the channel's container: the same confinement and the same auto-approval
       // every foreground command already runs under, so no second click. The author is the audit
@@ -460,6 +468,7 @@ export class BackgroundJobs {
               // The settings thread rides the durable action, so the approved job resolves the same
               // thread (re-validated by _start) instead of its synthetic key's nothing.
               ...(settingsKey !== threadKey ? { settingsThreadKey: settingsKey } : {}),
+              ...(typeof privateAccess === "boolean" ? { privateAccess } : {}),
               command: cmd,
               workDir,
               label: (label || cmd).slice(0, 80),
@@ -498,7 +507,7 @@ export class BackgroundJobs {
       };
     }
     const id = randomUUID().slice(0, 8);
-    const name = (label || (isAgent ? taskText : cmd)).slice(0, 80);
+    const name = privateAccess === true ? "Personal background work" : (label || (isAgent ? taskText : cmd)).slice(0, 80);
     const startedAt = Date.now();
 
     // Capture output to a central log (out of any real project dir) plus a rolling in-memory tail.
@@ -514,7 +523,7 @@ export class BackgroundJobs {
         ensureSharedDir(target.artifactDir, "jobs");
         logFile = path.join(target.artifactDir, "jobs", `${id}.log`);
       } else {
-        const dir = path.join(gatewayRoot(), "logs", "bg");
+        const dir = path.join(gatewayRoot(), "logs", "bg", privateAccess === true ? "private" : "");
         mkdirSync(dir, { recursive: true });
         logFile = path.join(dir, `${entry.slug}__${id}.log`);
         // static-check: allow-shared-path — this branch's log is under the gateway root, which no container mounts
@@ -533,7 +542,7 @@ export class BackgroundJobs {
       /* logging is best-effort */
     }
 
-    const rec = { id, kind, channelId, slug: entry.slug, authorId, threadKey, admissionThreadKey, settingsThreadKey: settingsKey, label: name, command: cmd, task: taskText, startedAt, child: null, pid: null, maxMs, logFile, tail: "", timedOut: false, approvalId: approval.approvalId || "", target, overrides: agentOverrides };
+    const rec = { id, kind, channelId, slug: entry.slug, authorId, threadKey, admissionThreadKey, settingsThreadKey: settingsKey, privateAccess, label: name, command: cmd, task: taskText, startedAt, child: null, pid: null, maxMs, logFile, tail: "", timedOut: false, approvalId: approval.approvalId || "", target, overrides: agentOverrides };
     const writeChunk = (chunk) => {
       try {
         logStream?.write(chunk);
@@ -556,7 +565,7 @@ export class BackgroundJobs {
     // the launch is honoured): placeholders only in a proxy-mode container, withheld anywhere else.
     const threadSecrets = getThreadSettings(entry.slug, settingsKey, "secrets");
     try { assertThreadSettingsReadable(threadSecrets); } catch (error) { logStream?.end(); return { ok: false, error: error.message }; }
-    const jobRunEnv = await resolveEgressRunEnv({ meta, channelId, authorId, target,
+    const jobRunEnv = await resolveEgressRunEnv({ meta, channelId, authorId, target, untrustedPrincipal: privateAccess === false,
       thread: { key: settingsKey, env: threadSecrets.env, removed: threadSecrets.removed } });
     const jobEnv = safeSpawnEnv(jobRunEnv.env);
     const jobSecretValues = jobRunEnv.redactionValues;
@@ -597,7 +606,7 @@ export class BackgroundJobs {
       rec.lease = target.runtime.acquireLease(target, { kind: "job", id: runId });
       // A running job is live work in its channel: the egress proxy swaps the channel's (and the
       // launching author's personal) placeholders only while something like it is running.
-      rec.releaseLive = markLive({ channelId, ownerId: authorId, kind: "job", id: runId, threadKey: settingsKey });
+      rec.releaseLive = markLive({ channelId, ownerId: privateAccess === false ? "" : authorId, kind: "job", id: runId, threadKey: settingsKey });
       try {
         // Minimal allowlisted env plus THIS channel's own secrets — this IS agent-authored shell,
         // so the daemon's secrets must not be visible, and another channel's never are. The browser
@@ -703,7 +712,8 @@ export class BackgroundJobs {
       `launching thread when you finish, so make it a complete, self-contained report of what you did and found.\n\n` +
       `Task:\n${rec.task}`;
 
-    runMessage({
+    this.runner({
+      privateAccess: rec.privateAccess,
       channelId: rec.channelId,
       authorId: rec.authorId,
       text: prompt,
@@ -776,7 +786,7 @@ export class BackgroundJobs {
   status(id) {
     const j = this.jobs.get(id);
     if (!j) return null;
-    return { id: j.id, slug: j.slug || "", kind: j.kind || "shell", label: j.label, runtimeMs: Date.now() - j.startedAt, maxMs: j.maxMs, tail: j.tail || "", finished: Boolean(j.pendingDelivery) };
+    return { id: j.id, slug: j.slug || "", kind: j.kind || "shell", label: j.label, runtimeMs: Date.now() - j.startedAt, maxMs: j.maxMs, tail: j.privateAccess === true ? "" : j.tail || "", finished: Boolean(j.pendingDelivery) };
   }
 
   // The job's process (or engine run) ended. This is NOT the terminal boundary: the thread is
@@ -839,7 +849,7 @@ export class BackgroundJobs {
     if (rec.pendingDelivery) rec.pendingDelivery = pending;
     const resolvedOutcome = pending.outcome || describeProcessOutcome();
     const durMs = Number(pending.durMs) || Math.max(0, Date.now() - (rec.startedAt || Date.now()));
-    const status = resolvedOutcome.summary;
+    const status = rec.privateAccess === true ? (resolvedOutcome.ok === true ? "completed" : "ended") : resolvedOutcome.summary;
     const deliveryThread = backgroundDeliveryThread(rec);
     const isAgent = rec.kind === "agent";
     const what = isAgent ? "Background agent" : "Background job";
@@ -880,7 +890,7 @@ export class BackgroundJobs {
         if (!(isAgent && resolvedOutcome.kind === "blocked")) await postNotice(client, {
           conversationId: rec.channelId,
           threadKey: deliveryThread,
-          text: backgroundCompletionNotice({ what, label: rec.label, outcome: resolvedOutcome }),
+          text: backgroundCompletionNotice({ what, label: rec.label, outcome: { ...resolvedOutcome, summary: status } }),
         });
       } catch {
         /* non-fatal */
@@ -953,6 +963,7 @@ export class BackgroundJobs {
             pending.continuationStarted = new Date().toISOString();
             this._persist({ required: true });
             const result = await this.runner({
+              privateAccess: rec.privateAccess,
               channelId: rec.channelId,
               authorId: rec.authorId,
               text,
@@ -988,7 +999,7 @@ export class BackgroundJobs {
         plainFailureText(failure, Number.MAX_SAFE_INTEGER) || "The continuation failed.", outputSecrets,
       ).slice(0, 400);
       try {
-        await postNotice(client, { conversationId: rec.channelId, threadKey: deliveryThread, text: `⚠️ ${what} *${rec.label}* ${status}, but I couldn't continue: ${noticeFailure}` });
+        await postNotice(client, { conversationId: rec.channelId, threadKey: deliveryThread, text: `⚠️ ${what} *${rec.label}* ${status}, but I couldn't continue: ${rec.privateAccess === true ? 'the personal turn could not complete.' : noticeFailure}` });
       } catch {
         /* ignore */
       }
@@ -1010,7 +1021,7 @@ export class BackgroundJobs {
   listForChannel(slug) {
     const out = [];
     for (const j of this.jobs.values()) {
-      if (j.slug !== slug || j.pendingDelivery) continue;
+      if (j.slug !== slug || j.pendingDelivery || j.privateAccess === true) continue;
       out.push({ id: j.id, kind: j.kind || "shell", label: j.label, command: j.kind === "agent" ? j.task : j.command, threadKey: j.threadKey, runtimeMs: Date.now() - j.startedAt });
     }
     return out;
@@ -1123,7 +1134,7 @@ export class BackgroundJobs {
       } else if (await this._jobAlive(rec)) {
         await logEvent("bg_recover_watch", { id: rec.id, slug: rec.slug, pid: rec.pid, runtime: rec.runtime?.backend || "host" });
         // Still running after a restart: live work again, for the egress proxy's swap gate.
-        rec.releaseLive = markLive({ channelId: rec.channelId, ownerId: rec.authorId, kind: "job", id: rec.runtime?.runId || rec.id, threadKey: rec.settingsThreadKey || rec.threadKey });
+        rec.releaseLive = markLive({ channelId: rec.channelId, ownerId: rec.privateAccess === false ? "" : rec.authorId, kind: "job", id: rec.runtime?.runId || rec.id, threadKey: rec.settingsThreadKey || rec.threadKey });
         // It keeps the lease taken before this loop (the pre-pass above) until _finish.
         this._watchByProbe(rec, { recovered: true });
       } else {
@@ -1153,7 +1164,7 @@ export class BackgroundJobs {
   async _attachRecoveredRuntime(rec) {
     try {
       const meta = effectiveMeta((await getChannelMeta(rec.slug)) || {});
-      const target = this.resolveTarget(rec.slug, meta, { isAdminAuthor: await isAdminAuthorNow(rec.authorId) });
+      const target = this.resolveTarget(rec.slug, meta, await this._targetOptions(meta, rec.authorId, rec.privateAccess));
       if (!target || target.backend !== rec.runtime.backend) return;
       if (rec.runtime.container && target.container?.name !== rec.runtime.container) return;
       rec.target = target;
@@ -1168,7 +1179,7 @@ export class BackgroundJobs {
         // credentials. Resolve a value-only projection so those former environment values remain
         // covered by output redaction without making them available to new jobs.
         const threadSecrets = getThreadSettings(rec.slug, rec.settingsThreadKey || rec.threadKey, "secrets");
-        rec.secretValues = [...(await resolveEgressRunEnv({ meta: { env: meta.env }, authorId: rec.authorId,
+        rec.secretValues = [...(await resolveEgressRunEnv({ meta: { env: meta.env }, authorId: rec.authorId, untrustedPrincipal: rec.privateAccess === false,
           thread: { key: rec.settingsThreadKey || rec.threadKey, env: threadSecrets.env } })).redactionValues, ...serviceSecretValues()];
       } catch {
         rec.secretValues = serviceSecretValues();

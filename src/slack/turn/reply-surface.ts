@@ -208,7 +208,8 @@ export async function answerSlackTurn(
       savedInTurn: savedMemory(),
       fetchTranscript: () => fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: Number.MAX_SAFE_INTEGER, botUserId, raw: true }),
     }),
-    armLoop: (wakeup) => applyLoopWakeup({
+    armLoop: (wakeup, privateAccess) => applyLoopWakeup({
+      privateAccess,
       client,
       channelId: event.channel,
       slug: entry.slug,

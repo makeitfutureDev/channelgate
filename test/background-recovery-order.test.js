@@ -40,6 +40,31 @@ async function fixture(suffix) {
   return { backend, target, row, persist };
 }
 
+test("a recovered personal shell reopens only the owner's runtime and continues in the owner's session", async () => {
+  const { backend, target, row, persist } = await fixture("personal");
+  backend.alive = false;
+  const rec = { ...row("personal"), privateAccess: true };
+  writeFileSync(rec.logFile, "private fixture\n[cg-exit:0]\n");
+  persist(rec);
+  const targets = [], turns = [];
+  const jobs = new BackgroundJobs({
+    resolveTarget: (_slug, _meta, options) => { targets.push(options); return target; },
+    runner: async turn => { turns.push(turn); return { content: "Published final", engine: "claude" }; },
+    deliver: async () => {},
+  });
+  jobs._client = () => ({ platform: "slack", post: async () => ({ ok: true }) });
+  jobs.jobs.set(rec.id, { ...rec, tail: "private fixture" });
+  assert.equal(jobs.status(rec.id).tail, "");
+  assert.equal(jobs.listForChannel(rec.slug).length, 0);
+  jobs.jobs.delete(rec.id);
+  await jobs.recover();
+  assert.ok(targets.length > 0);
+  assert.ok(targets.every(t => t.audience.ownerId === rec.authorId && t.audience.kind === "private" && !t.isAdminAuthor));
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].privateAccess, true);
+  assert.equal(turns[0].authorId, rec.authorId);
+});
+
 test("recovery watches a later live job before waiting for an earlier continuation", async (t) => {
   const { backend, target, row, persist } = await fixture("ordering");
   const earlier = { ...row("earlier", false), kind: "agent" };

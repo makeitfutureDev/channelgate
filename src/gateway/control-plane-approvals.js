@@ -58,6 +58,7 @@ export function buildControlPlaneAction(ctx, { tool, args = {}, tier = "", reque
   return {
     ...(requesterTier !== undefined && requesterTier !== tier ? { requesterTier } : {}),
     kind: CONTROL_PLANE_ACTION,
+    ...(ctx.toolset === "project-work" ? { projectAudience: true } : {}),
     tool: String(tool || ""),
     args: { ...(args || {}) },
     tier,
@@ -186,6 +187,7 @@ export async function executeControlPlaneApproval(record) {
       channelId: action.channelId,
       slug: action.slug,
       authorId: action.authorId,
+      ...(action.projectAudience === true ? { projectAudience: true } : {}),
       threadKey: action.threadKey,
       // Who clicked ("admin UI", "link" or a user id): the call still runs AS the requester, and
       // a handler that audits its change names both (mcp/tools/tokens.js auditSecret).

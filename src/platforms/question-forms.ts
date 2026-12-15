@@ -66,7 +66,7 @@ const ACCESS_TIMEOUT_MS = 8000;
 
 // `sessionThreadKey`: a scheduled run asks — its own engine session, which the answers resume;
 // `threadKey` is then where the card is shown ("" = the schedule has no thread of its own).
-export interface QuestionContext { channelId: string; threadKey: string; authorId: string; slug: string; sessionThreadKey?: string; sourceSudo?: boolean }
+export interface QuestionContext { privateAccess?: boolean; channelId: string; threadKey: string; authorId: string; slug: string; sessionThreadKey?: string; sourceSudo?: boolean }
 /**
  * The answers as the REQUESTER's next message, for the transport's durable intake. `onBehalf`: an
  * organization admin clicked Submit, so the message's sender is the requester (`record.authorId`,
@@ -181,7 +181,7 @@ export async function settleQuestionForms(records: QuestionRecord[] | null | und
 // it: the re-run retires nothing and is told about the forms its first pass closed.
 export function retireQuestionFormsForReply({ conversationId, sessionKey, authorId, replyId = "", rerun = false }: {
   conversationId: string; sessionKey: string; authorId: string; replyId?: string; rerun?: boolean;
-}): { retired: QuestionRecord[]; context: string; continues?: QuestionRecord; ambiguous?: boolean } {
+}): { retired: QuestionRecord[]; context: string; personalForm?: boolean; continues?: QuestionRecord; ambiguous?: boolean } {
   const scope = { channelId: conversationId, threadKey: sessionKey, authorId };
   const scheduledForms = platformSupports(platformOfConversation(conversationId), "scheduledQuestionForms") === true;
   const open = rerun ? [] : (listPendingQuestions as (scope: object) => QuestionRecord[])(scope).filter((record) => scheduledForms || !record.sessionThreadKey);
@@ -191,7 +191,7 @@ export function retireQuestionFormsForReply({ conversationId, sessionKey, author
   if (!answered.length) return { retired, context: "" };
   const snapshot = answered.map(({ title, questions, answers }) => ({ title, questions, draftAnswers: answers }));
   const continues = scheduledForms ? answered.find((record) => record.sessionThreadKey) : undefined;
-  return { retired, ...(continues ? { continues } : {}), context: "The user replied in the thread while these questions were pending. The following JSON is question context; draft answers are not submitted answers. Interpret the user's message below and do not assume unanswered questions are resolved.\n" +
+  return { retired, personalForm: answered.some(row => row.privateAccess !== false), ...(continues ? { continues } : {}), context: "The user replied in the thread while these questions were pending. The following JSON is question context; draft answers are not submitted answers. Interpret the user's message below and do not assume unanswered questions are resolved.\n" +
     JSON.stringify(snapshot) + "\n\nUser's reply:\n" };
 }
 

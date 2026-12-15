@@ -29,12 +29,12 @@ export type SessionLanes = {
 // Arm the session's loop from a delivered turn's pacing decision and announce it in the session.
 // A refusal is announced too (applyLoopWakeup), because a loop that silently fails to arm looks
 // exactly like one that finished.
-export async function armSessionLoop({ connector, message, slug, sessionKey, wakeup, log = console }: {
-  connector: unknown; message: Message; slug: string; sessionKey: string; wakeup: unknown; log?: { warn?: (text: string) => void };
+export async function armSessionLoop({ privateAccess, connector, message, slug, sessionKey, wakeup, log = console }: {
+  privateAccess?: boolean; connector: unknown; message: Message; slug: string; sessionKey: string; wakeup: unknown; log?: { warn?: (text: string) => void };
 }): Promise<unknown> {
   if (!wakeup) return null;
   try {
-    return await (applyLoopWakeup as unknown as (input: Record<string, unknown>) => Promise<unknown>)({ client: connector, channelId: message.conversationId, slug, threadTs: sessionKey, authorId: message.userId, wakeup });
+    return await (applyLoopWakeup as unknown as (input: Record<string, unknown>) => Promise<unknown>)({ client: connector, channelId: message.conversationId, slug, threadTs: sessionKey, authorId: message.userId, privateAccess, wakeup });
   } catch (error) {
     log.warn?.(`[session-controls] loop could not be armed: ${(error as Error)?.message || error}`);
     return null;

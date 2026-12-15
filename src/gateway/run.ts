@@ -116,6 +116,7 @@ export async function runMessage(request: TurnRequest): Promise<any> {
   try {
     if (question?.sessionThreadKey) await request.verifyQuestionAccess?.();
     const result = await withSessionBinding(() => runMessageImpl({ ...request, threadKey: sessionKey,
+      ...(typeof question?.privateAccess === "boolean" ? { privateAccess: question.privateAccess } : {}),
       admissionThreadKey: question?.threadKey ?? request.admissionThreadKey ?? request.threadKey,
       ...(question?.sessionThreadKey ? { questionThreadKey: question.threadKey, scheduledQuestion: question } : {}) }));
     // Every surface's footer shows THIS turn's cost. Stamped here, before any caller banks the run,

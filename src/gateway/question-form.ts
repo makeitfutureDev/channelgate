@@ -19,6 +19,7 @@ export interface Question {
 }
 export interface QuestionAnswer { values: string[]; custom: string }
 export interface QuestionRecord {
+  privateAccess?: boolean;
   id: string;
   title: string;
   questions: Question[];

@@ -112,7 +112,7 @@ export interface TurnDelivery<Result> {
   // What the background memory review needs from this surface; null when there is nothing to review.
   memoryReview?: () => Awaitable<Omit<TurnMemoryReview, keyof TurnIdentity | "client" | "threadKey"> | null>;
   // Adopt the harness's own `/loop` pacing durably for this session.
-  armLoop?: (wakeup: unknown) => Awaitable<unknown>;
+  armLoop?: (wakeup: unknown, privateAccess?: boolean) => Awaitable<unknown>;
 }
 
 // What a chat system supplies for one admitted turn, bound to its queue lane.
@@ -299,5 +299,5 @@ async function afterDelivered<Prepared, Answer extends TurnAnswer, Result>(
   // Native `/loop`: the harness paced itself with ScheduleWakeup/CronCreate, whose timers died
   // with this turn. Adopt that decision durably (or clear the loop when the model stopped): only
   // a delivered, non-aborted, non-steered foreground turn reaches this line.
-  if (answer.loopWakeup) await delivery.armLoop?.(answer.loopWakeup);
+  if (answer.loopWakeup) await delivery.armLoop?.(answer.loopWakeup, answer.privateAccess);
 }

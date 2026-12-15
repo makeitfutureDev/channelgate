@@ -231,12 +231,22 @@ for (const engine of ENGINES) {
       assert.equal(await run.ctx.requireChannelAccess(), true);
       const names = new Set((await run.tools()).map((tool) => tool.name));
       for (const name of ["read_channel_memory", "query_channel_database", "permission_prompt"]) assert.ok(names.has(name), name);
-      for (const name of ["list_credentials", "my_conversations", "run_agent_in_background",
-        "run_in_background", "schedules", "change_setting", "restart_gateway"]) {
+      for (const name of ["list_credentials", "my_conversations", "change_setting", "restart_gateway"]) {
         assert.ok(!names.has(name), name);
         assert.equal((await run.call(name)).error, true, name);
       }
+      const scheduled = await run.call("schedules", { action: "create", in_minutes: 20, prompt: "Check project work", notify: "none" });
+      assert.match(scheduled.text, /Scheduled|scheduled/);
+      const { listForChannel, updateSchedule, deleteSchedule } = await load("../src/config/schedules.js");
+      const row = listForChannel(channelId).findLast((s: { privateAccess?: boolean }) => s.privateAccess === false);
+      assert.equal(row.createdBy, ADMIN_ORGANIZER);
+      assert.equal(updateSchedule(row.id, { sudo: true }), null);
+      assert.equal(updateSchedule(row.id, { privateAccess: true }), null);
+      assert.equal(deleteSchedule(row.id, channelId), true);
       assert.deepEqual(run.ipc, []);
+      await run.call("run_agent_in_background", { task: "inspect a project fixture" });
+      assert.equal(run.ipc.at(-1)?.kind, "background");
+      assert.equal(run.ipc.at(-1)?.body.privateAccess, false);
     } finally { await run.close(); }
   });
 }
@@ -257,6 +267,11 @@ test("a private working session can read project memory but cannot publish its w
     const names = new Set((await run.tools()).map((tool) => tool.name));
     assert.ok(names.has("read_channel_memory"));
     assert.ok(!names.has("update_channel_memory"));
+    await run.call("run_agent_in_background", { task: "inspect a personal fixture" });
+    assert.equal(run.ipc.at(-1)?.body.privateAccess, true);
+    assert.match((await run.call("schedules", { action: "create", in_minutes: 20, prompt: "private task fixture" })).text, /automation board is shared/);
+    const { listForChannel } = await load("../src/config/schedules.js");
+    assert.ok(!listForChannel(channelId).some((row: { prompt: string }) => row.prompt === "private task fixture"));
     assert.equal((await run.call("update_channel_memory", { action: "add", text: "private fixture" })).error, true);
   } finally { await run.close(); }
 });

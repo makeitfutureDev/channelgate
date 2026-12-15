@@ -115,7 +115,7 @@ export async function resolveIntegrations(ctx: AfterEnvironment): Promise<Integr
     gatewayFsRoot, gatewayWorkspaceRoot,
     // A caller-chosen REDUCED gateway tool surface (gateway-server.js toolsets); blank is "full".
     // Signed into the capability, so a run can never widen it from its own environment.
-    toolset: ctx.projectAudience ? projectToolset(toolset) : toolset,
+    toolset: ctx.projectAudience ? projectToolset(untrustedPrincipal && (!toolset || toolset === "full") ? "agent-message" : toolset) : toolset,
   };
   return { userIdentity, composio, composioUserToken, composioToken, composioUserEndpoint, composioEndpoint, emailSecrets, makeToolboxUrl, makeToolboxKey, customMcps, composioIdentityPrefix, authorIsAdmin, outputSecrets, gatewayFsRoot, gatewayWorkspaceRoot, mcpRuntimeInput, progressReportEnabled };
 }
