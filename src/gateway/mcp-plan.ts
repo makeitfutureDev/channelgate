@@ -19,8 +19,10 @@
 import { composioUrl } from "./mcp-catalog.js";
 import { customMcpRemotes } from "./custom-mcps.js";
 import { remoteMcpServerProblem } from "../mcp/remote-mcp-registry.js";
+import type { ManagedConnection } from "./direct-providers.ts";
+import { MAX_REMOTE_MCPS } from "./mcp-capability.js";
 
-export type McpRemote = { url: string; headers: Record<string, string>; publicOnly?: boolean };
+export type McpRemote = { url: string; headers: Record<string, string>; publicOnly?: boolean; managedConnection?: ManagedConnection };
 
 /** A Composio identity's endpoint as run-integrations.js resolves it: an SDK session, or null. */
 export type ComposioEndpoint = {
@@ -115,6 +117,7 @@ export function planMcpServers({ clean = false, isolated = false, principalTrust
   // header, `publicOnly` so the relay re-checks the destination on every dial. The prefixes keep
   // them from ever replacing one of the built-in entries above.
   const customRemotes = customMcpRemotes(customMcps || {}) as Record<string, McpRemote>;
+  for (const [name, remote] of Object.entries(customRemotes)) if (remote.managedConnection && !principalTrusted) delete customRemotes[name];
   const alwaysRelayed = (name: string) => COMPOSIO_SERVERS.includes(name) || Object.hasOwn(customRemotes, name);
   for (const [name, remote] of Object.entries(customRemotes)) {
     if (!Object.hasOwn(httpRemotes, name)) httpRemotes[name] = remote;
@@ -135,7 +138,12 @@ export function planMcpServers({ clean = false, isolated = false, principalTrust
   }
   const relayed: Record<string, McpRemote> = {};
   for (const name of Object.keys(httpRemotes)) {
-    if (isolated || alwaysRelayed(name)) relayed[name] = httpRemotes[name];
+    if (isolated || alwaysRelayed(name)) {
+      if (Object.keys(relayed).length >= MAX_REMOTE_MCPS) {
+        delete httpRemotes[name];
+        rejected.push({ name, reason: "the run already has the maximum number of remote MCP connections" });
+      } else relayed[name] = httpRemotes[name];
+    }
   }
 
   const entries: McpPlanEntry[] = [{ name: "gateway", kind: "gateway" }];

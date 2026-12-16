@@ -49,6 +49,24 @@ async function formsFor(c, overrides = {}) {
 
 const relayNames = (described) => Object.keys(described).filter((name) => described[name].kind === "relay");
 
+for (const runtime of ["container", "host"]) {
+  test(`personal managed Gmail uses only a daemon reference in both harnesses — ${runtime}`, async () => {
+    const c = PARITY_CASES.find(item => item.runtime === runtime && item.name.endsWith("nothing configured"));
+    assert.ok(c);
+    const id = "12345678-1234-1234-1234-123456789abc", name = `my-gmail-${id}`;
+    const ref = { id, ownerId: "U_PARITY", provider: "gmail" };
+    const { claude, codex } = await formsFor(c, { customMcps: { [name]: { url: "https://gmailmcp.googleapis.com/mcp/v1", managedConnection: ref } } });
+    try {
+      assert.deepEqual(describeCodex(codex), describeClaude(claude.servers));
+      assert.equal(describeClaude(claude.servers)[name].kind, "relay");
+      assert.ok(!JSON.stringify(claude.servers).includes("managedConnection"));
+      assert.ok(!JSON.stringify(codex.args).includes("managedConnection"));
+      assert.deepEqual(registeredRelays(claude, [name]), [name]);
+      assert.deepEqual(registeredRelays(codex, [name]), [name]);
+    } finally { releaseParityForms(claude, codex); }
+  });
+}
+
 for (const c of PARITY_CASES) {
   test(`both harnesses receive the same MCP servers — ${c.name}`, async () => {
     const { claude, codex } = await formsFor(c);

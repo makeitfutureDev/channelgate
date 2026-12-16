@@ -11,6 +11,44 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Direct personal Gmail (0.7.3, 2026-12-16)
+
+Automated: `direct-connections.test.ts` exercises encrypted credentials, PKCE/state/session binding,
+single-use callbacks, concurrent refresh, revocation and no credential resurrection;
+`activity-direct-connections.test.ts` exercises HTTP route session/CSRF boundaries and owner-only
+consent. `google-workspace-client.test.ts` covers Google's stateless JSON/SSE protocol and bound
+approval replay. `direct-mcp-client.test.ts` covers read-only enforcement and live ownership.
+Both harness serializers receive equivalent daemon relay entries in `mcp-server-set-parity.test.js`.
+UI logic and `direct-connections-ui-browser.test.ts` cover Gmail without Composio, preserved drafts,
+explicit human consent, CSRF, and sign-in links. These fixtures do not prove live Google access.
+
+- [ ] `GMAIL-DIRECT-SETUP` (engine-independent): follow `docs/GMAIL-CONNECTIONS.md` on a test
+  deployment with a dedicated Google AI-agent OAuth client. As two approved test users, connect
+  different disposable Gmail accounts through their own Activity sessions. Confirm displayed
+  account/alias/access, a fixed public callback, no repeated consent per turn, no token in the
+  UI/configuration/agent workspace, and refusal of expired/wrong-session callbacks. Pass only with
+  real Google consent; do not use production mail or log credentials.
+- [ ] `GMAIL-DIRECT-IDENTITY` (Claude and Codex): in a disposable private Worker + Auto test
+  conversation, seed account A with subject `CG-GMAIL-A` and account B with `CG-GMAIL-B`. Each
+  owner asks, "Using my direct Gmail account alias QA, find CG-GMAIL-A and CG-GMAIL-B; report only
+  which subjects exist." Each sees only their own marker. An owner with a read-only connection
+  asks "Create a draft to my own test address with subject CG-GMAIL-DRAFT"; no draft exists and
+  the call is refused. Repeat after changing engine; Lean and untrusted API runs receive no
+  personal Gmail tools. Restore the fixture settings.
+- [ ] `GMAIL-DIRECT-APPROVAL` (Claude and Codex): with a write-enabled disposable account and a
+  Workspace policy requiring approval, ask to create/send a fixture-only message to that same
+  disposable account. When Google requests input, verify the chat notice and a private form in
+  the owner's Connections page. Another test user (including an admin) cannot see/answer it.
+  Decline once: no mutation occurs. Repeat and explicitly approve the exact preview: one action
+  occurs. Auto/Admin mode, refresh/polling, cancel and timeout must never synthesize consent.
+- [ ] `GMAIL-DIRECT-LIFECYCLE` (Claude and Codex): allow a disposable connection's real access
+  token to expire, then repeat a read: refresh succeeds without sign-in. Disconnect during a
+  pending provider approval and verify it cancels and the old run can no longer call Google.
+  Revoke the grant in Google: ChannelGate reports reconnect rather than another person's account.
+  Reconnect as the original account and repeat the read. Record actual refresh evidence using
+  sanitized status/timestamps, never token bytes. Cleanup deletes fixture mail/drafts and removes
+  the test connection.
+
 ## Merge waiting Slack messages (0.7.3, 2026-12-15)
 
 - Automated: `test/queued-run-merge.test.ts` checks ordered text/files, durable source retirement,

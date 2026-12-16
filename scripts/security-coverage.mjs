@@ -11,6 +11,14 @@ const help = spawnSync(process.execPath, ["--help"], { encoding: "utf8" }).stdou
 const branchFlag = help.includes("--test-coverage-branches") ? "--test-coverage-branches" : "--test-coverage-branch";
 const areas = [
   {
+    // Personal external OAuth: encrypted rows, requester/session binding, live revocation,
+    // read-only enforcement, and actual owner consent over Google's stateless MCP transport.
+    name: "direct-oauth-connections", floor: [95, 70, 80],
+    include: ["src/gateway/direct-providers.ts", "src/gateway/direct-oauth-crypto.ts", "src/gateway/direct-connections-store.ts", "src/gateway/direct-connections.ts",
+      "src/gateway/direct-elicitation.ts", "src/mcp/direct-mcp-client.ts", "src/mcp/google-workspace-client.ts", "src/web/activity-direct-connections.ts"],
+    tests: ["test/direct-connections.test.ts", "test/direct-mcp-client.test.ts", "test/google-workspace-client.test.ts", "test/activity-direct-connections.test.ts"],
+  },
+  {
     name: "incoming-iphone-calls", floor: [90, 80, 70],
     include: ["src/gateway/voice/apns.ts", "src/gateway/voice/incoming.ts", "src/gateway/voice/incoming-store.ts", "src/mcp/tools/incoming-calls.ts"],
     tests: ["test/incoming-calls.test.ts", "test/incoming-calls-routes.test.ts", "test/incoming-calls-tools.test.ts"],

@@ -68,6 +68,7 @@ import { withCapabilityLiveness } from "../gateway/capability-liveness.js";
 import { createDirectDaemonIpc, createGatewayMcpServer, ctxFromClaims } from "./gateway-server.js";
 import { runBridge } from "../ee/composio-sdk-bridge.js";
 import { authorizeRemoteMcp, retainRemoteMcps } from "./remote-mcp-registry.js";
+import { connectDirectMcp } from "./direct-mcp-client.ts";
 import { runRemoteRelay } from "./remote-relay.js";
 import { getPrivateMcpHosts } from "../config/settings.js";
 import { withComposioApproval } from "./composio-approval.js";
@@ -318,7 +319,8 @@ export function serveMcpConnection(socket, { handlers = {}, secret = () => proce
             ...(remoteTarget.publicOnly === true ? { privateHosts: getPrivateMcpHosts } : {}),
             transport,
             authorize: () => authorizeRemoteMcp(verify(), remoteName),
-            ...(connectRemote ? { connect: connectRemote } : {}),
+            ...(remoteTarget.managedConnection ? { connect: () => connectDirectMcp(remoteTarget.managedConnection, checked.claims, () => { authorizeRemoteMcp(verify(), remoteName); }) }
+              : connectRemote ? { connect: connectRemote } : {}),
           });
         } finally {
           dialing = false;

@@ -23,6 +23,8 @@ import { SESSION_ENDED } from "../chrome.ts";
 import { button, card, copy, drafted, field, form, input, isRecord, list, row, type Section, type SectionView, type SettingsPage, text, value } from "./parts.ts";
 import { attentionBadge, refreshSettingsAttention } from "../../views/settings-attention.ts";
 
+import { directConnectionsActions, directConnectionsView, initialDirectConnections, loadDirectConnections, stopDirectConnections, watchDirectConnections, type DirectConnectionsState } from "./direct-connections.ts";
+
 export const PAGE_SIZE = 24;
 // How long a search waits for a pause in typing before asking the catalog.
 const SEARCH_DELAY_MS = 250;
@@ -31,6 +33,7 @@ const INVALID_LINK = "The connection service returned an invalid authorization l
 const UNUSABLE = new Set(["unconfigured", "error", "unavailable"]);
 
 export interface ConnectionsState {
+  direct: DirectConnectionsState;
   // The person's accounts (null until loaded).
   inventory: ConnectionInventory | null;
   loading: boolean;
@@ -77,7 +80,7 @@ export interface ConnectionsState {
 
 export function initialConnections(connectionsNew: boolean): ConnectionsState {
   return {
-    inventory: null, loading: false, failed: "", ended: false, tab: connectionsNew ? "all" : "connected", search: "",
+    direct: initialDirectConnections(), inventory: null, loading: false, failed: "", ended: false, tab: connectionsNew ? "all" : "connected", search: "",
     page: 0, cursors: [null], apps: [], nextCursor: null, appsLoading: false, appsFailed: "", pageLoaded: false,
     detail: null, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "",
     reconnectFailed: "", reconnectError: "", renaming: "", renameError: "", renameDraft: "", reconnectNotice: "", posting: false, brokenLogos: [],
@@ -93,6 +96,7 @@ let watchingLogos = false;
 
 // Drop every answer still on its way (the page ended).
 export function stopConnections(): void {
+  stopDirectConnections();
   listGeneration++;
   catalogGeneration++;
   clearTimeout(searchTimer);
@@ -524,7 +528,9 @@ export const connections: Section = {
   enter(page) {
     current = page;
     watchBrokenLogos(brokenLogo);
+    watchDirectConnections(page, end);
     const s = state(page);
+    if (!s.direct.loading && !s.direct.posting && !s.ended) void loadDirectConnections(page, end, Boolean(s.direct.inventory));
     if (!s.inventory && !s.loading && !s.ended) return load(page);
     return undefined;
   },
@@ -540,12 +546,14 @@ export const connections: Section = {
     else if (s.detail) body = detailView(s, s.inventory, s.detail, base, busy);
     else body = overviewView(s, s.inventory, base, boot.sub.connectionsNew, busy);
     const browser = h("section", { class: "settings-card connections-card", aria: { label: "Your application connections" }, dataset: { key: s.detail ? `connections:${s.detail.slug}` : "connections" } }, body);
-    return data.connections.composioMode === "sdk" || s.ended ? [browser] : [browser, personalTokenCard(view)];
+    const cards = data.connections.composioMode === "sdk" || s.ended ? [browser] : [browser, personalTokenCard(view)];
+    return s.ended ? cards : [directConnectionsView(s.direct, busy), ...cards];
   },
   actions: {
     // Browsing is never marked busy by the kit: a control's own state (Next on the last page, a
     // tab) comes from the view alone.
-    "connections-load": page => { void load(page); },
+    ...directConnectionsActions(end),
+    "connections-load": page => { void loadDirectConnections(page, end); void load(page); },
     "connections-retry-apps": page => { void loadApps(page, state(page).page); },
     "connections-tab": (page, action) => {
       const tab = action.data.tab === "all" ? "all" : action.data.tab === "lapsed" ? "lapsed" : "connected";

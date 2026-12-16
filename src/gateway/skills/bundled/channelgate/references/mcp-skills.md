@@ -8,7 +8,16 @@ native rich replies (tables, charts, snippets, Lists where it has them), file re
 channel administration. Its tools are listed per caller: a member sees only the actions they may
 use, and a retired tool name is refused with the call to use now.
 
-External apps come from two deliberately distinct identities when configured:
+Personal direct Gmail connections are also available when the administrator configured Google
+OAuth and the requester signed in through Activity → Settings → Connections. Each appears as
+`my-gmail-<connection id>`; its server instructions identify the account and alias. These act as
+the requester, independently of Composio. Use them for an explicitly requested direct Gmail
+connection and never substitute a shared or Composio account silently. Read-only access is
+enforced by the daemon and Google scopes. Google may ask the exact owner to respond on their
+Connections page; Auto and Admin mode do not answer that form. See `docs/GMAIL-CONNECTIONS.md`
+in the ChannelGate repository for operator setup, token refresh, and limitations.
+
+Composio apps come from two deliberately distinct identities when configured:
 
 - `composio-user`: the active requester's personal account — “my inbox/calendar/account”.
 - `composio-agent`: the shared agent account — “your/the agent's/team account”. Its credential is

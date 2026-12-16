@@ -8,6 +8,7 @@ import { DISCARD_SKILLS, emptySkillPicker, PERSONAL_SKILLS, skillsDirty } from "
 import { PICKER_ID } from "../settings/conversation-picker.js";
 import { channelDirty, channelHref, channelQuestion, channelScope, emptyChannelScope, LIST_PATH, readChannelHash } from "../settings/channel-scope.js";
 import { connections, initialConnections, stopConnections, viewTabs } from "../settings/connections.js";
+import { stopDirectConnections } from "../settings/direct-connections.js";
 import { email } from "../settings/email.js";
 import { currentTheme, general } from "../settings/general.js";
 import { mcps } from "../settings/mcps.js";
@@ -140,6 +141,8 @@ function open(ctx, id, { push = false } = {}) {
     }
     // The skill picker shows one id at a time: the person's own are read again here, and the
     // conversation left is the one the switch brings back.
+    if (ctx.state.scope === "you" && ctx.state.section === "connections" && section.id !== "connections")
+        stopDirectConnections();
     if (moving) {
         lastChannel = ctx.state.channelId;
         scope.clear(ctx);
@@ -168,6 +171,8 @@ function openChannel(ctx, channelId, id, options = {}) {
         ctx.set({});
         return false;
     }
+    if (ctx.state.scope === "you" && ctx.state.section === "connections")
+        stopDirectConnections();
     scope.show(ctx, channelId, id, options);
     if (!ctx.state.list)
         void scope.loadList(ctx);
@@ -403,6 +408,7 @@ const page = definePage({
         return load(ctx);
     },
     leave() {
+        stopDirectConnections();
         if (hashListener)
             globalThis.removeEventListener("hashchange", hashListener);
         if (popListener)

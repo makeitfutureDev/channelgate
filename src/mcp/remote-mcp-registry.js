@@ -21,6 +21,7 @@
 // Bounded per registration (MAX_SERVERS servers, header values ≤ MAX_HEADER_VALUE_BYTES). Nothing
 // in this module logs, and nothing it throws quotes a header value or a URL.
 import { MAX_REMOTE_MCPS, validRemoteMcpName } from "../gateway/mcp-capability.js";
+import { validManagedConnection, directProvider, directServerName } from "../gateway/direct-providers.ts";
 
 const MAX_SERVERS = MAX_REMOTE_MCPS;
 const MAX_HEADER_VALUE_BYTES = 8 * 1024;
@@ -77,6 +78,8 @@ export function isRelayableUrl(value, { allowHttp = false } = {}) {
  * only the bad one, so one malformed header never fails a whole container turn.
  */
 export function remoteMcpServerProblem(server) {
+  if (server?.managedConnection !== undefined && (!validManagedConnection(server.managedConnection)
+    || server.url !== directProvider(server.managedConnection.provider).mcpUrl || Object.keys(server.headers || {}).length)) return "its managed connection reference is invalid";
   // A custom MCP (`publicOnly`) may be plain http: the relay's fetch admits that ONLY for an
   // admin-approved private host:port (src/mcp/public-fetch.js resolveCustomMcpUrl).
   const relayable = isRelayableUrl(server?.url) || (server?.publicOnly === true && isRelayableUrl(server.url, { allowHttp: true }));
@@ -121,7 +124,9 @@ export function registerRemoteMcps({ jti, exp, servers, meta = {}, now = Date.no
     if (problem) throw new Error(`remote MCP server refused: ${problem}`);
     // `publicOnly` (a custom MCP a person added, src/gateway/custom-mcps.js): the relay re-checks
     // the destination against the SSRF policy on every dial and pins the connection to it.
-    map.set(name, Object.freeze({ url: server.url, headers: Object.freeze({ ...(server.headers || {}) }), publicOnly: server.publicOnly === true }));
+    if (server.managedConnection && (server.managedConnection.ownerId !== meta?.authorId || name !== directServerName(server.managedConnection.id, server.managedConnection.provider))) throw new Error("managed MCP connection belongs to another author");
+    map.set(name, Object.freeze({ url: server.url, headers: Object.freeze({ ...(server.headers || {}) }), publicOnly: server.publicOnly === true,
+      ...(server.managedConnection ? { managedConnection: Object.freeze({ ...server.managedConnection }) } : {}) }));
   }
   sweep(now);
   registrations.set(jti, { exp, servers: map, meta: cleanMeta(meta), holds: 1 });
@@ -166,7 +171,8 @@ export function lookupRemoteMcp(jti, name, now = Date.now()) {
     return null;
   }
   const server = entry?.servers.get(typeof name === "string" ? name : "");
-  return server ? { url: server.url, headers: { ...server.headers }, ...(server.publicOnly ? { publicOnly: true } : {}) } : null;
+  return server ? { url: server.url, headers: { ...server.headers }, ...(server.publicOnly ? { publicOnly: true } : {}),
+    ...(server.managedConnection ? { managedConnection: { ...server.managedConnection } } : {}) } : null;
 }
 
 /**

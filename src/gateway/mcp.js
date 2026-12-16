@@ -62,9 +62,9 @@ function composioSdkServer(url, { socketBridge, gatewayCapability, socketEnv }) 
 
 // A stable, value-free digest of one relayed server's URL + headers: the warm pool's fingerprint
 // needs to CHANGE when a token rotates, but must never contain the token.
-function relayDigestOf({ url, headers }) {
+function relayDigestOf({ url, headers, managedConnection }) {
   const sorted = Object.keys(headers).sort().map((name) => [name, headers[name]]);
-  return `sha256:${createHash("sha256").update(JSON.stringify([url, sorted])).digest("hex")}`;
+  return `sha256:${createHash("sha256").update(JSON.stringify([url, sorted, ...(managedConnection ? [managedConnection] : [])])).digest("hex")}`;
 }
 
 // The per-run counterpart of the managed block's first hard rule (src/gateway/folders.js). The
