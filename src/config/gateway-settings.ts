@@ -300,6 +300,8 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "memoryReviewNotify", type: "boolean", default: true, writer: "form", write: flag, authority: admin, applies: "next-turn", section: "agent" },
 
   // ── Integrations ──
+  { name: "googleWorkspaceOAuthClientId", type: "string", default: "", writer: "form", write: text, authority: admin, applies: "live", section: "integrations" },
+  { name: "googleWorkspaceOAuthClientSecret", type: "string", secret: "write-only", writer: "form", write: secretBox, authority: admin, applies: "live", section: "integrations", listing: { has: "hasGoogleWorkspaceOAuthClientSecret" } },
   { name: "composioMcpUrl", type: "string", default: "https://connect.composio.dev/mcp", env: "COMPOSIO_MCP_URL", writer: "form", write: text, authority: admin, applies: "next-turn", effects: ["env"], section: "integrations" },
   { name: "composioMode", type: "string", default: "personal", writer: "form", write: { kind: "choice", values: ["personal", "sdk"], wrongType: "ignore" }, authority: admin, applies: "next-turn", section: "integrations" },
   { name: "composioSdkApiKey", type: "string", secret: "revealable", writer: "form", write: secretBox, authority: admin, applies: "next-turn", section: "integrations" },
@@ -551,7 +553,7 @@ export const GATEWAY_SETTINGS_LISTING_ORDER: readonly string[] = Object.freeze([
   "tokens.hasBotToken", "tokens.botTokenLast4", "tokens.hasAppToken", "tokens.appTokenLast4",
   "tokens.hasSigningSecret", "tokens.hasAdminUserToken", "tokens.adminUserTokenLast4",
   "sessionKeepalive", "composioMode", "composioSdkPolicy", "hasComposioSdkApiKey", "composioSdkApiKeyLast4",
-  "composioMcpUrl", "publicUrl", "appleAppIds", "logoColor", "trustProxy", "approvalLinks", "aiTestingUsers",
+  "composioMcpUrl", "googleWorkspaceOAuthClientId", "hasGoogleWorkspaceOAuthClientSecret", "publicUrl", "appleAppIds", "logoColor", "trustProxy", "approvalLinks", "aiTestingUsers",
   "progressView", "mentionReactions", "teamsMentionReactions", "googleChatMentionReactions", "threadStatusReactions", "trustedBotApps",
   "defaultChannelAccess", "hasSkillsGithubToken", "skillsGithubTokenLast4", "hasSkillsPublishGithubToken",
   "skillsPublishGithubTokenLast4", "skillsSyncIntervalMinutes", "skillsContextWarnTokens", "skillsPublishRepo",

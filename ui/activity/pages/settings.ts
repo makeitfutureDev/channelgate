@@ -34,6 +34,7 @@ import { DISCARD_SKILLS, emptySkillPicker, PERSONAL_SKILLS, skillsDirty } from "
 import { PICKER_ID } from "../settings/conversation-picker.ts";
 import { channelDirty, channelHref, channelQuestion, channelScope, type Ctx, emptyChannelScope, LIST_PATH, type PageState, readChannelHash } from "../settings/channel-scope.ts";
 import { connections, initialConnections, stopConnections, viewTabs } from "../settings/connections.ts";
+import { stopDirectConnections } from "../settings/direct-connections.ts";
 import { email } from "../settings/email.ts";
 import { currentTheme, general } from "../settings/general.ts";
 import { mcps } from "../settings/mcps.ts";
@@ -163,6 +164,7 @@ function open(ctx: Ctx, id: SectionId, { push = false }: { push?: boolean } = {}
   if ((moving || section.id !== ctx.state.section) && !leaveOk(ctx.state)) { ctx.set({}); return false; }
   // The skill picker shows one id at a time: the person's own are read again here, and the
   // conversation left is the one the switch brings back.
+  if (ctx.state.scope === "you" && ctx.state.section === "connections" && section.id !== "connections") stopDirectConnections();
   if (moving) { lastChannel = ctx.state.channelId; scope.clear(ctx); }
   ctx.set({ scope: "you", section: section.id, editing: null, notice: "", noticeKind: "", formError: null, draft: null, busy: false });
   globalThis.history?.[push && moving ? "pushState" : "replaceState"]?.(null, "", boot.base + section.path);
@@ -183,6 +185,7 @@ function openChannel(ctx: Ctx, channelId: string, id: SectionId, options: { push
   }
   if (ctx.state.scope === "channel" && channelId === ctx.state.channelId && id === ctx.state.section) return true;
   if (!leaveOk(ctx.state)) { ctx.set({}); return false; }
+  if (ctx.state.scope === "you" && ctx.state.section === "connections") stopDirectConnections();
   scope.show(ctx, channelId, id, options);
   if (!ctx.state.list) void scope.loadList(ctx);
   return true;
@@ -389,6 +392,7 @@ const page = definePage<PageState, Record<string, never>>({
     return load(ctx);
   },
   leave() {
+    stopDirectConnections();
     if (hashListener) globalThis.removeEventListener("hashchange", hashListener);
     if (popListener) globalThis.removeEventListener("popstate", popListener);
     if (unloadGuard) globalThis.removeEventListener("beforeunload", unloadGuard);

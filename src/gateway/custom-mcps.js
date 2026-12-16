@@ -1,7 +1,8 @@
 // Custom MCP connections: a remote MCP server a channel manager (for the conversation) or a person
 // (for themselves) adds by URL with optional authentication presets, headers and query parameters.
-// Servers that need an OAuth flow go
-// through Composio. One home for the record shape, its validation, the masked listing every
+// URL-based custom entries carry static credentials. Managed personal direct connections use
+// daemon-owned OAuth references alongside them; other OAuth servers can use Composio.
+// One home for the custom record shape, its validation, the masked listing every
 // surface returns, and what a run receives.
 //
 // Stored as a list on the channel's meta (`meta.customMcps`) or the person's user record
@@ -26,6 +27,7 @@
 // http:// or https:// and must resolve to private LAN addresses only — checked at save and again
 // on every dial, so removing an approval stops the connection at its next request.
 import { customMcpAuthentication, normalizeCustomMcpAuthType } from "./custom-mcp-auth.js";
+import { directProvider, directServerName, validManagedConnection } from "./direct-providers.ts";
 export { normalizeCustomMcpAuthType } from "./custom-mcp-auth.js";
 
 export const CUSTOM_MCP_LIMIT = 5;
@@ -265,6 +267,13 @@ export function customMcpRemotes(customMcps = {}) {
   const out = {};
   for (const [name, entry] of Object.entries(customMcps || {})) {
     if (!entry?.url) continue;
+    if (validManagedConnection(entry.managedConnection)) {
+      const ref = entry.managedConnection;
+      if (name === directServerName(ref.id, ref.provider) && entry.url === directProvider(ref.provider).mcpUrl) {
+        out[name] = { url: entry.url, headers: {}, managedConnection: { ...ref } };
+      }
+      continue;
+    }
     // Apply the same fail-closed validation to direct callers as stored records.
     if (!cleanEntries([{ ...entry, name: "remote" }]).length) continue;
     const { headerName, prefix } = customMcpAuthentication(entry.authType);

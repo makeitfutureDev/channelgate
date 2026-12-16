@@ -32,6 +32,11 @@ export function integrationsSection(ctx: SettingsContext): SettingsSection {
   personalUrlField.element.id = "composio-personal-url-field";
   sdkKeyField.element.id = "composio-sdk-key-field";
   for (const part of [personalUrlField, sdkKeyField]) part.element.dataset.modeControl = "set-composio-mode";
+  const googleClient = declaredField(setting("googleWorkspaceOAuthClientId", { kind: "string" }),
+    { id: "set-google-workspace-client-id", label: "Google OAuth client ID", placeholder: "…apps.googleusercontent.com", clearable: true });
+  const googleSecret = declaredField(setting("googleWorkspaceOAuthClientSecret", { kind: "secret", clear: "clearGoogleWorkspaceOAuthClientSecret" }, { has: "hasGoogleWorkspaceOAuthClientSecret" }, "write-only"),
+    { id: "set-google-workspace-client-secret", label: "Google OAuth client secret", stateId: "google-workspace-secret-state", clearId: "clear-google-workspace-secret", ctx,
+      stateText: has => has ? "configured" : "not configured" });
   const email = declaredField(setting("emailAccountsEnabled", { kind: "boolean" }),
     { id: "set-email-accounts-enabled", look: "switch", title: "Email accounts (IMAP/SMTP)", label: "Enable Email accounts (IMAP/SMTP)" });
   const driveEnabled = declaredField(setting("driveSyncEnabled", { kind: "boolean" }),
@@ -70,7 +75,7 @@ export function integrationsSection(ctx: SettingsContext): SettingsSection {
   });
   const publicLinks = declaredField(setting("publicFileLinksEnabled", { kind: "boolean" }),
     { id: "set-public-file-links-enabled", look: "switch", title: "Public file links", label: "Enable Public file links" });
-  const group = declaredGroup(ctx, [personalUrlField, sdkKeyField, perplexityEnabled, perplexityToken, publicLinks, email, driveEnabled, driveKeyFile, driveSubject, driveInterval, driveConflict]);
+  const group = declaredGroup(ctx, [personalUrlField, sdkKeyField, googleClient, googleSecret, perplexityEnabled, perplexityToken, publicLinks, email, driveEnabled, driveKeyFile, driveSubject, driveInterval, driveConflict]);
   const element = settingsSection("integrations", "Workspace", "Apps & integrations",
     h("article", { class: "setcard" },
       h("h4", null, "Composio connection mode"),
@@ -97,6 +102,11 @@ export function integrationsSection(ctx: SettingsContext): SettingsSection {
             h("textarea", { class: "csdk-apps", attrs: { rows: 3, placeholder: chat.composioAppsPlaceholder ?? "gmail, custom_aioutreach" } }),
             h("em", { class: "state" }, "Separate toolkit slugs with commas or spaces. An empty selection blocks every app."))),
         h("p", { class: "desc" }, "Changes apply to new SDK sessions. Existing connections are kept."))),
+    h("article", { class: "setcard", dataset: { setkey: "gmail google oauth direct connections" } },
+      h("h4", null, "Google Workspace · direct connections"),
+      h("p", { class: "desc" }, "Configure a Google Web application OAuth client with Use this client for an AI-powered agent enabled. Enable Gmail API and Gmail MCP API in its Cloud project. Each person connects their own Gmail account in Activity → Settings → Connections."),
+      h("div", { class: "setfield-grid" }, googleClient.element, googleSecret.element),
+      h("p", { class: "desc", attrs: { id: "google-workspace-callback" } })),
     h("article", { class: "setcard", dataset: { featureToggle: "set-email-accounts-enabled" } },
       email.element,
       h("p", { class: "desc" }, "Connect personal or conversation mailboxes. Switching off email keeps saved accounts.")),
@@ -204,6 +214,10 @@ export function integrationsSection(ctx: SettingsContext): SettingsSection {
     declared: group.fields,
     paint(s) {
       group.paint(s);
+      let publicUrl = "";
+      try { if (typeof s.publicUrl === "string" && s.publicUrl) publicUrl = new URL(s.publicUrl).origin; } catch { /* The public URL setting explains an invalid URL. */ }
+      const callback = publicUrl ? `${publicUrl}/activity/direct-connections/callback` : "<your gateway public URL>/activity/direct-connections/callback";
+      $<HTMLElement>("google-workspace-callback").textContent = `Register this authorized redirect URI in Google: ${callback}`;
       mode.value = s.composioMode === "sdk" ? "sdk" : "personal";
       const stored: Settings = s.composioSdkPolicy || {};
       multi.checked = stored.multiAccount !== false;

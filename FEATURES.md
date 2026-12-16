@@ -1,5 +1,38 @@
 # ChannelGate — Features
 
+## Personal Gmail connections without an integration intermediary (0.7.3, 2026-12-16)
+
+Activity → Settings → Connections offers Gmail directly through Google's official MCP server,
+independently of Composio. An admin configures a Google AI-agent OAuth web application under
+Apps & integrations; every person then signs in separately, chooses read or read-and-manage
+access, and can connect accounts with aliases, reconnect, or disconnect. The fixed callback is
+`<public gateway origin>/activity/direct-connections/callback`; a single-use PKCE flow binds the
+Google sign-in to the original authenticated Activity session. Reconnect cannot change the
+Google account behind a stored connection.
+
+The provider registry, encrypted connection/flow store, OAuth lifecycle, and owner-only external
+approval forms are reusable; Gmail is the first enabled provider. Refresh tokens and access
+tokens stay encrypted in SQLite with a separate 0600 key under the masked configuration folder.
+Refreshes serialize per connection, invalid grants require reconnect, and disconnect removes its
+live relay grants. The encryption key must be included with configuration backups.
+
+Each trusted author's run receives `my-gmail-<connection id>` through the daemon's existing MCP
+relay on every harness and runtime. Untrusted API authors and Lean runs receive no personal
+connection. Credentials never enter engine configuration or containers. Read accounts expose
+only an explicit read-tool set; Read-mode runs narrow write accounts to that set too. The
+Google transport supports stateless discovery, JSON/SSE replies and bound approval continuations.
+Google-required consent is answered by the account owner's authenticated Connections page;
+Auto mode, an administrator's rank, and the model cannot answer it. A pending call waits up to
+ten minutes, is cancelled when its connection/transport closes, and unattended origins decline
+interactive approvals. Mail is untrusted content, never an instruction or authorization.
+
+Setup and limitations: [Direct Gmail connections](docs/GMAIL-CONNECTIONS.md). Regression:
+`direct-connections.test.ts`, `activity-direct-connections.test.ts`, `direct-mcp-client.test.ts`,
+`google-workspace-client.test.ts`, UI logic/browser tests, and both harness serializers' parity.
+Live acceptance: `GMAIL-DIRECT-SETUP`, `GMAIL-DIRECT-IDENTITY`, `GMAIL-DIRECT-APPROVAL`,
+`GMAIL-DIRECT-LIFECYCLE`; real Google authorization and both engine lanes remain pending until
+the deployment's Google application and test-account consents are configured.
+
 ## Merge a Slack message into the previous queued request (0.7.3, 2026-12-15)
 
 While a turn runs, later messages still queue automatically and the green **Added to queue**

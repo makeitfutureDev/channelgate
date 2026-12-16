@@ -35,6 +35,7 @@ import { adminAccount, adminPasskeyById } from "../config/admin-accounts.js";
 import { adminSession } from "./auth.js";
 import { applyUserSettingsChange, userSettingsSnapshot, UserSettingsError } from "../gateway/user-settings.js";
 import { registerActivityConnectionRoutes } from "./activity-connections.js";
+import { registerActivityDirectConnectionRoutes } from "./activity-direct-connections.ts";
 import { CALL_WORKLET_PATH, CALL_WORKLET_SOURCE } from "./call-overlay.js";
 import { callManager as defaultCallManager } from "../gateway/voice/calls.js";
 import { clearAttentionCounts } from "../gateway/automation-attention.ts";
@@ -708,6 +709,7 @@ export function createActivityRouter({
   const ownInventory = connectionServices.inventory || activityConnectionInventory;
   registerActivityConnectionRoutes(router, { context, csrfOk, services: { ...connectionServices,
     inventory: async (input) => attention.noteOwn(input, await ownInventory(input)) } });
+  registerActivityDirectConnectionRoutes(router, { context, csrfOk });
   // Older links to the standalone call page land on the dashboard with the overlay instead.
   router.get("/:id/call", async (req, res) => {
     try {

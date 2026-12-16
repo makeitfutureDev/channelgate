@@ -1740,4 +1740,21 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 77,
+    up(db) {
+      db.exec(`
+        CREATE TABLE direct_connections (
+          id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, provider TEXT NOT NULL,
+          status TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL
+        );
+        CREATE INDEX idx_direct_connections_owner ON direct_connections(owner_id);
+        CREATE TABLE direct_oauth_flows (
+          state_hash TEXT PRIMARY KEY, owner_id TEXT NOT NULL, session_id TEXT NOT NULL,
+          origin TEXT NOT NULL, expires_ms INTEGER NOT NULL, data TEXT NOT NULL
+        );
+        CREATE INDEX idx_direct_oauth_expiry ON direct_oauth_flows(expires_ms);
+      `);
+    },
+  },
 ];

@@ -320,7 +320,7 @@ const CUSTOM_SECRETS = new Set(["adminPassword", "apiKey", "licenseKey", "contai
 test("every secret the settings form writes declares a secret's box, except the four that stay custom", () => {
   const boxes = FIELDS.filter((field) => field.write?.kind === "secret").map((field) => field.name);
   assert.deepEqual(boxes.sort(), [
-    "apnsPrivateKey", "composioSdkApiKey", "driveSyncKeyJson", "geminiApiKey", "googleChatServiceAccountJson", "perplexitySessionToken",
+    "apnsPrivateKey", "composioSdkApiKey", "driveSyncKeyJson", "geminiApiKey", "googleChatServiceAccountJson", "googleWorkspaceOAuthClientSecret", "perplexitySessionToken",
     "qwen<Provider>ApiKey", "skillsGithubToken", "skillsPublishGithubToken", "skillsWebhookSecret",
     "slackAdminUserToken", "slackAppToken", "slackBotToken", "slackSigningSecret", "teamsAppPassword",
   ]);

@@ -2,6 +2,12 @@
 
 ## 0.7.3 — in development
 
+- Added: personal direct Gmail connections in Activity Settings, with Google OAuth sign-in,
+  account aliases, read or manage access, automatic token refresh, reconnect/disconnect, and
+  owner-only Google approval forms. Uses the official Google MCP server through the daemon
+  relay for every harness. A reusable provider/credential layer supports later integrations.
+  Requires an administrator's Google OAuth application setup and each user's consent.
+
 - Added: Slack queued-message cards offer **Merge to previous queue** when the immediately
   preceding waiting request is compatible and from the same sender. It combines text and files
   into that request without interrupting the active turn. **Added to queue** remains the green

@@ -259,6 +259,8 @@ async function parentTests(): Promise<void> {
     hasComposioSdkApiKey: true,
     composioSdkApiKeyLast4: "1009",
     composioMcpUrl: "https://composio.example.test/golden-mcp",
+    googleWorkspaceOAuthClientId: "",
+    hasGoogleWorkspaceOAuthClientSecret: false,
     publicUrl: "https://golden.example.test",
     appleAppIds: "ABCDE12345.com.example.golden",
     logoColor: "#123abc",
