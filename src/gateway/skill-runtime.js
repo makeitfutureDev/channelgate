@@ -5,7 +5,7 @@ import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/featur
 //
 //   ---
 //   name: email-triage
-//   model: gpt-6.1-sol        # optional; any model the gateway's engines know
+//   model: gpt-6.2-sol        # optional; any model the gateway's engines know
 //   ---
 //
 // Nothing else is declared — no engine (derived from the model), no "subagent or inline" choice.
@@ -30,7 +30,7 @@ import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/featur
 //
 // The swap itself costs one prompt-cache miss (caches are model-scoped) and then caching resumes on
 // the new model; sticky-per-thread is what keeps a conversation from alternating models.
-import { ENGINE_IDS, modelBelongsToEngine } from "../engines/registry.js";
+import { ENGINE_IDS, currentModelFor, modelBelongsToEngine } from "../engines/registry.js";
 
 export const SKILL_MODEL_KEY = "model";
 export const USE_SKILL_TOOL = "use_skill";
@@ -41,11 +41,12 @@ const MODEL_MAX = 64;
 // model no enabled-or-not engine recognizes is ignored too — a typo must never reach a CLI flag.
 export function skillModelPreference(skill) {
   const raw = skill?.meta?.[SKILL_MODEL_KEY];
-  const model = typeof raw === "string" || typeof raw === "number" ? String(raw).trim().toLowerCase() : "";
-  if (!model || model.length > MODEL_MAX || /\s/.test(model)) return null;
-  const engine = engineForModel(model);
+  const named = typeof raw === "string" || typeof raw === "number" ? String(raw).trim().toLowerCase() : "";
+  if (!named || named.length > MODEL_MAX || /\s/.test(named)) return null;
+  const engine = engineForModel(named);
   if (!engine) return null;
-  return { model, engine };
+  // A skill written for a model the gateway since retired prefers its successor.
+  return { model: currentModelFor(named, engine), engine };
 }
 
 // The first engine whose model patterns claim the id. modelBelongsToEngine() is true for an EMPTY

@@ -1,4 +1,5 @@
 import { BUILTIN_ENGINE_ADAPTERS, licenseAdaptersFor } from "./adapters.js";
+import { currentModel, isRetiredModel } from "./retired-models.ts";
 import { createAdapterRegistry } from "./contract.js";
 import {
   DEFAULT_LICENSE_NAME, LICENSE_POOL_ANY, builtinLicenseName, harnessLabel, harnessOfLicenseId, isHarnessId, isRemovedLicenseId,
@@ -148,6 +149,10 @@ export function engineSessionFiles(engine, { cwd = "", sessionId = "" } = {}) {
  * its source rollout there — or `""` for a root session, an engine that declares no such fact, a
  * legacy transcript or anything unparseable. Never throws: a carry must not fail on a header.
  */
+// The model a stored value means today: its successor when the gateway retired it
+// (./retired-models.ts), else the value itself. Every reader of a stored model asks this.
+export function currentModelFor(model, engine = "") { return currentModel(model, engine); }
+
 export function engineSessionParent(engine, firstLine) {
   const state = engineSessionState(engine);
   if (!state || typeof state.parentSession !== "function") return "";
@@ -205,6 +210,9 @@ function normalizeModels(models, adapter) {
   return Object.freeze((Array.isArray(models) ? models : []).flatMap((raw) => {
     const value = cleanText(raw?.value, 128);
     if (!value || seen.has(value) || !adapter.modelBelongs(value.toLowerCase())) return [];
+    // A model the gateway retired (./retired-models.ts) is never offered again, even while the
+    // signed-in account still lists it; a provider license's own list is kept as entered.
+    if (isRetiredModel(value, adapter.id)) return [];
     seen.add(value);
     const efforts = [...new Set((Array.isArray(raw?.efforts) ? raw.efforts : [])
       .map((effort) => cleanText(effort, 32).toLowerCase())

@@ -7,9 +7,13 @@ const DEFAULT_SHORTCUT_FAMILIES = [
   ["astra", "codex", /^gpt-(\d+(?:\.\d+)*)-astra$/],
   ["sol", "codex", /^gpt-(\d+(?:\.\d+)*)-sol$/],
   ["terra", "codex", /^gpt-(\d+(?:\.\d+)*)-terra$/],
+  ["luna", "codex", /^gpt-(\d+(?:\.\d+)*)-luna$/],
   ["fable", "claude", /^claude-fable-(\d+(?:-\d+)*)$/],
   ["opus", "claude", /^claude-opus-(\d+(?:-\d+)*)$/],
+  ["sonnet", "claude", /^claude-sonnet-(\d+(?:-\d+)*)$/],
+  // The original spelling, kept so a person's habit keeps working.
   ["sonet", "claude", /^claude-sonnet-(\d+(?:-\d+)*)$/],
+  ["haiku", "claude", /^claude-haiku-(\d+(?:-\d+)*)$/],
 ];
 
 function compareVersions(left, right) {
