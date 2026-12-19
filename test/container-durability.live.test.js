@@ -71,6 +71,18 @@ test("live: a channel keeps its HOME, its installed CLIs and both temp trees acr
     const first = await containerBackend.ensureUp(target, {});
     assert.equal(first.created, true, "the throwaway channel had no container yet");
 
+    // Exercise both Python entry points and the two ImageMagick tools offline as the agent.
+    const sheet = await sh(`
+      set -eu
+      test "$(readlink -f "$(command -v python)")" = "$(readlink -f "$(command -v python3)")"
+      cd "$(mktemp -d)"
+      python -c 'from PIL import Image; Image.new("RGB", (40, 20), "red").save("input.png")'
+      convert input.png -resize 20x10 tile.png
+      montage tile.png tile.png -tile 2x1 -geometry +0+0 sheet.png
+      python3 -c 'from PIL import Image; im = Image.open("sheet.png").convert("RGB"); print(im.size, im.getpixel((30, 5)))'
+    `);
+    assert.equal(sheet.out, "(40, 10) (255, 0, 0)");
+
     assert.equal((await sh("command -v ffmpeg")).out, "/usr/bin/ffmpeg");
     assert.equal((await sh("command -v ffprobe")).out, "/usr/bin/ffprobe");
     assert.equal((await sh("python3 -c \"import cv2, faster_whisper; print('video-python-ok')\"")).out, "video-python-ok");

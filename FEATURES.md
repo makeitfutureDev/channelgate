@@ -1,5 +1,11 @@
 # ChannelGate — Features
 
+## Offline image tools (0.7.3, 2026-12-20)
+
+Channel image `1.7.1` includes Pillow for both `python` and `python3`, plus ImageMagick 6
+(`convert` and `montage`). Agents can resize screenshots and assemble contact sheets without
+installing packages or enabling network access.
+
 ## Goals, diagnostics and conversation tools (0.7.3, 2026-12-20)
 
 Send these as messages in Slack, Teams or Google Chat. Mention the agent where required, for

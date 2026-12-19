@@ -1033,6 +1033,11 @@ Composio SDK and agent-browser requirements. The default container base is
 Rebuilding the container alone does not upgrade the host
 Node installation.
 
+**Local image processing.** Starting with image spec `1.7.1`, both `python` and `python3` run
+Python 3 with Pillow (`from PIL import Image`). Use ImageMagick 6's `convert` to resize an image
+and `montage` to assemble a contact sheet. These tools run offline. Existing installations pick
+them up after an image rebuild when the gateway next recreates an idle channel container.
+
 **Installing tools in a channel.** An agent can install whatever it needs, and it stays installed —
 everything below writes inside the per-channel HOME volume:
 

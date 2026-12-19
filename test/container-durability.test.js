@@ -313,7 +313,7 @@ test("durability: the image bakes in the packaging toolchain and pre-creates the
 
   // Python packaging: without these, `pip install <cli>` fails on Debian's PEP 668 marker and the
   // agent concludes the container cannot install anything.
-  for (const pkg of ["python3-pip", "python3-venv", "pipx"]) {
+  for (const pkg of ["python3-pip", "python3-venv", "pipx", "python-is-python3", "python3-pil", "imagemagick"]) {
     assert.ok(new RegExp(`\\b${pkg}\\b`).test(containerfile), `containers/Containerfile does not install ${pkg}`);
   }
   assert.ok(containerfile.includes("PIP_USER=1"), "a pip install must default to ~/.local, which is in the HOME volume");

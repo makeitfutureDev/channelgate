@@ -2,6 +2,9 @@
 
 ## 0.7.3 — in development
 
+- Added `python` as a Python 3 alias, Pillow and ImageMagick 6 to the standard channel image.
+  Rebuild the image to make them available in existing installations.
+
 - Added typed chat commands for one-off goals, persistent effort on GPT-6.3 Astra, read-only
   planning and instruction audits, usage and context diagnostics, isolated side questions and
   text-only conversation rewind. Send `@agent /help` for the shared command list.

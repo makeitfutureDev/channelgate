@@ -11,6 +11,15 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Offline image tools (0.7.3, 2026-12-20)
+
+- `test/container-durability.test.js` checks the image packages. The live durability test
+  creates a PNG with Pillow via `python`, resizes it with `convert`, joins two tiles with
+  `montage` and verifies the output dimensions and a pixel in the second tile via `python3`.
+- [ ] CTR-IMAGE-TOOLS-01. In fresh offline Claude Code and Codex channels, run the same
+  workflow without installing anything. Verify both Python commands resolve to the same
+  interpreter and the resulting sheet is 40 × 10 with a red pixel at (30, 5).
+
 ## Goals, diagnostics and conversation tools (0.7.3, 2026-12-20)
 
 Automated coverage in `chat-work.test.ts`, `side-question.test.ts`, `slack-in-thread-commands.test.ts`
