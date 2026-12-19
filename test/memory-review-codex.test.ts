@@ -173,8 +173,8 @@ test("a Codex-only conversation is reviewed by Codex: fresh ephemeral exec, read
 });
 
 test("the Codex review model is a gateway setting with the adapter's small default, exposed beside the Claude one", async () => {
-  settings({ memoryReviewCodexModel: "gpt-5.6-luna", memoryReviewModel: "sonnet" });
-  assert.equal(settingsForApi().memoryReviewCodexModel, "gpt-5.6-luna");
+  settings({ memoryReviewCodexModel: "gpt-6.9-luna", memoryReviewModel: "sonnet" });
+  assert.equal(settingsForApi().memoryReviewCodexModel, "gpt-6.9-luna");
   assert.equal(settingsForApi().memoryReviewModel, "sonnet");
   const { entry, meta } = await channel("C_CODEX_REVIEW_MODEL", "codex-review-model");
   const before = backend.calls.spawn.length;
@@ -185,9 +185,9 @@ test("the Codex review model is a gateway setting with the adapter's small defau
   });
   assert.equal(out.skipped, undefined);
   const spawn = (backend.calls.spawn as Row[]).slice(before).at(-1) as Row;
-  assert.deepEqual(valuesOf(spawn.args, "-m"), ["gpt-5.6-luna"]);
+  assert.deepEqual(valuesOf(spawn.args, "-m"), ["gpt-6.9-luna"]);
   const usage = (await readUsage({ channelId: "C_CODEX_REVIEW_MODEL" }) as Row[]).filter((row) => row.taskKind === "memory_review");
-  assert.equal(usage.at(-1)?.model, "gpt-5.6-luna");
+  assert.equal(usage.at(-1)?.model, "gpt-6.9-luna");
   // Blank returns to the harness's own default; the Claude reviewer keeps its own setting.
   settings();
   assert.equal(settingsForApi().memoryReviewCodexModel, codexReviewModel());

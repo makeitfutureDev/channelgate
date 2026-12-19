@@ -57,7 +57,7 @@ const optionsUrl = (id: string, key: string, draft: Json) => `/api/channels/${id
 
 test("the conversation's settings reads answer only a signed-in admin session", async (t) => {
   const { request, cookie } = await served(t);
-  const channel = await conversation("C_ADM_READS", { engine: "codex", model: "gpt-6-sol", effort: "high" });
+  const channel = await conversation("C_ADM_READS", { engine: "codex", model: "gpt-6.1-terra", effort: "high" });
   const routes = [`/api/channels/${channel.id}/settings?scope=channel&group=runtime`, optionsUrl(channel.id, "runtime.model", { "runtime.license": ["claude"] })];
   for (const route of routes) {
     assert.equal((await request(route)).status, 401, "no session");
@@ -71,7 +71,7 @@ test("the conversation's settings reads answer only a signed-in admin session", 
   const shown = await request(routes[0], { Cookie: cookie });
   const views = Object.fromEntries((shown.body.settings as Json[]).map((view) => [view.key, view]));
   assert.deepEqual(Object.keys(views).sort(), ["runtime.effort", "runtime.harness", "runtime.license", "runtime.model"]);
-  assert.deepEqual([views["runtime.harness"].value, views["runtime.license"].value, views["runtime.model"].value, views["runtime.effort"].value], ["codex", ["codex"], "gpt-6-sol", "high"]);
+  assert.deepEqual([views["runtime.harness"].value, views["runtime.license"].value, views["runtime.model"].value, views["runtime.effort"].value], ["codex", ["codex"], "gpt-6.1-terra", "high"]);
   assert.ok((shown.body.settings as Json[]).every((view) => view.scope === "channel" && view.editable === true));
   // The admin dashboard changes what a conversation runs on, never one session.
   assert.deepEqual((await request(`/api/channels/${channel.id}/settings?scope=thread`, { Cookie: cookie })).body, { settings: [] });
@@ -114,10 +114,10 @@ test("the reads answer for a Microsoft Teams and a Google Chat conversation's id
     assert.deepEqual(painted.models.at(-1), models("claude"), id);
 
     // The save the editor makes reaches the same conversation.
-    const saved = await request(`/api/channels/${at}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "gpt-6-sol", effort: "high" }) });
+    const saved = await request(`/api/channels/${at}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "gpt-6.1-terra", effort: "high" }) });
     assert.equal(saved.status, 200, id);
     const stored = (await getChannelMeta(channel.slug)) as Json;
-    assert.deepEqual([stored.engine, stored.model, stored.effort], ["codex", "gpt-6-sol", "high"], id);
+    assert.deepEqual([stored.engine, stored.model, stored.effort], ["codex", "gpt-6.1-terra", "high"], id);
   }
   // An id of either chat system that names no conversation here.
   for (const id of [qualify("msteams", "19:nobody-has@thread.v2"), qualify("googlechat", "spaces/NOBODYHAS")]) {
@@ -153,9 +153,9 @@ test("an effort refusal names the harness, not the name an administrator gave th
 // offers the harness's whole list without asking (the last assertions record it).
 test("with no model chosen, an effort the model that will run does not take is refused", async (t) => {
   const { request, cookie } = await served(t);
-  saveSettings({ defaultCodexModel: "gpt-6.2-astra" });
+  saveSettings({ defaultCodexModel: "gpt-6.2-sol" });
   t.after(() => saveSettings({ defaultCodexModel: "" }));
-  assert.ok(!efforts("codex", "gpt-6.2-astra").includes("none"), "the fixture: the default model takes no `none`");
+  assert.ok(!efforts("codex", "gpt-6.2-sol").includes("none"), "the fixture: the default model takes no `none`");
   const channel = await conversation("C_ADM_READS_BLANK_MODEL");
   const refused = await request(`/api/channels/${channel.id}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "", effort: "none" }) });
   assert.equal(refused.status, 400);
@@ -166,14 +166,14 @@ test("with no model chosen, an effort the model that will run does not take is r
   assert.equal(saved.status, 200);
   const shown = await request(`/api/channels/${channel.id}/settings?scope=channel&group=runtime`, { Cookie: cookie });
   const views = Object.fromEntries((shown.body.settings as Json[]).map((view) => [view.key, view]));
-  assert.equal(views["runtime.model"].effective, "gpt-6.2-astra");
+  assert.equal(views["runtime.model"].effective, "gpt-6.2-sol");
   assert.deepEqual([views["runtime.effort"].value, views["runtime.effort"].effective], ["high", "high"]);
   // The same effort beside that model, chosen, is refused as before.
-  const paired = await request(`/api/channels/${channel.id}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "gpt-6.2-astra", effort: "none" }) });
+  const paired = await request(`/api/channels/${channel.id}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "gpt-6.2-sol", effort: "none" }) });
   assert.equal(paired.status, 400);
   // The layer's choices for a draft that clears the model are the ones of the model that will run.
   const cleared = await request(`/api/channels/${channel.id}/settings/options?key=runtime.effort&scope=channel&draft=${encodeURIComponent(JSON.stringify({ "runtime.model": "" }))}`, { Cookie: cookie });
-  assert.deepEqual((cleared.body.options as Json[]).map((option) => option.value), efforts("codex", "gpt-6.2-astra"));
+  assert.deepEqual((cleared.body.options as Json[]).map((option) => option.value), efforts("codex", "gpt-6.2-sol"));
   // Still open: the editor offers the harness's whole list for "no model of its own" without asking.
   const { follow, painted, asked } = await editor(t, channel.id, { engine: "codex", model: "" });
   await follow.reload();
@@ -198,8 +198,8 @@ test("a setting's choices follow the license of the draft, not the stored one", 
   assert.deepEqual(await values("runtime.model", { "runtime.license": ["codex"] }), models("codex"));
   assert.notDeepEqual(models("claude"), models("codex"));
   // An effort belongs to a model: one that declares its own list answers with it.
-  assert.deepEqual(await values("runtime.effort", { "runtime.license": ["codex"], "runtime.model": "gpt-6.2-astra" }), efforts("codex", "gpt-6.2-astra"));
-  assert.ok(!efforts("codex", "gpt-6.2-astra").includes("none") && efforts("codex", "gpt-6-luna").includes("none"), "the fixture: two models with different efforts");
+  assert.deepEqual(await values("runtime.effort", { "runtime.license": ["codex"], "runtime.model": "gpt-6.2-sol" }), efforts("codex", "gpt-6.2-sol"));
+  assert.ok(!efforts("codex", "gpt-6.2-sol").includes("none") && efforts("codex", "gpt-6-luna").includes("none"), "the fixture: two models with different efforts");
   assert.deepEqual(await values("runtime.effort", { "runtime.license": ["codex"], "runtime.model": "gpt-6-luna" }), efforts("codex", "gpt-6-luna"));
 });
 
@@ -236,12 +236,12 @@ test("the editor's model and effort choices reload for another license", async (
   state.engine = "codex";
   await follow.reload();
   assert.deepEqual(painted.models, [models("claude"), models("codex")]);
-  state.model = "gpt-6.2-astra";
+  state.model = "gpt-6.2-sol";
   await follow.reloadEfforts();
-  assert.deepEqual(painted.efforts, [efforts("codex", "gpt-6.2-astra")]);
+  assert.deepEqual(painted.efforts, [efforts("codex", "gpt-6.2-sol")]);
   state.model = "gpt-6-luna";
   await follow.reloadEfforts();
-  assert.deepEqual(painted.efforts, [efforts("codex", "gpt-6.2-astra"), efforts("codex", "gpt-6-luna")]);
+  assert.deepEqual(painted.efforts, [efforts("codex", "gpt-6.2-sol"), efforts("codex", "gpt-6-luna")]);
 
   // Back again: answered from what was already read, and which settings are served is asked once.
   const before = asked.length;

@@ -107,7 +107,7 @@ test("a manual model choice keeps the original engine and retires an old fallbac
 });
 
 test("a Codex cross-engine fallback also replaces a rejected channel model with its gateway default", async () => {
-  saveSettings({ engine: "claude", defaultCodexModel: "gpt-5.6-sol", codexFallback: true, composioMode: "personal" });
+  saveSettings({ engine: "claude", defaultCodexModel: "gpt-6.1-terra", codexFallback: true, composioMode: "personal" });
   await setUser("U_SAFE_MODEL_FALLBACK", { name: "Safe Model Fallback", approved: true, isAdmin: false });
   const entry = await upsertChannelEntry("D_SAFE_MODEL_FALLBACK", { name: "safe-model-fallback", type: "im", isDM: true });
   await saveChannelMeta(entry.slug, {
@@ -117,7 +117,7 @@ test("a Codex cross-engine fallback also replaces a rejected channel model with 
     isDM: true,
     template: "custom",
     engine: "claude",
-    model: "gpt-5.6",
+    model: "gpt-6.9-sol",
     cleanMode: true,
     allowNetwork: false,
   });
@@ -133,10 +133,10 @@ test("a Codex cross-engine fallback also replaces a rejected channel model with 
   });
 
   assert.equal(result.engine, "codex");
-  assert.equal(result.model, "gpt-5.6-sol");
+  assert.equal(result.model, "gpt-6.1-terra");
   assert.match(result.content, /Claude authentication.*using Codex/i);
-  assert.match(result.content, /gpt-5\.6 was rejected before the turn started/i);
-  assert.match(result.content, /model=gpt-5\.6-sol/);
+  assert.match(result.content, /gpt-6\.9-sol was rejected before the turn started/i);
+  assert.match(result.content, /model=gpt-6\.1-terra/);
 });
 
 test("a replay-safe thrown Claude authentication failure transparently falls back to Codex", async () => {

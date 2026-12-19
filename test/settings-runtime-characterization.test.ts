@@ -49,7 +49,7 @@ function signedInLicense(label: string): { id: string } {
   return license;
 }
 // One license per harness — what every install has before an administrator adds any.
-const reset = () => saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6-sol" });
+const reset = () => saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra" });
 // Codex with three licenses: its own sign-in, "Work" and "Spare".
 function severalLicenses() {
   reset();
@@ -119,7 +119,7 @@ test("a harness with one license: the bare commands, and /license has nothing to
     assert.deepEqual(await run(slug, text, meta), one({ kind: "license-single", harness: "Claude Code" }, "Claude Code has a single license here, so there is nothing to choose.", {}), text);
   }
   // `default` is not a choice between licenses, so it is saved even here: the pin goes.
-  setThreadRuntimeOverrides(slug, "root", { engine: "codex", model: "gpt-6-sol", effort: "" });
+  setThreadRuntimeOverrides(slug, "root", { engine: "codex", model: "gpt-6.1-terra", effort: "" });
   assert.deepEqual(await run(slug, "/license default", meta), one({ kind: "license-saved", selection: "Claude Code", inherited: true },
     "Session license: inherited default (Claude Code).", {}));
 });
@@ -133,7 +133,7 @@ test("a harness with no license this conversation can use", async () => {
   const slug = nextSlug();
   const notApproved = "Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings.";
   assert.deepEqual(await run(slug, "/model codex", { engine: "claude", approvedEngines: ["claude"] }), one({ kind: "said", text: notApproved }, notApproved, {}));
-  assert.deepEqual(await run(slug, "/model codex gpt-6-sol", { engine: "claude", approvedEngines: ["claude"] }), one({ kind: "said", text: notApproved }, notApproved, {}));
+  assert.deepEqual(await run(slug, "/model codex gpt-6.1-terra", { engine: "claude", approvedEngines: ["claude"] }), one({ kind: "said", text: notApproved }, notApproved, {}));
   const anyClaude = "Codex is not approved for this conversation. Approved here: Claude Code (any license). Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings.";
   assert.deepEqual(await run(slug, "/model codex", { engine: "claude", approvedEngines: ["harness:claude"] }), one({ kind: "said", text: anyClaude }, anyClaude, {}));
   // Switched off: its own refusal says why.
@@ -149,19 +149,19 @@ test("`default`: /model keeps the selection and drops the model, /license drops 
   // /model default on a session with no pin of its own pins the license it already runs on.
   assert.deepEqual(await run(slug, "/model default", meta), one({ kind: "model-saved", selection: "Codex · Default sign-in", model: "" },
     "Session harness: Codex · Default sign-in; model: inherited default.", { engine: "codex" }));
-  setThreadRuntimeOverrides(slug, "root", { engine: work.id, licensePool: [spare.id], model: "gpt-6-sol", effort: "high" });
+  setThreadRuntimeOverrides(slug, "root", { engine: work.id, licensePool: [spare.id], model: "gpt-6.1-terra", effort: "high" });
   assert.deepEqual(await run(slug, "/model default", meta), one({ kind: "model-saved", selection: "Codex · Work, then Spare", model: "" },
     "Session harness: Codex · Work, then Spare; model: inherited default.", { engine: work.id, license_pool: JSON.stringify([spare.id]), effort: "high" }));
   assert.deepEqual(await run(slug, "/effort default", meta), one({ kind: "effort-saved", effort: "" }, "Session effort: inherited default.",
     { engine: work.id, license_pool: JSON.stringify([spare.id]) }));
   // Known oddity, kept: on a conversation that names no pool of its own, the answer describes the
   // inherited license with the pool the session's pin just gave up ("then Spare").
-  setThreadRuntimeOverrides(slug, "root", { engine: work.id, licensePool: [spare.id], model: "gpt-6-sol", effort: "high" });
+  setThreadRuntimeOverrides(slug, "root", { engine: work.id, licensePool: [spare.id], model: "gpt-6.1-terra", effort: "high" });
   assert.deepEqual(await run(slug, "/license default", meta), one({ kind: "license-saved", selection: "Codex · Default sign-in, then Spare", inherited: true },
-    "Session license: inherited default (Codex · Default sign-in, then Spare).", { model: "gpt-6-sol", effort: "high" }));
-  setThreadRuntimeOverrides(slug, "root", { engine: work.id, licensePool: [spare.id], model: "gpt-6-sol", effort: "high" });
+    "Session license: inherited default (Codex · Default sign-in, then Spare).", { model: "gpt-6.1-terra", effort: "high" }));
+  setThreadRuntimeOverrides(slug, "root", { engine: work.id, licensePool: [spare.id], model: "gpt-6.1-terra", effort: "high" });
   assert.deepEqual(await run(slug, "/license default", { engine: "codex", licensePool: "" }), one({ kind: "license-saved", selection: "Codex · Default sign-in", inherited: true },
-    "Session license: inherited default (Codex · Default sign-in).", { model: "gpt-6-sol", effort: "high" }));
+    "Session license: inherited default (Codex · Default sign-in).", { model: "gpt-6.1-terra", effort: "high" }));
   // A session that follows the conversation and has nothing of its own: nothing is stored.
   const bare = nextSlug();
   assert.deepEqual(await run(bare, "/license default", meta), one({ kind: "license-saved", selection: "Codex · Default sign-in", inherited: true },
@@ -179,21 +179,21 @@ test("/model: a harness word, a license id typed as the harness word, a model al
     "Session harness: Codex · Work, then Spare; model: inherited default.", { engine: work.id, license_pool: JSON.stringify([spare.id]) }));
   // On a conversation of the other harness: the harness's own sign-in, then its other sign-ins.
   const other = nextSlug();
-  assert.deepEqual(await run(other, "/model codex gpt-6-sol", { engine: "claude" }), one({ kind: "model-saved", selection: "Codex · Default sign-in, then Work, Spare", model: "gpt-6-sol" },
-    "Session harness: Codex · Default sign-in, then Work, Spare; model: gpt-6-sol.", { engine: "codex", license_pool: JSON.stringify([work.id, spare.id]), model: "gpt-6-sol" }));
+  assert.deepEqual(await run(other, "/model codex gpt-6.1-terra", { engine: "claude" }), one({ kind: "model-saved", selection: "Codex · Default sign-in, then Work, Spare", model: "gpt-6.1-terra" },
+    "Session harness: Codex · Default sign-in, then Work, Spare; model: gpt-6.1-terra.", { engine: "codex", license_pool: JSON.stringify([work.id, spare.id]), model: "gpt-6.1-terra" }));
 
   // A license id as the first word pins that one license and nothing to move to.
   const byId = nextSlug();
   assert.deepEqual(await run(byId, `/model ${spare.id}`, meta), one({ kind: "model-saved", selection: "Codex · Spare", model: "" },
     "Session harness: Codex · Spare; model: inherited default.", { engine: spare.id }));
-  assert.deepEqual(await run(byId, `/model ${spare.id} gpt-6-sol`, meta), one({ kind: "model-saved", selection: "Codex · Spare", model: "gpt-6-sol" },
-    "Session harness: Codex · Spare; model: gpt-6-sol.", { engine: spare.id, model: "gpt-6-sol" }));
+  assert.deepEqual(await run(byId, `/model ${spare.id} gpt-6.1-terra`, meta), one({ kind: "model-saved", selection: "Codex · Spare", model: "gpt-6.1-terra" },
+    "Session harness: Codex · Spare; model: gpt-6.1-terra.", { engine: spare.id, model: "gpt-6.1-terra" }));
   // The harness word in a session already pinned to one of its licenses keeps the pin.
   assert.deepEqual(await run(byId, "/model codex", meta), one({ kind: "model-saved", selection: "Codex · Spare", model: "" },
     "Session harness: Codex · Spare; model: inherited default.", { engine: spare.id }));
   // A model alone keeps the session's selection.
-  assert.deepEqual(await run(byId, "/model gpt-6-sol", meta), one({ kind: "model-saved", selection: "Codex · Spare", model: "gpt-6-sol" },
-    "Session harness: Codex · Spare; model: gpt-6-sol.", { engine: spare.id, model: "gpt-6-sol" }));
+  assert.deepEqual(await run(byId, "/model gpt-6.1-terra", meta), one({ kind: "model-saved", selection: "Codex · Spare", model: "gpt-6.1-terra" },
+    "Session harness: Codex · Spare; model: gpt-6.1-terra.", { engine: spare.id, model: "gpt-6.1-terra" }));
   // The other harness's own id is a harness word.
   assert.deepEqual(await run(byId, "/model claude", meta), one({ kind: "model-saved", selection: "Claude Code", model: "" },
     "Session harness: Claude Code; model: inherited default.", { engine: "claude" }));
@@ -202,19 +202,19 @@ test("/model: a harness word, a license id typed as the harness word, a model al
   const picked = nextSlug();
   assert.deepEqual(await run(picked, "/model codex", meta, { picked: { license: spare.id, also: [work.id] } }), one({ kind: "model-saved", selection: "Codex · Spare, then Work", model: "" },
     "Session harness: Codex · Spare, then Work; model: inherited default.", { engine: spare.id, license_pool: JSON.stringify([work.id]) }));
-  assert.deepEqual(await run(picked, "/model codex gpt-6-sol", meta, { picked: { license: "any", also: [] } }), one({ kind: "model-saved", selection: "Codex · any license", model: "gpt-6-sol" },
-    "Session harness: Codex · any license; model: gpt-6-sol.",
+  assert.deepEqual(await run(picked, "/model codex gpt-6.1-terra", meta, { picked: { license: "any", also: [] } }), one({ kind: "model-saved", selection: "Codex · any license", model: "gpt-6.1-terra" },
+    "Session harness: Codex · any license; model: gpt-6.1-terra.",
     // (The layer's reading of "this license first, then any other": the session keeps the license it stores as the first one.)
-    { engine: spare.id, license_pool: "any", model: "gpt-6-sol" }));
+    { engine: spare.id, license_pool: "any", model: "gpt-6.1-terra" }));
   assert.deepEqual(await run(picked, "/model codex", meta, { picked: { license: "codex-lic-00000000", also: [] } }),
     one({ kind: "said", text: "That Codex license is not available in this conversation." }, "That Codex license is not available in this conversation.",
-      { engine: spare.id, license_pool: "any", model: "gpt-6-sol" }));
+      { engine: spare.id, license_pool: "any", model: "gpt-6.1-terra" }));
 });
 
 test("/model refuses a model that does not belong, and writes nothing", async () => {
   severalLicenses();
   const slug = nextSlug(), meta = { engine: "codex" };
-  for (const text of ["/model codex sonnet", "/model sonnet", "/model claude gpt-6-sol", "/model not-a-model", "/model codex gpt-6-sol extra", "/model gpt-6-sol default"]) {
+  for (const text of ["/model codex sonnet", "/model sonnet", "/model claude gpt-6.1-terra", "/model not-a-model", "/model codex gpt-6.1-terra extra", "/model gpt-6.1-terra default"]) {
     assert.deepEqual(await run(slug, text, meta), one({ kind: "model-usage" }, USAGE, {}), text);
   }
 });
@@ -250,7 +250,7 @@ test("/effort: a level of the session's model, and an unknown one", async () => 
 test("a session that is working takes every valid change, says when it applies, and refuses a wrong value for what it is", async () => {
   const { work } = severalLicenses();
   const slug = nextSlug(), meta = { engine: "codex" };
-  const stored = { engine: work.id, model: "gpt-6-sol", effort: "high" };
+  const stored = { engine: work.id, model: "gpt-6.1-terra", effort: "high" };
   const pin = () => setThreadRuntimeOverrides(slug, "root", stored);
   // Valid values are saved; the answer says the running request finishes on what it started with.
   const saved: [string, Reply, string, Rows][] = [
@@ -259,10 +259,10 @@ test("a session that is working takes every valid change, says when it applies, 
     [`/model ${work.id}`, { kind: "model-saved", selection: "Codex · Work", model: "", working: true }, "Session harness: Codex · Work; model: inherited default.", { engine: work.id, effort: "high" }],
     ["/license any", { kind: "license-saved", selection: "Codex · any license", inherited: false, working: true }, "Session license: Codex · any license.",
       // (The session keeps the license it stores as the first one: the layer's reading of "this license first, then any other".)
-      { engine: work.id, license_pool: "any", model: "gpt-6-sol", effort: "high" }],
-    ["/license default", { kind: "license-saved", selection: "Codex · Default sign-in", inherited: true, working: true }, "Session license: inherited default (Codex · Default sign-in).", { model: "gpt-6-sol", effort: "high" }],
+      { engine: work.id, license_pool: "any", model: "gpt-6.1-terra", effort: "high" }],
+    ["/license default", { kind: "license-saved", selection: "Codex · Default sign-in", inherited: true, working: true }, "Session license: inherited default (Codex · Default sign-in).", { model: "gpt-6.1-terra", effort: "high" }],
     ["/effort low", { kind: "effort-saved", effort: "low", working: true }, "Session effort: low.", { ...stored, effort: "low" }],
-    ["/effort default", { kind: "effort-saved", effort: "", working: true }, "Session effort: inherited default.", { engine: work.id, model: "gpt-6-sol" }],
+    ["/effort default", { kind: "effort-saved", effort: "", working: true }, "Session effort: inherited default.", { engine: work.id, model: "gpt-6.1-terra" }],
   ];
   pin();
   const release = await occupy(slug);
@@ -289,8 +289,8 @@ test("a session that is working takes every valid change, says when it applies, 
   // Idle again: no sentence about work.
   pin();
   assert.deepEqual(await run(slug, "/effort low", meta), one({ kind: "effort-saved", effort: "low" }, "Session effort: low.", { ...stored, effort: "low" }));
-  assert.deepEqual(await run(slug, "/effort bogus", meta), one({ kind: "effort-unknown", available: [...effortsForModel(work.id, "gpt-6-sol") as string[]] },
-    `Choose an effort from: ${(effortsForModel(work.id, "gpt-6-sol") as string[]).join(", ")}, default.`, { ...stored, effort: "low" }));
+  assert.deepEqual(await run(slug, "/effort bogus", meta), one({ kind: "effort-unknown", available: [...effortsForModel(work.id, "gpt-6.1-terra") as string[]] },
+    `Choose an effort from: ${(effortsForModel(work.id, "gpt-6.1-terra") as string[]).join(", ")}, default.`, { ...stored, effort: "low" }));
 });
 
 test("a session whose rows changed between the command's read and its save is refused as stale, in the layer's words", async () => {
@@ -303,7 +303,7 @@ test("a session whose rows changed between the command's read and its save is re
     return () => { if (++calls === 1) write(); return { count: 0, authors: [] }; };
   };
   const stale = one({ kind: "said", text: STALE }, STALE, { engine: "claude", model: "sonnet" });
-  for (const text of ["/model codex gpt-6-sol", `/model ${spare.id}`, "/model default", "/license any", `/license ${work.id}`, "/license default"]) {
+  for (const text of ["/model codex gpt-6.1-terra", `/model ${spare.id}`, "/model default", "/license any", `/license ${work.id}`, "/license default"]) {
     const slug = nextSlug();
     assert.deepEqual(await run(slug, text, meta, { waiting: raced(() => setThreadRuntimeOverrides(slug, "root", { engine: "claude", model: "sonnet", effort: "" })) }), stale, text);
   }
@@ -316,7 +316,7 @@ test("a session whose rows changed between the command's read and its save is re
   // The further licenses are compared too: a pool changed underneath is not replaced.
   const pooled = nextSlug();
   setThreadRuntimeOverrides(pooled, "root", { engine: work.id, model: "", effort: "" });
-  assert.deepEqual(await run(pooled, "/model gpt-6-sol", meta, { waiting: raced(() => setThreadRuntimeOverrides(pooled, "root", { engine: work.id, licensePool: "any", model: "", effort: "" })) }),
+  assert.deepEqual(await run(pooled, "/model gpt-6.1-terra", meta, { waiting: raced(() => setThreadRuntimeOverrides(pooled, "root", { engine: work.id, licensePool: "any", model: "", effort: "" })) }),
     one({ kind: "said", text: STALE }, STALE, { engine: work.id, license_pool: "any" }));
 });
 
@@ -324,26 +324,26 @@ test("a session pinned to a license that was since removed: /model and /license 
   const { work } = severalLicenses();
   const gone = signedInLicense("Gone");
   const slug = nextSlug(), meta = { engine: "codex" };
-  setThreadRuntimeOverrides(slug, "root", { engine: gone.id, model: "gpt-6-sol", effort: "" });
+  setThreadRuntimeOverrides(slug, "root", { engine: gone.id, model: "gpt-6.1-terra", effort: "" });
   await deleteLicense(gone.id);
-  const stored = { engine: gone.id, model: "gpt-6-sol" };
+  const stored = { engine: gone.id, model: "gpt-6.1-terra" };
   // The pin as it is left behind by a removed license: its rows still name it.
   const pinToGone = () => {
     setThreadRuntimeOverrides(slug, "root", { engine: "", model: "", effort: "" });
-    getDb().prepare("INSERT INTO thread_overrides(slug, thread_key, kind, value) VALUES(?, 'root', 'engine', ?), (?, 'root', 'model', 'gpt-6-sol')").run(slug, gone.id, slug);
+    getDb().prepare("INSERT INTO thread_overrides(slug, thread_key, kind, value) VALUES(?, 'root', 'engine', ?), (?, 'root', 'model', 'gpt-6.1-terra')").run(slug, gone.id, slug);
   };
   assert.deepEqual(rows(slug), stored);
   // The session reads as following the conversation, and a change is planned on that reading and
   // compared with the rows as they are stored: the removed license's pin is replaced.
   const saved: [string, Reply, string, Rows][] = [
     ["/model codex", { kind: "model-saved", selection: "Codex · Default sign-in", model: "" }, "Session harness: Codex · Default sign-in; model: inherited default.", { engine: "codex" }],
-    ["/model gpt-6-sol", { kind: "model-saved", selection: "Codex · Default sign-in", model: "gpt-6-sol" }, "Session harness: Codex · Default sign-in; model: gpt-6-sol.", { engine: "codex", model: "gpt-6-sol" }],
+    ["/model gpt-6.1-terra", { kind: "model-saved", selection: "Codex · Default sign-in", model: "gpt-6.1-terra" }, "Session harness: Codex · Default sign-in; model: gpt-6.1-terra.", { engine: "codex", model: "gpt-6.1-terra" }],
     ["/model claude", { kind: "model-saved", selection: "Claude Code", model: "" }, "Session harness: Claude Code; model: inherited default.", { engine: "claude" }],
     [`/model ${work.id}`, { kind: "model-saved", selection: "Codex · Work", model: "" }, "Session harness: Codex · Work; model: inherited default.", { engine: work.id }],
     ["/model default", { kind: "model-saved", selection: "Codex · Default sign-in", model: "" }, "Session harness: Codex · Default sign-in; model: inherited default.", { engine: "codex" }],
-    ["/license any", { kind: "license-saved", selection: "Codex · any license", inherited: false }, "Session license: Codex · any license.", { engine: "codex", license_pool: "any", model: "gpt-6-sol" }],
-    [`/license ${work.id}`, { kind: "license-saved", selection: "Codex · Work", inherited: false }, "Session license: Codex · Work.", { engine: work.id, model: "gpt-6-sol" }],
-    ["/license default", { kind: "license-saved", selection: "Codex · Default sign-in", inherited: true }, "Session license: inherited default (Codex · Default sign-in).", { model: "gpt-6-sol" }],
+    ["/license any", { kind: "license-saved", selection: "Codex · any license", inherited: false }, "Session license: Codex · any license.", { engine: "codex", license_pool: "any", model: "gpt-6.1-terra" }],
+    [`/license ${work.id}`, { kind: "license-saved", selection: "Codex · Work", inherited: false }, "Session license: Codex · Work.", { engine: work.id, model: "gpt-6.1-terra" }],
+    ["/license default", { kind: "license-saved", selection: "Codex · Default sign-in", inherited: true }, "Session license: inherited default (Codex · Default sign-in).", { model: "gpt-6.1-terra" }],
   ];
   for (const [text, reply, said, after] of saved) {
     pinToGone();
@@ -357,59 +357,59 @@ test("a session pinned to a license that was since removed: /model and /license 
 test("what survives a switch", async () => {
   const { work, spare } = severalLicenses();
   const meta = { engine: "codex" };
-  assert.ok((effortsForModel("codex", "gpt-6-sol") as string[]).includes("high"));
-  assert.ok((effortsForModel(work.id, "gpt-6-sol") as string[]).includes("high"));
+  assert.ok((effortsForModel("codex", "gpt-6.1-terra") as string[]).includes("high"));
+  assert.ok((effortsForModel(work.id, "gpt-6.1-terra") as string[]).includes("high"));
 
   // /model to the same license keeps an effort that fits.
   const same = nextSlug();
   setThreadRuntimeOverrides(same, "root", { engine: "codex", model: "", effort: "high" });
-  assert.deepEqual((await run(same, "/model gpt-6-sol", meta)).rows, { engine: "codex", model: "gpt-6-sol", effort: "high" });
+  assert.deepEqual((await run(same, "/model gpt-6.1-terra", meta)).rows, { engine: "codex", model: "gpt-6.1-terra", effort: "high" });
   assert.deepEqual((await run(same, "/model codex", meta)).rows, { engine: "codex", effort: "high" });
   // One that does not fit the new model goes.
-  setThreadRuntimeOverrides(same, "root", { engine: "codex", model: "gpt-6-sol", effort: "none" });
+  setThreadRuntimeOverrides(same, "root", { engine: "codex", model: "gpt-6.1-terra", effort: "none" });
   assert.deepEqual((await run(same, "/model gpt-6.2-sol", meta)).rows, { engine: "codex", model: "gpt-6.2-sol" });
   // With no model named, "fits" is judged against the model the session resolves to.
-  setThreadRuntimeOverrides(same, "root", { engine: "codex", model: "gpt-6-sol", effort: "none" });
+  setThreadRuntimeOverrides(same, "root", { engine: "codex", model: "gpt-6.1-terra", effort: "none" });
   assert.deepEqual((await run(same, "/model default", { engine: "codex", model: "gpt-6.2-sol" })).rows, { engine: "codex" });
-  setThreadRuntimeOverrides(same, "root", { engine: "codex", model: "gpt-6-sol", effort: "none" });
+  setThreadRuntimeOverrides(same, "root", { engine: "codex", model: "gpt-6.1-terra", effort: "none" });
   assert.deepEqual((await run(same, "/model default", meta)).rows, { engine: "codex", effort: "none" });
   // Also on a session that had no pin and stays on the license it already ran on.
   const unpinned = nextSlug();
   await run(unpinned, "/effort high", meta);
-  assert.deepEqual((await run(unpinned, "/model gpt-6-sol", meta)).rows, { engine: "codex", model: "gpt-6-sol", effort: "high" });
+  assert.deepEqual((await run(unpinned, "/model gpt-6.1-terra", meta)).rows, { engine: "codex", model: "gpt-6.1-terra", effort: "high" });
 
   // /model to another license keeps it while the model that will run there takes it (owner
   // decision 15: one rule on every door; a typed /model once dropped it whenever the license changed).
   const moved = nextSlug();
-  setThreadRuntimeOverrides(moved, "root", { engine: "codex", model: "gpt-6-sol", effort: "high" });
-  assert.deepEqual((await run(moved, `/model ${work.id} gpt-6-sol`, meta)).rows, { engine: work.id, model: "gpt-6-sol", effort: "high" });
-  setThreadRuntimeOverrides(moved, "root", { engine: "codex", model: "gpt-6-sol", effort: "high" });
+  setThreadRuntimeOverrides(moved, "root", { engine: "codex", model: "gpt-6.1-terra", effort: "high" });
+  assert.deepEqual((await run(moved, `/model ${work.id} gpt-6.1-terra`, meta)).rows, { engine: work.id, model: "gpt-6.1-terra", effort: "high" });
+  setThreadRuntimeOverrides(moved, "root", { engine: "codex", model: "gpt-6.1-terra", effort: "high" });
   assert.deepEqual((await run(moved, "/model claude", meta)).rows, { engine: "claude", effort: "high" });
   // One the model there does not take goes, as on the same license.
-  setThreadRuntimeOverrides(moved, "root", { engine: "codex", model: "gpt-6-sol", effort: "none" });
+  setThreadRuntimeOverrides(moved, "root", { engine: "codex", model: "gpt-6.1-terra", effort: "none" });
   assert.deepEqual((await run(moved, `/model ${work.id} gpt-6.2-sol`, meta)).rows, { engine: work.id, model: "gpt-6.2-sol" });
   // /model replaces the model: the one the session held is not kept, whatever the license.
-  setThreadRuntimeOverrides(moved, "root", { engine: "codex", model: "gpt-6-sol", effort: "high" });
+  setThreadRuntimeOverrides(moved, "root", { engine: "codex", model: "gpt-6.1-terra", effort: "high" });
   assert.deepEqual((await run(moved, `/model ${work.id}`, meta)).rows, { engine: work.id, effort: "high" });
 
   // /license keeps the model that belongs to the license that will run, and the effort that fits it.
   const licensed = nextSlug();
-  setThreadRuntimeOverrides(licensed, "root", { engine: "codex", model: "gpt-6-sol", effort: "high" });
-  assert.deepEqual((await run(licensed, "/license work, spare", meta)).rows, { engine: work.id, license_pool: JSON.stringify([spare.id]), model: "gpt-6-sol", effort: "high" });
+  setThreadRuntimeOverrides(licensed, "root", { engine: "codex", model: "gpt-6.1-terra", effort: "high" });
+  assert.deepEqual((await run(licensed, "/license work, spare", meta)).rows, { engine: work.id, license_pool: JSON.stringify([spare.id]), model: "gpt-6.1-terra", effort: "high" });
   // (`any` keeps the license the session stores as the first one.)
-  assert.deepEqual((await run(licensed, "/license any", meta)).rows, { engine: work.id, license_pool: "any", model: "gpt-6-sol", effort: "high" });
+  assert.deepEqual((await run(licensed, "/license any", meta)).rows, { engine: work.id, license_pool: "any", model: "gpt-6.1-terra", effort: "high" });
   // `default` hands the session to the conversation's license: what does not belong there goes.
   setThreadRuntimeOverrides(licensed, "root", { engine: "codex", model: "", effort: "none" });
   assert.deepEqual((await run(licensed, "/license work", { engine: "codex", model: "gpt-6.2-sol" })).rows, { engine: work.id });
   setThreadRuntimeOverrides(licensed, "root", { engine: "codex", model: "", effort: "none" });
   assert.deepEqual((await run(licensed, "/license work", meta)).rows, { engine: work.id, effort: "none" });
   const handed = nextSlug();
-  setThreadRuntimeOverrides(handed, "root", { engine: "codex", model: "gpt-6-sol", effort: "high" });
+  setThreadRuntimeOverrides(handed, "root", { engine: "codex", model: "gpt-6.1-terra", effort: "high" });
   assert.deepEqual((await run(handed, "/license default", { engine: "claude" })).rows, { effort: "high" });
-  setThreadRuntimeOverrides(handed, "root", { engine: "codex", model: "gpt-6-sol", effort: "ultra" });
+  setThreadRuntimeOverrides(handed, "root", { engine: "codex", model: "gpt-6.1-terra", effort: "ultra" });
   assert.deepEqual((await run(handed, "/license default", { engine: "claude" })).rows, {});
-  setThreadRuntimeOverrides(handed, "root", { engine: "codex", model: "gpt-6-sol", effort: "high" });
-  assert.deepEqual((await run(handed, "/license default", meta)).rows, { model: "gpt-6-sol", effort: "high" });
+  setThreadRuntimeOverrides(handed, "root", { engine: "codex", model: "gpt-6.1-terra", effort: "high" });
+  assert.deepEqual((await run(handed, "/license default", meta)).rows, { model: "gpt-6.1-terra", effort: "high" });
 });
 
 test("Slack's intake: a bare /model is its own picker; text after it, /license and /effort are the shared grammar", async () => {
@@ -422,11 +422,11 @@ test("Slack's intake: a bare /model is its own picker; text after it, /license a
   assert.deepEqual(await run(slug, "/model not-a-model", meta, slack), one({ kind: "model-usage" }, USAGE, {}));
   assert.deepEqual(await run(slug, "/model claude", meta, slack), one({ kind: "model-saved", selection: "Claude Code", model: "" },
     "Session harness: Claude Code; model: inherited default.", { engine: "claude" }));
-  assert.deepEqual(await run(slug, "/model codex gpt-6-sol", meta, slack), one({ kind: "model-saved", selection: "Codex · Default sign-in", model: "gpt-6-sol" },
-    "Session harness: Codex · Default sign-in; model: gpt-6-sol.", { engine: "codex", model: "gpt-6-sol" }));
+  assert.deepEqual(await run(slug, "/model codex gpt-6.1-terra", meta, slack), one({ kind: "model-saved", selection: "Codex · Default sign-in", model: "gpt-6.1-terra" },
+    "Session harness: Codex · Default sign-in; model: gpt-6.1-terra.", { engine: "codex", model: "gpt-6.1-terra" }));
   assert.deepEqual(await run(slug, "/license Work", meta, slack), one({ kind: "license-saved", selection: "Codex · Work", inherited: false },
-    "Session license: Codex · Work.", { engine: work.id, model: "gpt-6-sol" }));
-  assert.deepEqual(await run(slug, "/effort high", meta, slack), one({ kind: "effort-saved", effort: "high" }, "Session effort: high.", { engine: work.id, model: "gpt-6-sol", effort: "high" }));
+    "Session license: Codex · Work.", { engine: work.id, model: "gpt-6.1-terra" }));
+  assert.deepEqual(await run(slug, "/effort high", meta, slack), one({ kind: "effort-saved", effort: "high" }, "Session effort: high.", { engine: work.id, model: "gpt-6.1-terra", effort: "high" }));
   // Without a picker of its own the same intake shows the selection for a bare /model too.
   assert.equal((await run(slug, "/model", meta, { intake: "slack-pipeline" })).replies[0]?.kind, "model");
 });

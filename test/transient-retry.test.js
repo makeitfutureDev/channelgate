@@ -126,7 +126,7 @@ test("only a partial-work Codex capacity verdict with a session can continue", (
 
 test("Codex capacity after a tool resumes its session with another model without rerunning the tool", async () => {
   resetEngineCooldowns();
-  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6-sol", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
+  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6.1-terra", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
   await setUser("U_TR_CONTINUE", { name: "Capacity Continuation", approved: true, isAdmin: false });
   const entry = await channel("D_TR_CONTINUE", "capacity-continuation", "codex");
 
@@ -135,7 +135,7 @@ test("Codex capacity after a tool resumes its session with another model without
   // The continuation takes the first OTHER model the Codex catalog offers. Read it from the
   // catalog: a hard-coded name went stale the day a newer model was listed first.
   const alternative = modelsForEngine("codex").map((entry) => String(entry.value || ""))
-    .find((value) => value && value !== "codex" && value !== "gpt-6-sol");
+    .find((value) => value && value !== "codex" && value !== "gpt-6.1-terra");
   assert.ok(alternative, "the Codex catalog offers a second model");
   assert.equal(result.model, alternative);
   assert.ok(result.content.includes(`continuing the same session with ${alternative}`), result.content);
@@ -147,20 +147,20 @@ test("Codex capacity after a tool resumes its session with another model without
 
 test("a user-pinned Codex model stays pinned during capacity continuation", async () => {
   resetEngineCooldowns();
-  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6-sol", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
+  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6.1-terra", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
   await setUser("U_TR_PINNED", { name: "Pinned Continuation", approved: true, isAdmin: false });
   const entry = await channel("D_TR_PINNED", "capacity-pinned", "codex");
-  await setThreadModel(entry.slug, "1903.005", "gpt-6-sol");
+  await setThreadModel(entry.slug, "1903.005", "gpt-6.1-terra");
 
   const result = await turn("D_TR_PINNED", "U_TR_PINNED", "CODEX_STUB_CAPACITY_AFTER_TOOL", "1903.005");
-  assert.equal(result.model, "gpt-6-sol");
-  assert.match(result.content, /resume=yes.*model=gpt-6-sol/);
+  assert.equal(result.model, "gpt-6.1-terra");
+  assert.match(result.content, /resume=yes.*model=gpt-6.1-terra/);
   assert.equal((await readFile(path.join(result.cwd, ".cg-stub-capacity-work"), "utf8")).trim(), "1");
 });
 
 test("failed capacity continuation stops after one new turn and preserves its error", async () => {
   resetEngineCooldowns();
-  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6-sol", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
+  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6.1-terra", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
   await setUser("U_TR_STILL_FULL", { name: "Full Continuation", approved: true, isAdmin: false });
   const entry = await channel("D_TR_STILL_FULL", "capacity-still-full", "codex");
 
@@ -178,7 +178,7 @@ test("failed capacity continuation stops after one new turn and preserves its er
 
 test("an empty capacity continuation never heals by replaying the original request", async () => {
   resetEngineCooldowns();
-  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6-sol", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
+  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6.1-terra", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
   await setUser("U_TR_EMPTY_CONTINUE", { name: "Empty Continuation", approved: true, isAdmin: false });
   const entry = await channel("D_TR_EMPTY_CONTINUE", "capacity-empty", "codex");
 

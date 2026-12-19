@@ -966,7 +966,7 @@ export function register(server, ctx) {
 
   const SKILL = z.string().describe("The skill's slug (skill_catalog action `list`)");
   const FILES = z.array(FILE_INPUT).describe("Skill files. create: every file of the new skill, SKILL.md (name + description frontmatter) included. update: only the files that change (optional when only `model`, removals or the ROI inputs change)");
-  const MODEL = z.string().optional().describe("Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.1-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one; on update, \"\" removes the preference.");
+  const MODEL = z.string().optional().describe("Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.2-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one; on update, \"\" removes the preference.");
   const NOTE = z.string().optional();
 
   actionTool(server, ctx, {

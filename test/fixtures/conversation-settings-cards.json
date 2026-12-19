@@ -303,8 +303,8 @@
       "value": "claude-sonnet-5-5"
      },
      {
-      "title": "Haiku 4.5",
-      "value": "claude-haiku-4-5"
+      "title": "Haiku 5.5",
+      "value": "claude-haiku-5-5"
      }
     ]
    },
@@ -441,8 +441,8 @@
       "value": "claude-sonnet-5-5"
      },
      {
-      "title": "Haiku 4.5",
-      "value": "claude-haiku-4-5"
+      "title": "Haiku 5.5",
+      "value": "claude-haiku-5-5"
      }
     ]
    },
@@ -3222,8 +3222,8 @@
         "value": "claude-sonnet-5-5"
        },
        {
-        "title": "Haiku 4.5",
-        "value": "claude-haiku-4-5"
+        "title": "Haiku 5.5",
+        "value": "claude-haiku-5-5"
        }
       ],
       "spacing": "Small"
@@ -3347,8 +3347,8 @@
         "value": "claude-sonnet-5-5"
        },
        {
-        "title": "Haiku 4.5",
-        "value": "claude-haiku-4-5"
+        "title": "Haiku 5.5",
+        "value": "claude-haiku-5-5"
        }
       ],
       "spacing": "Small"
@@ -6935,8 +6935,8 @@
       "value": "claude-sonnet-5-5"
      },
      {
-      "title": "Haiku 4.5",
-      "value": "claude-haiku-4-5"
+      "title": "Haiku 5.5",
+      "value": "claude-haiku-5-5"
      }
     ]
    },
@@ -7073,8 +7073,8 @@
       "value": "claude-sonnet-5-5"
      },
      {
-      "title": "Haiku 4.5",
-      "value": "claude-haiku-4-5"
+      "title": "Haiku 5.5",
+      "value": "claude-haiku-5-5"
      }
     ]
    },
@@ -7757,8 +7757,8 @@
          "selected": false
         },
         {
-         "text": "Haiku 4.5",
-         "value": "claude-haiku-4-5",
+         "text": "Haiku 5.5",
+         "value": "claude-haiku-5-5",
          "selected": false
         }
        ]
@@ -7910,8 +7910,8 @@
          "selected": false
         },
         {
-         "text": "Haiku 4.5",
-         "value": "claude-haiku-4-5",
+         "text": "Haiku 5.5",
+         "value": "claude-haiku-5-5",
          "selected": false
         }
        ]
@@ -9850,8 +9850,8 @@
          "selected": false
         },
         {
-         "text": "Haiku 4.5",
-         "value": "claude-haiku-4-5",
+         "text": "Haiku 5.5",
+         "value": "claude-haiku-5-5",
          "selected": false
         }
        ]
@@ -10003,8 +10003,8 @@
          "selected": false
         },
         {
-         "text": "Haiku 4.5",
-         "value": "claude-haiku-4-5",
+         "text": "Haiku 5.5",
+         "value": "claude-haiku-5-5",
          "selected": false
         }
        ]
@@ -12089,8 +12089,8 @@
       "value": "claude-sonnet-5-5"
      },
      {
-      "title": "Haiku 4.5",
-      "value": "claude-haiku-4-5"
+      "title": "Haiku 5.5",
+      "value": "claude-haiku-5-5"
      }
     ]
    },
@@ -12231,8 +12231,8 @@
       "value": "claude-sonnet-5-5"
      },
      {
-      "title": "Haiku 4.5",
-      "value": "claude-haiku-4-5"
+      "title": "Haiku 5.5",
+      "value": "claude-haiku-5-5"
      }
     ]
    },
@@ -12920,8 +12920,8 @@
          "selected": false
         },
         {
-         "text": "Haiku 4.5",
-         "value": "claude-haiku-4-5",
+         "text": "Haiku 5.5",
+         "value": "claude-haiku-5-5",
          "selected": false
         }
        ]
@@ -13078,8 +13078,8 @@
          "selected": false
         },
         {
-         "text": "Haiku 4.5",
-         "value": "claude-haiku-4-5",
+         "text": "Haiku 5.5",
+         "value": "claude-haiku-5-5",
          "selected": false
         }
        ]

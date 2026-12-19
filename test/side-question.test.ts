@@ -79,7 +79,7 @@ for (const engine of ["claude", "codex"]) {
     side.resetSideQuestions();
     const key = thread();
     await saveSession(SLUG, key, `${engine}-parent`, engine);
-    await setThreadModel(SLUG, key, engine === "claude" ? "opus" : "gpt-5.5");
+    await setThreadModel(SLUG, key, engine === "claude" ? "opus" : "gpt-6.1-terra");
     await setThreadEffort(SLUG, key, "high");
     const h = harness({ content: "It checks that the parser keeps quotes.", engine, model: "m-1", usage: { input_tokens: 10, output_tokens: 5 } });
     const started = await ask(h, { sessionKey: key });
@@ -93,7 +93,7 @@ for (const engine of ["claude", "codex"]) {
     assert.equal(run.origin, "side_question");
     assert.equal(run.forkSourceSessionId, `${engine}-parent`);
     assert.equal(run.preferCold, true);
-    assert.deepEqual(run.overrides, { engine, model: engine === "claude" ? "opus" : "gpt-5.5", effort: "high" });
+    assert.deepEqual(run.overrides, { engine, model: engine === "claude" ? "opus" : "gpt-6.1-terra", effort: "high" });
     assert.ok(run.signal instanceof AbortSignal);
     assert.match(run.text, /Side question/);
     assert.match(run.text, /what is the failing test checking\?$/);

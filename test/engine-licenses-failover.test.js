@@ -69,11 +69,11 @@ test("a limited license hands the turn to the next selected license of the same 
 });
 
 test("a model pin survives a usage-limit pool move followed by a native model refusal", async () => {
-  fresh({ defaultCodexModel: "gpt-5.6-sol" });
+  fresh({ defaultCodexModel: "gpt-6.1-terra" });
   const second = signedInLicense("Model refusal seat");
   await setUser("U_LIC_MODEL_PIN", { name: "Model Pin", approved: true, isAdmin: false });
-  const entry = await channel("D_LIC_MODEL_PIN", "lic-model-pin", { model: "gpt-5.6", licensePool: [second.id] });
-  await setThreadModel(entry.slug, "2001.020", "gpt-5.6");
+  const entry = await channel("D_LIC_MODEL_PIN", "lic-model-pin", { model: "gpt-6.9-sol", licensePool: [second.id] });
+  await setThreadModel(entry.slug, "2001.020", "gpt-6.9-sol");
   const models = [];
   const notes = [];
   await assert.rejects(turn("D_LIC_MODEL_PIN", "U_LIC_MODEL_PIN", "CODEX_STUB_LIMIT_DEFAULT_LICENSE CODEX_STUB_NATIVE_MODEL_NOT_FOUND", "2001.020", {
@@ -82,10 +82,10 @@ test("a model pin survives a usage-limit pool move followed by a native model re
   }), (error) => {
     assert.match(error.message, /model is not supported when using Codex with a ChatGPT account/);
     assert.equal(error.details?.runtimePinned, true);
-    assert.equal(error.details?.pinnedModel, "gpt-5.6");
+    assert.equal(error.details?.pinnedModel, "gpt-6.9-sol");
     return true;
   });
-  assert.deepEqual(models, ["gpt-5.6", "gpt-5.6"]);
+  assert.deepEqual(models, ["gpt-6.9-sol", "gpt-6.9-sol"]);
   assert.ok(notes.every((note) => !note.includes("using gateway default")));
 });
 

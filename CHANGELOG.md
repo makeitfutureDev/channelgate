@@ -5,6 +5,15 @@
 - Added typed chat commands for one-off goals, persistent effort on GPT-6.3 Astra, read-only
   planning and instruction audits, usage and context diagnostics, isolated side questions and
   text-only conversation rewind. Send `@agent /help` for the shared command list.
+- Changed: older Codex and Claude models are retired and replaced by the current model of the
+  same family, at the same or a lower price: GPT-6.2 Astra and GPT-6 Astra → GPT-6.3 Astra;
+  GPT-6.1 Sol, GPT-6 Sol, GPT-5.6 and GPT-5.5 → GPT-6.2 Sol; GPT-5.6 Luna → GPT-6 Luna; Fable
+  5/5.1 → Fable 5.2; Opus 5 and 4.x → Opus 5.5; Sonnet 5 and 4.x → Sonnet 5.5; Haiku 4.5 → Haiku
+  5.5. A thread, conversation, gateway default, model shortcut or skill that named a retired model
+  runs on its successor from the next message, and the thread is told once. Model pickers no
+  longer offer retired models; Haiku 5.5 replaces Haiku 4.5. Provider licenses keep the model ids
+  their administrator entered. Every chat system and harness.
+- Added: default model shortcuts `:sonnet` (beside the original `:sonet`), `:haiku` and `:luna`.
 
 - Added: personal direct Gmail connections in Activity Settings, with Google OAuth sign-in,
   account aliases, read or manage access, automatic token refresh, reconnect/disconnect, and

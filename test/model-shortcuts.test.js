@@ -26,7 +26,7 @@ async function put(modelShortcuts, expectedStatus = 200) {
 
 test("fresh installs inherit supported family defaults without persisting version pins", () => {
   const defaults = getModelShortcuts();
-  assert.deepEqual(Object.keys(defaults).sort(), ["astra", "fable", "opus", "sol", "sonet", "terra"]);
+  assert.deepEqual(Object.keys(defaults).sort(), ["astra", "fable", "haiku", "luna", "opus", "sol", "sonet", "sonnet", "terra"]);
   assert.deepEqual(defaults.fable, { engine: "claude", model: "claude-fable-5-2" });
   assert.equal(defaults.sonet.engine, "claude");
   assert.match(defaults.sonet.model, /^claude-sonnet-/);
@@ -103,27 +103,27 @@ test("effort-only names map mid to medium and are reserved", () => {
 });
 
 test("settings save and expose valid engine/model mappings", async () => {
-  await put({ astra: { engine: "codex", model: "gpt-6-astra" }, opus: { engine: "claude", model: "claude-opus-5-5" } });
+  await put({ astra: { engine: "codex", model: "gpt-6.3-astra" }, opus: { engine: "claude", model: "claude-opus-5-5" } });
   assert.deepEqual(getModelShortcuts(), {
-    astra: { engine: "codex", model: "gpt-6-astra" },
+    astra: { engine: "codex", model: "gpt-6.3-astra" },
     opus: { engine: "claude", model: "claude-opus-5-5" },
   });
   assert.deepEqual(settingsForApi().modelShortcuts, getModelShortcuts());
-  await put({ astra: { engine: "codex", model: "gpt-5.6-sol" } });
-  assert.equal(getModelShortcuts().astra.model, "gpt-5.6-sol", "an admin can repoint the shortcut when models change");
+  await put({ astra: { engine: "codex", model: "gpt-6.1-terra" } });
+  assert.equal(getModelShortcuts().astra.model, "gpt-6.1-terra", "an admin can repoint the shortcut when models change");
   await put({});
   assert.deepEqual(getModelShortcuts(), {});
 });
 
 test("invalid shortcut saves leave the old mapping intact", async () => {
-  saveSettings({ modelShortcuts: { sol: { engine: "codex", model: "gpt-5.6-sol" } } });
+  saveSettings({ modelShortcuts: { sol: { engine: "codex", model: "gpt-6.2-sol" } } });
   for (const invalid of [
-    { "bad name": { engine: "codex", model: "gpt-5.6-sol" } },
-    { sol: { engine: "claude", model: "gpt-5.6-sol" } },
+    { "bad name": { engine: "codex", model: "gpt-6.2-sol" } },
+    { sol: { engine: "claude", model: "gpt-6.2-sol" } },
     { sol: { engine: "codex", model: "not a model" } },
-    { SOL: { engine: "codex", model: "gpt-5.6-sol" }, sol: { engine: "codex", model: "gpt-5.6-sol" } },
+    { SOL: { engine: "codex", model: "gpt-6.2-sol" }, sol: { engine: "codex", model: "gpt-6.2-sol" } },
   ]) {
     await put(invalid, 400);
-    assert.equal(getModelShortcuts().sol.model, "gpt-5.6-sol");
+    assert.equal(getModelShortcuts().sol.model, "gpt-6.2-sol");
   }
 });

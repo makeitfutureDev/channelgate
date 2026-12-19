@@ -27,6 +27,7 @@ import { foldRetiredConnectionLists, stripDeadFields } from "./dead-fields.js";
 import { CONNECTION_LIST_KEY, retiredConnectionLists } from "./connection-list.ts";
 import { logChannelPolicyChange } from "./channel-audit.js";
 import { isRetiredEngineId } from "../engines/retired.js";
+import { currentModel } from "../engines/retired-models.ts";
 import { coherentLicensePool } from "../engines/registry.js";
 import { emitConfigChange } from "./change-events.js";
 import { DEFAULT_PLATFORM, isPlatformId, platformFolderNames } from "../platforms/registry.js";
@@ -63,6 +64,11 @@ function stripRetiredChannelFields(meta) {
   if (isRetiredEngineId(record.engine)) {
     const { engine: _engine, model: _model, effort: _effort, ...rest } = record;
     record = rest;
+  }
+  // A default model the gateway retired (engines/retired-models.ts) reads, and is stored by the
+  // record's next write, as its successor; a provider license's own model ids are kept.
+  if (typeof record.model === "string" && record.model && currentModel(record.model, record.engine || "") !== record.model) {
+    record = { ...record, model: currentModel(record.model, record.engine || "") };
   }
   return record;
 }

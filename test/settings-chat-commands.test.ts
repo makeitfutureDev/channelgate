@@ -50,9 +50,9 @@ function signedInLicense(label: string): { id: string } {
   return license;
 }
 // Codex with three licenses: its own sign-in, "Work", and one an administrator labelled "channel".
-saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6-sol" });
+saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra" });
 const work = signedInLicense("Work"), labelledChannel = signedInLicense("channel");
-const CODEX_EFFORTS = effortsForModel("codex", "gpt-6-sol") as string[];
+const CODEX_EFFORTS = effortsForModel("codex", "gpt-6.1-terra") as string[];
 /** One license under another label for the length of `during`. */
 async function relabelled<T>(license: { id: string }, label: string, was: string, during: () => Promise<T>): Promise<T> {
   const rename = updateLicense as unknown as (id: string, input: { label: string }) => unknown;
@@ -87,13 +87,13 @@ test("the scope word: `channel` first, in any case, is always the scope; everyth
     ["high", ["thread", "high"]],
     ["default", ["thread", "default"]],
     ["any", ["thread", "any"]],
-    ["codex gpt-6-sol", ["thread", "codex gpt-6-sol"]],
+    ["codex gpt-6.1-terra", ["thread", "codex gpt-6.1-terra"]],
     ["channel", ["channel", ""]],
     ["  Channel  ", ["channel", ""]],
     ["CHANNEL high", ["channel", "high"]],
     ["channel default", ["channel", "default"]],
     ["channel any", ["channel", "any"]],
-    ["channel  codex   gpt-6-sol", ["channel", "codex   gpt-6-sol"]],
+    ["channel  codex   gpt-6.1-terra", ["channel", "codex   gpt-6.1-terra"]],
     ["channel Work, Spare", ["channel", "Work, Spare"]],
     // The word is the scope even where a license carries it as its name: what follows it is the value.
     ["channel channel", ["channel", "channel"]],
@@ -130,10 +130,10 @@ for (const intake of ["platform-ingest", "slack-pipeline"] as const) {
     // With the word: the conversation's default, through the audited channel write; another
     // session's pins are not reset, and a session without pins has nothing to name.
     const fresh = { sessionKey: "another" };
-    assert.deepEqual(await type(intake, at, "/model channel codex gpt-6-sol", fresh), { kind: "model-default-saved", selection: "Codex · Default sign-in", model: "gpt-6-sol", keeps: [] });
+    assert.deepEqual(await type(intake, at, "/model channel codex gpt-6.1-terra", fresh), { kind: "model-default-saved", selection: "Codex · Default sign-in", model: "gpt-6.1-terra", keeps: [] });
     assert.deepEqual(await type(intake, at, "/effort Channel max", fresh), { kind: "effort-default-saved", effort: "max", keeps: [] });
     assert.deepEqual(await type(intake, at, "/license channel any", fresh), { kind: "license-default-saved", selection: "Codex · any license", inherited: false, keeps: [] });
-    assert.deepEqual(await stored(at.slug), { engine: "codex", licensePool: "any", model: "gpt-6-sol", effort: "max" });
+    assert.deepEqual(await stored(at.slug), { engine: "codex", licensePool: "any", model: "gpt-6.1-terra", effort: "max" });
     assert.deepEqual(defaultAudits(at.slug), [[PEOPLE.member, "chat-command"], [PEOPLE.member, "chat-command"], [PEOPLE.member, "chat-command"]]);
     assert.deepEqual(threadRows(at.slug, "root"), { engine: work.id, model: "gpt-6.2-sol", effort: "high" }, "the other session keeps its pins");
     assert.deepEqual(threadRows(at.slug, "another"), {}, "a conversation default pins nothing");
@@ -178,11 +178,11 @@ test("a conversation default changed from inside a session applies to that sessi
 
   // A harness word alone picks the harness, with every license of it that is usable here. The
   // session it was typed in held its own harness, model and effort: all dropped, so it follows.
-  const model = await type("platform-ingest", at, "/model channel codex gpt-6-sol");
-  assert.deepEqual(model, { kind: "model-default-saved", selection: "Codex · Default sign-in, then Work, channel", model: "gpt-6-sol", keeps: [], session: { kind: "follows" } });
-  assert.equal(sessionCommandReplyText(model!), "Conversation default harness: Codex · Default sign-in, then Work, channel; model: gpt-6-sol. "
+  const model = await type("platform-ingest", at, "/model channel codex gpt-6.1-terra");
+  assert.deepEqual(model, { kind: "model-default-saved", selection: "Codex · Default sign-in, then Work, channel", model: "gpt-6.1-terra", keeps: [], session: { kind: "follows" } });
+  assert.equal(sessionCommandReplyText(model!), "Conversation default harness: Codex · Default sign-in, then Work, channel; model: gpt-6.1-terra. "
     + "This session’s own harness, license, model and effort were cleared: it follows the conversation’s default now.");
-  assert.equal(slackCommandReplyText(model!), "Conversation default harness: Codex · Default sign-in, then Work, channel; model: gpt-6-sol. "
+  assert.equal(slackCommandReplyText(model!), "Conversation default harness: Codex · Default sign-in, then Work, channel; model: gpt-6.1-terra. "
     + "This thread’s own harness, license, model and effort were cleared: it follows the conversation’s default now.");
   // The card and the dialog that replay `/model …` tell a session's change by this prefix: a
   // conversation's answer never starts with it.
@@ -200,8 +200,8 @@ test("a conversation default changed from inside a session applies to that sessi
   assert.deepEqual(effort, { kind: "effort-default-saved", effort: "low", keeps: [], session: { kind: "values" } });
   assert.equal(sessionCommandReplyText(effort!), "Conversation default effort: low. This session’s own model and effort were cleared: it follows the conversation’s default for them now.");
   assert.deepEqual(threadRows(at.slug, "root"), { engine: "claude" });
-  const named = await type("platform-ingest", at, "/model channel gpt-6-sol");
-  assert.deepEqual(named, { kind: "model-default-saved", selection: "Codex · Work", model: "gpt-6-sol", keeps: [{ setting: "harness", value: "Claude Code", why: "pin" }] });
+  const named = await type("platform-ingest", at, "/model channel gpt-6.1-terra");
+  assert.deepEqual(named, { kind: "model-default-saved", selection: "Codex · Work", model: "gpt-6.1-terra", keeps: [{ setting: "harness", value: "Claude Code", why: "pin" }] });
 
   // A session whose live engine session was started on another license than the default now
   // names is set to the new selection itself: unpinned it would stay where it started.
@@ -211,7 +211,7 @@ test("a conversation default changed from inside a session applies to that sessi
   assert.equal(slackCommandReplyText(moved!), "Conversation default license: Codex · Work. This thread was started on another license, so it is now set to Codex · Work itself and starts a fresh session there with its next message.");
   assert.deepEqual(threadRows(at.slug, "live"), { engine: work.id });
 
-  assert.deepEqual(await stored(at.slug), { engine: work.id, licensePool: "", model: "gpt-6-sol", effort: "low" });
+  assert.deepEqual(await stored(at.slug), { engine: work.id, licensePool: "", model: "gpt-6.1-terra", effort: "low" });
   // A session of the same conversation without pins follows the new default: nothing to name.
   assert.deepEqual(await type("platform-ingest", at, "/effort channel medium", { sessionKey: "unpinned" }), { kind: "effort-default-saved", effort: "medium", keeps: [] });
   assert.equal(sessionCommandReplyText({ kind: "effort-default-saved", effort: "medium", keeps: [] }), "Conversation default effort: medium.");
@@ -282,8 +282,8 @@ test("a model alone leaves a conversation that follows the gateway where it is: 
     // The model is judged against the license that runs, and an effort the conversation holds stays while it fits.
     assert.equal((await type("platform-ingest", at, "/model channel sonnet"))?.kind, "model-default-usage");
     assert.deepEqual(await type("platform-ingest", at, "/effort channel high"), { kind: "effort-default-saved", effort: "high", keeps: [] });
-    assert.deepEqual(await type("slack-pipeline", at, "/model channel gpt-6-sol"), { kind: "model-default-saved", selection: "Codex · any license", model: "gpt-6-sol", keeps: [] });
-    assert.deepEqual(await stored(at.slug), { ...untouched, model: "gpt-6-sol", effort: "high" });
+    assert.deepEqual(await type("slack-pipeline", at, "/model channel gpt-6.1-terra"), { kind: "model-default-saved", selection: "Codex · any license", model: "gpt-6.1-terra", keeps: [] });
+    assert.deepEqual(await stored(at.slug), { ...untouched, model: "gpt-6.1-terra", effort: "high" });
     assert.deepEqual(await type("platform-ingest", at, "/model channel default"), { kind: "model-default-saved", selection: "Codex · any license", model: "", keeps: [] });
     assert.deepEqual(await stored(at.slug), { ...untouched, effort: "high" });
     assert.deepEqual(changedKeys(), [["model"], ["effort"], ["model"], ["model"]]);
@@ -297,8 +297,8 @@ test("a model alone leaves a conversation that follows the gateway where it is: 
     assert.deepEqual(await type("platform-ingest", at, "/model channel codex gpt-6.2-sol"), { kind: "model-default-saved", selection: "Codex · any license", model: "gpt-6.2-sol", keeps: [] });
     assert.deepEqual(await stored(at.slug), { engine: "codex", licensePool: "any", model: "gpt-6.2-sol", effort: "high" });
     // From there a model alone keeps that selection, as before.
-    assert.deepEqual(await type("platform-ingest", at, "/model channel gpt-6-sol"), { kind: "model-default-saved", selection: "Codex · any license", model: "gpt-6-sol", keeps: [] });
-    assert.deepEqual(await stored(at.slug), { engine: "codex", licensePool: "any", model: "gpt-6-sol", effort: "high" });
+    assert.deepEqual(await type("platform-ingest", at, "/model channel gpt-6.1-terra"), { kind: "model-default-saved", selection: "Codex · any license", model: "gpt-6.1-terra", keeps: [] });
+    assert.deepEqual(await stored(at.slug), { engine: "codex", licensePool: "any", model: "gpt-6.1-terra", effort: "high" });
 
     // A direct message that follows a template is the same: the model becomes its own, the
     // license stays the template's.
@@ -423,7 +423,7 @@ test("Slack `@agent /license any`, `/effort` and `/model` with text in a thread 
   assert.equal(threadRows(at.slug, thread).effort, undefined, "the thread's own effort was dropped: it follows the default");
   // A thread without pins has nothing to name.
   const other = nextTs();
-  assert.deepEqual(await said("/model channel codex gpt-6-sol", other), [{ text: "Conversation default harness: Codex · Default sign-in; model: gpt-6-sol.", thread: other, blocks: false }]);
+  assert.deepEqual(await said("/model channel codex gpt-6.1-terra", other), [{ text: "Conversation default harness: Codex · Default sign-in; model: gpt-6.1-terra.", thread: other, blocks: false }]);
 
   // A refusal reads as on every chat system; the retired /engine keeps its pointer.
   // (The thread's own model was dropped with its effort above: the list is the one of the model it follows now.)

@@ -21,7 +21,7 @@ test('admin channel and DM saves cannot replace a runtime with an unconfigured p
   for (const isDM of [false, true]) {
     const id = isDM ? 'D_PROVIDER_SAVE' : 'C_PROVIDER_SAVE';
     const entry = await upsertChannelEntry(id, { name: id, isDM, type: isDM ? 'im' : 'channel' });
-    await saveChannelMeta(entry.slug, { channelId: id, name: id, isDM, template: 'custom', engine: 'codex', model: 'gpt-6-sol' });
+    await saveChannelMeta(entry.slug, { channelId: id, name: id, isDM, template: 'custom', engine: 'codex', model: 'gpt-6.1-terra' });
     const response = await fetch(`${base}/${isDM ? `dms/${id}` : `channels/${id}/meta`}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ engine: 'qwen-eu' }) });
     assert.equal(response.status, 400);
     assert.match((await response.json()).error, /not configured/);
@@ -36,7 +36,7 @@ test('a provider directive rejects missing credentials, keeps pins, and succeeds
   const entry = await upsertChannelEntry(id, { name: id, isDM: true, type: 'im' });
   await saveChannelMeta(entry.slug, { channelId: id, name: id, isDM: true, type: 'im', template: 'custom', engine: 'claude', access: 'approved' });
   await setThreadEngine(entry.slug, thread, 'codex');
-  await setThreadModel(entry.slug, thread, 'gpt-6-sol');
+  await setThreadModel(entry.slug, thread, 'gpt-6.1-terra');
   const posted = [], ok = async () => ({ ok: true });
   const client = { chat: { postMessage: async message => { posted.push(message); return { ok: true, ts: '1800000001.112233' }; }, postEphemeral: ok, update: ok },
     users: { info: async () => ({ user: { id: user, real_name: 'Fixture admin' } }) },
@@ -45,7 +45,7 @@ test('a provider directive rejects missing credentials, keeps pins, and succeeds
   await send('1800000002.112233');
   assert.match(posted.at(-1).text, /not configured/);
   assert.equal(await getThreadEngine(entry.slug, thread), 'codex');
-  assert.equal(await getThreadModel(entry.slug, thread), 'gpt-6-sol');
+  assert.equal(await getThreadModel(entry.slug, thread), 'gpt-6.1-terra');
   saveSettings({ qwenEuApiKey: 'fixture-eu-provider-key', qwenEuBaseUrl: 'https://workspace.example/apps/anthropic' });
   await send('1800000003.112233');
   assert.match(posted.at(-1).text, /now uses.*Qwen EU/);

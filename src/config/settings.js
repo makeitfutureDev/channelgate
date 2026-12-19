@@ -12,6 +12,7 @@ import { withOneConnectionList } from "./connection-list.ts";
 import { ENGINE_IDS, adapterOr, gatewayDefaultHarnessRefusal, harnessOf, isGatewayWideLicense, isLicenseTemplate, isRemovedLicense, modelsForEngine, syncLicenseAdapters, utilityTurnOf } from "../engines/registry.js";
 // Value-only (read at call time); the registry above has already loaded it.
 import { AGY_UTILITY_TURN } from "../engines/utility-turn.ts";
+import { currentModel } from "../engines/retired-models.ts";
 import { builtinLicenseName, licenseChannelOf, licenseRecords, setBuiltinLicenseState } from "../engines/license-state.js";
 // Value-only import (the default endpoint constant). qwen.js reads settings LAZILY, so this
 // direction carries no cycle.
@@ -572,6 +573,11 @@ export function getEnginePool() {
 // (what `/model` in an interactive Claude Code session writes to ~/.claude/settings.json). Empty =
 // no flag, i.e. the CLI's own default — the pre-existing (leaky) behavior, kept as the fallback.
 export function getDefaultModel(engine) {
+  // A default naming a model the gateway retired reads as its successor (engines/retired-models.ts).
+  return currentModel(storedDefaultModel(engine), engine);
+}
+// The gateway default as stored, before a retired id is read as its successor.
+export function storedDefaultModel(engine) {
   const s = getSettings();
   // Per-engine default model, looked up by the adapter's settings key rather than a binary
   // ternary that would silently hand a third engine Claude's default. A license with no default
@@ -597,7 +603,9 @@ export function getDefaultEffort(engine) {
 }
 
 export function getModelShortcuts() {
-  return modelShortcutsFromSettings(getSettings(), { claude: modelsForEngine("claude"), codex: modelsForEngine("codex") });
+  // A saved shortcut naming a model the gateway retired points at its successor.
+  const shortcuts = modelShortcutsFromSettings(getSettings(), { claude: modelsForEngine("claude"), codex: modelsForEngine("codex") });
+  return Object.fromEntries(Object.entries(shortcuts).map(([name, target]) => [name, { ...target, model: currentModel(target.model, target.engine) }]));
 }
 
 // Cross-engine failover: when the engine driving a turn fails with an authentication or
@@ -905,7 +913,7 @@ export function getUtilityTurnModel(engine) {
   const turn = utilityTurnOf(engine);
   if (!turn) return "";
   const v = getSettings()[turn.modelKey];
-  return typeof v === "string" && v.trim() ? v.trim() : turn.model;
+  return typeof v === "string" && v.trim() ? currentModel(v.trim(), engine) : turn.model;
 }
 // Antigravity's review model: no adapter of the harness itself declares the turn (the template is
 // license-only), so the setting is read here, its default from the one declaration every
@@ -1067,6 +1075,9 @@ export const DEFAULT_CLAUDE_RATES = {
   "claude-sonnet-5": { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.2, output: 10 },
   "claude-sonnet-4-6": { input: 3, cacheWrite5m: 3.75, cacheWrite1h: 6, cacheRead: 0.3, output: 15 },
   "claude-sonnet-4-5": { input: 3, cacheWrite5m: 3.75, cacheWrite1h: 6, cacheRead: 0.3, output: 15 },
+  // Haiku 5.5: platform.claude.com/docs/en/about-claude/pricing, verified 2026-12-19 (prompts up
+  // to 100K tokens; a longer prompt bills 5x, which this flat table does not model).
+  "claude-haiku-5-5": { input: 0.1, cacheWrite5m: 0.125, cacheWrite1h: 0.2, cacheRead: 0.01, output: 0.5 },
   "claude-haiku-4-5": { input: 1, cacheWrite5m: 1.25, cacheWrite1h: 2, cacheRead: 0.1, output: 5 },
   "claude-haiku-3-5": { input: 0.8, cacheWrite5m: 1, cacheWrite1h: 1.6, cacheRead: 0.08, output: 4 },
 };

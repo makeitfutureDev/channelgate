@@ -40,7 +40,7 @@ const skillOf = (model, extra = {}) => ({ slug: "triage", name: "triage", meta: 
 // ── The declaration ───────────────────────────────────────────────────────────────────────────
 
 test("skillModelPreference reads `model:` and derives the engine; anything unusable is ignored", () => {
-  assert.deepEqual(skillModelPreference(skillOf("gpt-6.1-sol")), { model: "gpt-6.1-sol", engine: "codex" });
+  assert.deepEqual(skillModelPreference(skillOf("gpt-6.1-terra")), { model: "gpt-6.1-terra", engine: "codex" });
   assert.deepEqual(skillModelPreference(skillOf(" Claude-Sonnet-5-5 ")), { model: "claude-sonnet-5-5", engine: "claude" });
   assert.deepEqual(skillModelPreference(skillOf("sonnet")), { model: "sonnet", engine: "claude" });
   assert.equal(skillModelPreference(skillOf("")), null);
@@ -94,7 +94,7 @@ test("setSkillModelFrontmatter sets, replaces, clears and validates the model li
   const base = "---\nname: triage\ndescription: Triage mail\ntags: [a]\n---\n\n# triage\n";
   assert.equal(setSkillModelFrontmatter(base, "Sonnet"), "---\nname: triage\ndescription: Triage mail\ntags: [a]\nmodel: sonnet\n---\n\n# triage\n");
   const withModel = "---\nname: triage\nmodel: opus\ndescription: Triage mail\n---\nbody\n";
-  assert.equal(setSkillModelFrontmatter(withModel, "gpt-6.1-sol"), "---\nname: triage\nmodel: gpt-6.1-sol\ndescription: Triage mail\n---\nbody\n", "replaced in place");
+  assert.equal(setSkillModelFrontmatter(withModel, "gpt-6.1-terra"), "---\nname: triage\nmodel: gpt-6.1-terra\ndescription: Triage mail\n---\nbody\n", "replaced in place");
   assert.equal(setSkillModelFrontmatter(withModel, ""), "---\nname: triage\ndescription: Triage mail\n---\nbody\n", "an empty model removes the line");
   assert.equal(setSkillModelFrontmatter(base, ""), base, "clearing an absent line changes nothing");
   assert.equal(setSkillModelFrontmatter("# bare\n", "sonnet"), "---\nmodel: sonnet\n---\n\n# bare\n", "no frontmatter → a minimal header");
@@ -122,11 +122,11 @@ test("skill create and update take an optional model that writes the frontmatter
   assert.equal(catalog.getSkill("swap-refused"), null);
   // A model-only update rewrites just the frontmatter and keeps every other file.
   catalog.putSkillRevision({ files: [md("Swap Authored", "a skill created with a model", "model: sonnet\n"), { path: "references/a.md", content: "A" }], ownerKind: "local" });
-  const updated = await tools.get("skill")({ action: "update", skill: "swap-authored", model: "gpt-6.1-sol" });
+  const updated = await tools.get("skill")({ action: "update", skill: "swap-authored", model: "gpt-6.1-terra" });
   assert.match(updated.content[0].text, /is now revision/);
-  assert.match(skillMd("swap-authored"), /\nmodel: gpt-6.1-sol\n---/);
-  assert.match((await tools.get("skill_catalog")({ action: "info", skill: "swap-authored" })).content[0].text, /preferred model: gpt-6\.1-sol/);
-  assert.match((await tools.get("skill_catalog")({ action: "list", query: "swap-authored" })).content[0].text, /prefers gpt-6\.1-sol/);
+  assert.match(skillMd("swap-authored"), /\nmodel: gpt-6.1-terra\n---/);
+  assert.match((await tools.get("skill_catalog")({ action: "info", skill: "swap-authored" })).content[0].text, /preferred model: gpt-6\.1-terra/);
+  assert.match((await tools.get("skill_catalog")({ action: "list", query: "swap-authored" })).content[0].text, /prefers gpt-6\.1-terra/);
   assert.equal(catalog.revisionFiles(catalog.effectiveRevisionFor(catalog.getSkill("swap-authored")).id).length, 2, "the reference file survived a model-only update");
   const cleared = await tools.get("skill")({ action: "update", skill: "swap-authored", model: "" });
   assert.match(cleared.content[0].text, /is now revision/);
@@ -148,10 +148,10 @@ test("decideSkillSwap: inline when possible, delegate across engines, never over
   assert.equal(decideSkillSwap({ ...base, model: "Sonnet", skill: skillOf("sonnet") }).reason, "already");
   assert.deepEqual(decideSkillSwap({ ...base, skill: skillOf("sonnet") }), { slug: "triage", model: "sonnet", engine: "claude", action: "inline", reason: "same-engine" });
   assert.equal(decideSkillSwap({ ...base, swapped: true, skill: skillOf("sonnet") }).action, "subagent");
-  assert.deepEqual(decideSkillSwap({ ...base, skill: skillOf("gpt-6.1-sol") }), { slug: "triage", model: "gpt-6.1-sol", engine: "codex", action: "delegate", reason: "other-engine" });
-  assert.equal(decideSkillSwap({ ...base, engineAvailable: () => false, skill: skillOf("gpt-6.1-sol") }).reason, "engine-unavailable");
+  assert.deepEqual(decideSkillSwap({ ...base, skill: skillOf("gpt-6.1-terra") }), { slug: "triage", model: "gpt-6.1-terra", engine: "codex", action: "delegate", reason: "other-engine" });
+  assert.equal(decideSkillSwap({ ...base, engineAvailable: () => false, skill: skillOf("gpt-6.1-terra") }).reason, "engine-unavailable");
   // The pin outranks even a cross-engine preference: nothing is delegated around a person's choice.
-  assert.equal(decideSkillSwap({ ...base, pinned: true, skill: skillOf("gpt-6.1-sol") }).action, "none");
+  assert.equal(decideSkillSwap({ ...base, pinned: true, skill: skillOf("gpt-6.1-terra") }).action, "none");
 });
 
 test("skillSwapReply tells the model exactly what to do in every branch", () => {
@@ -159,8 +159,8 @@ test("skillSwapReply tells the model exactly what to do in every branch", () => 
   const inline = skillSwapReply({ action: "inline", slug: "triage", model: "sonnet", engine: "claude" }, { engineLabel: label });
   assert.match(inline, /STOP NOW/);
   assert.match(inline, /sonnet \(Claude\)/);
-  const delegate = skillSwapReply({ action: "delegate", slug: "triage", model: "gpt-6.1-sol", engine: "codex" }, { engineLabel: label });
-  assert.match(delegate, /run_agent_in_background with engine "codex", model "gpt-6.1-sol"/);
+  const delegate = skillSwapReply({ action: "delegate", slug: "triage", model: "gpt-6.1-terra", engine: "codex" }, { engineLabel: label });
+  assert.match(delegate, /run_agent_in_background with engine "codex", model "gpt-6.1-terra"/);
   assert.match(skillSwapReply({ action: "subagent", slug: "triage", model: "sonnet" }, { currentModel: "opus" }), /Continue on the current model \(opus\).*subagent using model sonnet/);
   for (const [reason, pattern] of [
     ["unknown-skill", /No skill named/], ["no-preference", /declares no preferred model/], ["disabled", /swapping is OFF/],

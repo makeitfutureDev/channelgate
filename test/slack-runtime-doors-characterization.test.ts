@@ -144,7 +144,7 @@ function slack() {
 
 const settings = (extra: Record<string, unknown> = {}) => saveSettings({
   engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true,
-  memoryReviewEvery: 0, modelShortcuts: { sol: { engine: "codex", model: "gpt-6.1-sol" }, opus: { engine: "claude", model: "claude-opus-5-5" } }, ...extra,
+  memoryReviewEvery: 0, modelShortcuts: { sol: { engine: "codex", model: "gpt-6.1-terra" }, opus: { engine: "claude", model: "claude-opus-5-5" } }, ...extra,
 });
 const jwt = () => `${Buffer.from('{"alg":"RS256"}').toString("base64url")}.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 864000, "https://api.openai.com/auth": { chatgpt_plan_type: "business", chatgpt_account_id: "rtd" } })).toString("base64url")}.fixture`;
 // Two more Codex licenses beside the default sign-in, signed in.

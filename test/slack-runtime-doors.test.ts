@@ -63,11 +63,11 @@ const admitClicker = (client: unknown, channelId: string, slug: string, userId: 
 };
 
 test("what a door resolved is handed to the layer whole, as values only code can make", () => {
-  const changes = resolvedChanges({ selection: { engine: "codex-lic-0a1b2c3d", licensePool: "any" }, model: "gpt-6-sol", effort: "" });
+  const changes = resolvedChanges({ selection: { engine: "codex-lic-0a1b2c3d", licensePool: "any" }, model: "gpt-6.1-terra", effort: "" });
   assert.deepEqual(changes.map((change: any) => change.key), [RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT]);
   assert.ok(changes.every((change: any) => change.value instanceof DoorResolved));
   // The selection is one value: its license is not split from "any" on the way.
-  assert.deepEqual(changes.map((change: any) => change.value.value), [{ engine: "codex-lic-0a1b2c3d", licensePool: "any" }, "gpt-6-sol", ""]);
+  assert.deepEqual(changes.map((change: any) => change.value.value), [{ engine: "codex-lic-0a1b2c3d", licensePool: "any" }, "gpt-6.1-terra", ""]);
   // Only what the pick names is handed over; no license means no pool either.
   assert.deepEqual(resolvedChanges({}), []);
   assert.deepEqual(resolvedChanges({ model: "haiku" }).map((change: any) => change.key), [RUNTIME_MODEL]);
@@ -116,15 +116,15 @@ test("a model or an effort picked on a thread whose pin was switched off since i
   await pins.setThreadEffort(entry.slug, thread, "high");
   switchOff("codex");
   // The doors check a license only when a pick names one; these name none.
-  await storeSlackRuntime(slackRuntimeDoor("wizard", { actor: ADMIN, admission: admitted }), at, { model: "gpt-6-sol" });
-  assert.deepEqual(await pinOf(entry.slug, thread), ["codex", "gpt-6-sol", "high"]);
+  await storeSlackRuntime(slackRuntimeDoor("wizard", { actor: ADMIN, admission: admitted }), at, { model: "gpt-6.1-terra" });
+  assert.deepEqual(await pinOf(entry.slug, thread), ["codex", "gpt-6.1-terra", "high"]);
   await storeSlackRuntime(slackRuntimeDoor("settings", { actor: ADMIN, admission: admitted }), at, { model: "", effort: "low" });
   assert.deepEqual(await pinOf(entry.slug, thread), ["codex", "", "low"]);
   // Leaving the pin is never refused because of the license being left.
   await storeSlackRuntime(slackRuntimeDoor("wizard", { actor: ADMIN, admission: admitted }), at, { selection: { engine: "", licensePool: "" }, model: "", effort: "" });
   assert.deepEqual(await pinOf(entry.slug, thread), ["", "", ""]);
   // The conversation's default the same way: "Use defaults" on a harness that was switched off.
-  await store.saveChannelMeta(entry.slug, { ...meta, engine: "codex", model: "gpt-6-sol", effort: "high" });
+  await store.saveChannelMeta(entry.slug, { ...meta, engine: "codex", model: "gpt-6.1-terra", effort: "high" });
   const stored = await store.getChannelMeta(entry.slug);
   await storeSlackRuntime(slackRuntimeDoor("wizard", { actor: ADMIN, admission: admitted }), { scope: "channel", channelId: "C_RD_OFF", slug: entry.slug, meta: stored }, { selection: { engine: "", licensePool: "" }, model: "", effort: "" });
   const after = await store.getChannelMeta(entry.slug);
@@ -172,7 +172,7 @@ test("a Settings click lists the conversation's members once more, right before 
   members = [ADMIN, MEMBER];
   const from = mark();
   await Promise.all([
-    slackApp.applyThreadRuntimeSelection({ entry, meta, state, actorId: MEMBER, field: "model", value: "gpt-6-sol", admission: await click() }),
+    slackApp.applyThreadRuntimeSelection({ entry, meta, state, actorId: MEMBER, field: "model", value: "gpt-6.1-terra", admission: await click() }),
     slackApp.applyThreadRuntimeSelection({ entry, meta, state, actorId: MEMBER, field: "effort", value: "high", admission: await click() }),
   ]);
   assert.equal(await pins.getThreadEngine(entry.slug, thread), "codex");

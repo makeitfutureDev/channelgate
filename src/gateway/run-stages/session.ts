@@ -11,11 +11,11 @@ import { takeFollowDefault } from "../default-license.ts";
 import { resolveSession, resetSession, getSession, getSessionEngine, getSessionRuntime, saveSession, promoteFallbackSession, sessionGeneration, dropMintedSession } from "../sessions.js";
 import { carrySession } from "../session-carry.js";
 import { abortPooled } from "../../engines/session-pool.js";
-import { adapterFor, engineSupports, fallbackTargets, harnessOf, modelBelongsToEngine, effortBelongsToModel, fallbackEffortFor } from "../../engines/registry.js";
-import { getDefaultModel, getDefaultEffort, isEngineEnabled, ENGINES } from "../../config/settings.js";
+import { adapterFor, currentModelFor, engineSupports, fallbackTargets, harnessOf, modelBelongsToEngine, effortBelongsToModel, fallbackEffortFor } from "../../engines/registry.js";
+import { getDefaultModel, getDefaultEffort, isEngineEnabled, ENGINES, storedDefaultModel } from "../../config/settings.js";
 import { claudeTokenFingerprint } from "../claude-token-relay.js";
-import { getThreadModel, getThreadEffort, getThreadSkillModel } from "../thread-engine.js";
-import { getChannelMeta } from "../../config/store.js";
+import { getThreadModel, getThreadEffort, getThreadSkillModel, markRetiredModelNoted, storedThreadModels } from "../thread-engine.js";
+import { channelMetaRow, getChannelMeta } from "../../config/store.js";
 import { turnRuntimeFacts } from "../runtime-provenance.ts";
 import { apiRunEffortRefusal } from "../api-run-effort.ts";
 import { licensePoolCandidates } from "../license-pool.js";
@@ -189,7 +189,13 @@ export async function resolveModel(ctx: AfterSession): Promise<ModelFacts> {
   // harness must never reach the CLI flags — it would break every turn. The first candidate in
   // precedence order that actually belongs to this engine wins; none → "" (the CLI's own default).
   const gatewayDefaultModel = getDefaultModel(engine);
-  const model: string = [threadModel, threadSkillModel, meta.model, gatewayDefaultModel].find((m) => m && modelBelongsToEngine(m, engine)) || "";
+  // A model the gateway retired runs as its successor whichever layer named it — a per-run API
+  // override merged into `meta` included (engines/retired-models.ts; the stored layers already
+  // read that way).
+  const layers = [threadModel, threadSkillModel, meta.model, gatewayDefaultModel].map((m) => (m ? currentModelFor(m, engine) : m));
+  const chosen = layers.findIndex((m) => m && modelBelongsToEngine(m, engine));
+  const model: string = chosen < 0 ? "" : layers[chosen];
+  const retiredModelNote = chosen < 0 ? "" : retiredModelNoteFor({ slug: entry.slug, threadKey, engine, layer: chosen, model, apiModel: overrides?.model || "" });
   const gatewayDefaultEffort = getDefaultEffort(engine);
   const goal = workIntent(ctx.chatInput)?.goal;
   const goalEffort = (selectedModel: string) => goal && supportsPersistentEffort(harnessOf(engine), selectedModel);
@@ -219,7 +225,22 @@ export async function resolveModel(ctx: AfterSession): Promise<ModelFacts> {
     engine, model, effort: effortForModel(model), gatewayDefault: { model: gatewayDefaultModel, effort: gatewayDefaultEffort },
     skillModel: model && model === threadSkillModel && model !== threadModel ? model : "",
   });
-  return { threadModel, threadEffort, threadSkillModel, gatewayDefaultModel, model, gatewayDefaultEffort, effortForModel, runtimeFacts };
+  return { threadModel, threadEffort, threadSkillModel, gatewayDefaultModel, model, gatewayDefaultEffort, effortForModel, runtimeFacts, retiredModelNote };
+}
+
+// The one sentence a thread gets when the model it would have run on was retired
+// (engines/retired-models.ts) and its successor answers instead: said once per thread and retired
+// model, whichever layer named it (the thread's pin, its skill model, the conversation's default or
+// a per-run API override, the gateway default). "" when the chosen model was stored as it runs.
+function retiredModelNoteFor({ slug, threadKey, engine, layer, model, apiModel }: { slug: string; threadKey: string; engine: string; layer: number; model: string; apiModel: string }): string {
+  const stored = storedThreadModels(slug, threadKey);
+  const storedMeta = (): string => {
+    try { return String(JSON.parse(channelMetaRow(slug)?.data || "{}")?.model || ""); } catch { return ""; }
+  };
+  const raw = [apiModel ? "" : stored.model, stored.skillModel, apiModel || storedMeta(), storedDefaultModel(engine)][layer] || "";
+  if (!raw || raw === model || currentModelFor(raw, engine) !== model || stored.noted === raw) return "";
+  markRetiredModelNoted(slug, threadKey, raw);
+  return `ℹ️ _${raw} was retired — this thread now runs on ${model}._\n\n`;
 }
 
 /**

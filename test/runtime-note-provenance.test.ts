@@ -32,7 +32,7 @@ type Loose = Record<string, unknown>;
 type Facts = Awaited<ReturnType<typeof turnRuntimeFacts>>;
 const mint = saveSession as unknown as (slug: string, key: string, id: string, engine: string) => Promise<unknown>;
 const reset = (extra: Loose = {}) => saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true,
-  defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6-sol", defaultClaudeEffort: "", defaultCodexEffort: "", ...extra });
+  defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra", defaultClaudeEffort: "", defaultCodexEffort: "", ...extra });
 const KEY = "1700000000.000100";
 const member = () => fx.doorOf("menu", fx.person(fx.PEOPLE.member));
 test.before(async () => { await fx.seedPeople(); });
@@ -110,7 +110,7 @@ test("a thread whose pin was cleared keeps the harness its session started on: s
   await mint(at.slug, at.sessionKey, "session-started-on-codex", "codex");
   await setThreadEngine(at.slug, at.sessionKey, "codex");
   await setThreadEngine(at.slug, at.sessionKey, "");
-  const facts = await factsOf(at, {}, { gatewayDefault: { model: "gpt-6-sol", effort: "" } });
+  const facts = await factsOf(at, {}, { gatewayDefault: { model: "gpt-6.1-terra", effort: "" } });
   assert.equal(facts.layer!.engine.effective, "codex");
   const sources = ownAttempt(facts)!;
   assert.equal(sources.engine, "session");
@@ -152,7 +152,7 @@ test("a takeover or a license move runs on no setting's engine; what moved with 
   const at = await conversation({ engine: "claude", model: "opus", effort: "high" });
   const facts = await factsOf(at);
   // The other harness takes the turn over: engine, model and effort all moved.
-  assert.deepEqual(attemptSources(facts, { engine: "codex", model: "gpt-6-sol", effort: "medium" }), { engine: "failover", model: "failover", effort: "failover" });
+  assert.deepEqual(attemptSources(facts, { engine: "codex", model: "gpt-6.1-terra", effort: "medium" }), { engine: "failover", model: "failover", effort: "failover" });
   // Another license of the same harness serving the same model and effort: only the engine moved.
   assert.deepEqual(attemptSources(facts, { engine: "claude-lic-0000abcd", model: "opus", effort: "high" }), { engine: "failover", model: "conversation", effort: "conversation" });
   // A recovery retry of the turn's own license on a model no setting names.
@@ -228,7 +228,7 @@ const sentenceOf = (note: string): string => (note.match(SENTENCE) ?? [])[1] ?? 
 
 test("one origin that differs is said first, apart from the two that agree", () => {
   // AGENT-SETTINGS-01's live shape: the conversation sets the harness, the gateway the rest.
-  const note = runtimeIdentityPreamble({ engine: "codex", model: "gpt-6-sol", effort: "high", fresh: false, setBy: { engine: "conversation", model: "gateway default", effort: "gateway default" } });
+  const note = runtimeIdentityPreamble({ engine: "codex", model: "gpt-6.1-terra", effort: "high", fresh: false, setBy: { engine: "conversation", model: "gateway default", effort: "gateway default" } });
   assert.equal(sentenceOf(note), "Where each comes from: the harness (codex) is this conversation's own setting; the model and the effort are the gateway default.");
   // The JSON facts stay as they were.
   assert.match(note, /"set_by":\{"engine":"conversation","model":"gateway default","effort":"gateway default"\}\}\n/);
@@ -255,7 +255,7 @@ test("a session kept on the harness it started on names what a new session here 
   // The person clears the thread's own harness (THREAD-RESET-READBACK-01 step 2).
   const cleared = await changeSettings({ scope: "thread", target: { channelId: at.channelId, slug: at.slug, sessionKey: at.sessionKey }, changes: [{ key: RUNTIME_HARNESS, value: "" }] }, member());
   assert.ok(cleared.ok, JSON.stringify(cleared));
-  const facts = await factsOf(at, {}, { gatewayDefault: { model: "gpt-6-sol", effort: "" } });
+  const facts = await factsOf(at, {}, { gatewayDefault: { model: "gpt-6.1-terra", effort: "" } });
   const sources = ownAttempt(facts)!;
   assert.equal(sources.engine, "session");
   const keeps = newSessionStart(facts, sources);

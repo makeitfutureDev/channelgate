@@ -29,7 +29,7 @@ const { SETTING_PLAN_TTL_MS, voiceSettingsRule, voiceSettingKeys, voiceSettingsT
 const fx = await import("./fixtures/settings-fixture.ts");
 
 type Loose = Record<string, any>;
-saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6-sol" });
+saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra" });
 
 const CALLER = "U_MINE", OTHER = "U_OTHER";
 const CHANNEL = "C_WORK", THREAD = "55.000001", SECOND = "66.000001";
@@ -175,10 +175,10 @@ test("read_settings answers with one sentence naming harness, model and effort a
   assert.equal(Object.keys(plain)[0], "say");
   // A thread of its own on Codex: the harness's display name and the model's display label, not their ids.
   const { changeThreadRuntime } = await load("../src/gateway/thread-engine.js");
-  changeThreadRuntime(f.entry.slug, THREAD, () => ({ engine: "codex", model: "gpt-6-sol", effort: "high" }));
+  changeThreadRuntime(f.entry.slug, THREAD, () => ({ engine: "codex", model: "gpt-6.1-terra", effort: "high" }));
   const codex = await f.tool("read_settings");
-  const label = (codex.settings as Loose[]).find((item) => item.setting === RUNTIME_MODEL)!.choices.find((choice: string) => choice.endsWith("(gpt-6-sol)")).replace(" (gpt-6-sol)", "");
-  assert.notEqual(label, "gpt-6-sol");
+  const label = (codex.settings as Loose[]).find((item) => item.setting === RUNTIME_MODEL)!.choices.find((choice: string) => choice.endsWith("(gpt-6.1-terra)")).replace(" (gpt-6.1-terra)", "");
+  assert.notEqual(label, "gpt-6.1-terra");
   assert.equal(codex.say, `This thread runs on harness Codex, model ${label}, effort high.`);
   // The conversation's default, asked for by scope, is said as the conversation's.
   assert.match((await f.tool("read_settings", { scope: "conversation" })).say, /^This conversation's default is harness Claude Code \(default from the gateway\), model .+, effort default \(follows the gateway\)\.$/);

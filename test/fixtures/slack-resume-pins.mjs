@@ -45,14 +45,14 @@ try {
   const named = (value) => JSON.parse(JSON.stringify(value).replaceAll(work, "<work>").replaceAll(second, "<second>"));
   // [the license the session belongs to, the thread's pin before the command, licenses switched off since]
   const cases = [
-    ["claude", { engine: "codex", model: "gpt-6.1-sol", effort: "low" }],
+    ["claude", { engine: "codex", model: "gpt-6.1-terra", effort: "low" }],
     ["claude", { engine: "claude", model: "claude-opus-5-5", effort: "high" }],
     ["codex", { engine: "claude", model: "claude-opus-5-5", effort: "high" }],
     ["codex", { engine: "", model: "", effort: "" }],
-    [work, { engine: work, licensePool: "any", model: "gpt-6.1-sol", effort: "low" }],
+    [work, { engine: work, licensePool: "any", model: "gpt-6.1-terra", effort: "low" }],
     [work, { engine: work, licensePool: [second], model: "", effort: "" }],
     [work, { engine: work, licensePool: [second], model: "", effort: "" }, [second]],
-    [work, { engine: "codex", licensePool: [work, second], model: "gpt-6.1-sol", effort: "" }],
+    [work, { engine: "codex", licensePool: [work, second], model: "gpt-6.1-terra", effort: "" }],
     ["codex", { engine: work, licensePool: "any", model: "", effort: "high" }],
   ];
   for (const [index, [license, before, off = []]] of cases.entries()) {

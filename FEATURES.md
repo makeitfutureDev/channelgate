@@ -15128,9 +15128,11 @@ control-plane status.
 
 ## Gateway model shortcuts
 
-New installations inherit `:astra`, `:sol`, `:terra`, `:fable`, `:opus` and `:sonet` from the
-engine model catalogs. Each resolves to the numerically newest stable version of its family,
-including Sonnet 5.5 and GPT-6.1 Sol when offered by the catalog. Live Codex discovery can advance
+New installations inherit `:astra`, `:sol`, `:terra`, `:luna`, `:fable`, `:opus`, `:sonnet`
+(also spelled `:sonet`, the original name) and `:haiku` from the engine model catalogs. Each
+resolves to the numerically newest stable version of its family offered by the catalog (today
+GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna, Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku
+5.5). A saved shortcut that names a retired model selects its successor (see "Retired models"). Live Codex discovery can advance
 these defaults; Claude uses the curated supported catalog shipped with the gateway. Missing
 families are omitted instead of guessed. A stored shortcut map, including an intentionally empty
 map, is preserved exactly. Saving unrelated settings keeps inherited defaults; editing the shortcut
@@ -21664,3 +21666,35 @@ only; Personal mode refuses as before.
 - `references/questions.md` defines "form" ("formular", survey, questionnaire, "give me questions
   to answer") as a real `ask_questions` card, never Block Kit JSON, a code sample or a Slack List,
   and the SKILL.md routing table points form requests there.
+
+## Retired models (0.7.3, 2026-12-19)
+
+The gateway no longer offers older models that a current model of the same family replaces at
+the same or a lower price. One table, `src/engines/retired-models.ts`, names each retired id and
+its successor:
+
+- Codex: GPT-6.2 Astra and GPT-6 Astra → GPT-6.3 Astra; GPT-6.1 Sol, GPT-6 Sol, GPT-5.6 (Sol and
+  Terra) and GPT-5.5 → GPT-6.2 Sol; GPT-5.6 Luna → GPT-6 Luna. The Codex models offered are
+  GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna and the `codex` family default.
+- Claude Code: Fable 5 and 5.1 → Fable 5.2; Opus 5, 4.8, 4.7, 4.6, 4.5 and 4.1 → Opus 5.5;
+  Sonnet 5, 4.6 and 4.5 → Sonnet 5.5; Haiku 4.5 and 3.5 → Haiku 5.5. Haiku 5.5 replaces Haiku 4.5
+  in every model picker. Aliases (`opus`, `sonnet`, `haiku`, `fable`) are Claude Code's own and
+  are left alone, and so are the Mythos models.
+
+A stored value naming a retired model reads as its successor wherever it is stored: a thread's
+pin, a skill's preferred model and a thread's skill model, a conversation's default (stored as the
+successor by its next save), the gateway default of each harness and license, a model shortcut,
+the memory reviewer's model and a per-run API override. So a thread pinned to GPT-6 Astra runs on
+GPT-6.3 Astra from its next message, and `/model`, the settings pages and `list_settings` show
+GPT-6.3 Astra. The first reply that runs on a successor starts with one line, once per thread
+and retired model: "ℹ️ _gpt-6-astra was retired — this thread now runs on gpt-6.3-astra._" No
+picker, menu or dashboard list offers a retired model, even while the signed-in Codex account
+still lists it. The cheap refresh turns of the Claude and Codex login relays run on Haiku 5.5 and
+GPT-6 Luna.
+
+Approved limits: a provider license (API key, Amazon Bedrock, Google Vertex, Azure, custom
+server) keeps the model ids its administrator entered, retired or not. Usage already recorded
+keeps the model that ran, and the rate tables keep the retired ids so it stays priced. This is
+the one owner-approved case where a hand-pinned model changes without the person choosing it
+(AGENTS.md, "A pinned runtime is never traded away"). Every chat system and every harness.
+

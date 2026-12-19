@@ -45,14 +45,14 @@ test("the Codex review model is saved, read back, kept argv-safe and defaults to
   assert.ok(declared);
   assert.equal((await getSettings()).memoryReviewCodexModel, declared, "unset: the adapter's declared default");
 
-  assert.equal(await putSettings({ memoryReviewCodexModel: " gpt-5.6-luna ", memoryReviewModel: "haiku" }), 200);
-  assert.equal(settings.getSettings().memoryReviewCodexModel, "gpt-5.6-luna");
-  assert.equal((await getSettings()).memoryReviewCodexModel, "gpt-5.6-luna");
+  assert.equal(await putSettings({ memoryReviewCodexModel: " gpt-6.9-luna ", memoryReviewModel: "haiku" }), 200);
+  assert.equal(settings.getSettings().memoryReviewCodexModel, "gpt-6.9-luna");
+  assert.equal((await getSettings()).memoryReviewCodexModel, "gpt-6.9-luna");
   assert.equal((await getSettings()).memoryReviewModel, "haiku", "the Claude setting is its own");
 
   // A value that is not one argv token is ignored, never stored.
   assert.equal(await putSettings({ memoryReviewCodexModel: "gpt; rm -rf /" }), 200);
-  assert.equal(settings.getSettings().memoryReviewCodexModel, "gpt-5.6-luna");
+  assert.equal(settings.getSettings().memoryReviewCodexModel, "gpt-6.9-luna");
 
   assert.equal(await putSettings({ memoryReviewCodexModel: "" }), 200);
   assert.equal((await getSettings()).memoryReviewCodexModel, declared, "blank returns to the default");
