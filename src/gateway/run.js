@@ -30,7 +30,7 @@ import { DEFAULT_SILENCE_WINDOWS } from "../engines/watchdog.js";
 import { adapterFor, mintsOwnSessionId, usesMcpConfigFile, engineSupports, requireAdapter, fallbackTargets, engineLabel, engineCredentialState, engineTransientKinds, modelsForEngine, sameHarness, harnessOf } from "../engines/registry.js";
 import { harnessLabel, isLicenseShapedId } from "../engines/license-state.js";
 import { validateRunContext } from "../engines/contract.js";
-import { getRunConcurrency, getEngine, getEnginePool, getDefaultModel, getDefaultEffort, getEngineFallback, isEngineEnabled, getEnabledEngines, ENGINES, getOrgAccessGrants } from "../config/settings.js";
+import { getRunConcurrency, getEngine, getEnginePool, getDefaultModel, storedDefaultModel, getDefaultEffort, getEngineFallback, isEngineEnabled, getEnabledEngines, ENGINES, getOrgAccessGrants } from "../config/settings.js";
 import { claudeTokenFingerprint, resolveContainerClaudeToken } from "./claude-token-relay.js";
 import { installNestedClaudeLogin } from "./nested-claude-login.js";
 import { installPerplexityResearchLogin, perplexityResearchPreamble } from "./perplexity-research.js";
@@ -38,7 +38,7 @@ import { getPerplexityResearchConfig } from "../config/settings.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { newRunId, runtimeSupports } from "../runtimes/contract.js";
 import { writeComposioExecGrant } from "./composio-exec-grant.js";
-import { getThreadEngine, getThreadLicensePool, getThreadClean, getThreadModel, getThreadEffort, getThreadSudo, getThreadSkillModel, setThreadSkillModel } from "./thread-engine.js";
+import { getThreadEngine, getThreadLicensePool, getThreadClean, getThreadModel, getThreadEffort, getThreadSudo, getThreadSkillModel, setThreadSkillModel, markRetiredModelNoted, storedChannelModel, storedThreadModels } from "./thread-engine.js";
 import { decideSkillSwap, registerSkillSwapHandler, skillSwapKey, skillSwapReply } from "./skill-runtime.js";
 import { authorizedSudoSchedule } from "./schedule-sudo.js";
 import { hasSudoRuntimeAuthority } from "../runtimes/sudo-authority.js";
@@ -57,7 +57,7 @@ import { channelCredentialsPreamble } from "./channel-credentials.js";
 import { codeChannelPreamble, syncCodeChannelMeta } from "./code-channels.js";
 import { resolveRunIntegrations } from "./run-integrations.js";
 import { customMcpTokens } from "./custom-mcps.js";
-import { modelBelongsToEngine, unservedModelReason, effortBelongsToModel, engineSessionState, fallbackEffortFor } from "../engines/registry.js";
+import { currentModelFor, modelBelongsToEngine, unservedModelReason, effortBelongsToModel, engineSessionState, fallbackEffortFor } from "../engines/registry.js";
 import { codexHarnessFor } from "./channel-codex-paths.js";
 import { engineRuntimeTarget } from "./engine-target.js";
 import { LICENSE_POOL_ANY, licensePoolCandidates, readLicensePool, selectableLicenses } from "./license-pool.js";
@@ -691,6 +691,19 @@ function assertRuntimeCanStart() {
 
 // Forms from schedules display in a Slack thread but resume the original per-fire session.
 // Serialize the source run and its answers, including restart recovery, before resolving state.
+// The one sentence a thread gets when the model it would have run on was retired
+// (engines/retired-models.ts) and its successor answers instead: said once per thread and retired
+// model, whichever layer named it (the thread's pin, its skill model, the conversation's default or
+// a per-run API override, the gateway default). "" when the chosen model was stored as it runs.
+function retiredModelNoteFor({ slug, threadKey, engine, layer, model, apiModel }) {
+  if (!slug || !threadKey) return "";
+  const stored = storedThreadModels(slug, threadKey);
+  const raw = [apiModel ? "" : stored.model, stored.skillModel, apiModel || storedChannelModel(slug), storedDefaultModel(engine)][layer] || "";
+  if (!raw || raw === model || currentModelFor(raw, engine) !== model || stored.noted === raw) return "";
+  markRetiredModelNoted(slug, threadKey, raw);
+  return `ℹ️ _${raw} was retired — this thread now runs on ${model}._\n\n`;
+}
+
 export async function runMessage(args) {
   let question = null;
   if (args.questionSubmissionId) {
@@ -1457,7 +1470,11 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // harness must never reach the CLI flags — it would break every turn. The first candidate in
   // precedence order that actually belongs to this engine wins; none → "" (the CLI's own default).
   const gatewayDefaultModel = getDefaultModel(engine);
-  let model = [threadModel, threadSkillModel, meta.model, gatewayDefaultModel].find((m) => m && modelBelongsToEngine(m, engine)) || "";
+  // A layer naming a model the gateway retired (engines/retired-models.ts) runs on its successor.
+  const modelLayers = [threadModel, threadSkillModel, meta.model, gatewayDefaultModel].map((m) => (m ? currentModelFor(m, engine) : m));
+  const chosenModelLayer = modelLayers.findIndex((m) => m && modelBelongsToEngine(m, engine));
+  let model = chosenModelLayer < 0 ? "" : modelLayers[chosenModelLayer];
+  const retiredModelNote = chosenModelLayer < 0 ? "" : retiredModelNoteFor({ slug: entry.slug, threadKey, engine, layer: chosenModelLayer, model, apiModel: overrides?.model || "" });
   // The compatibility gate above DROPS a model of the other harness, which is right for a stored
   // value nobody is waiting on. A run API caller named this model for this one run: answering it
   // with a different model would look like success, so the job fails with the reason instead. The
@@ -1622,7 +1639,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   const skippedGrantWarning = clean ? "" : skippedSkillGrantsWarning(runGrants.skippedSkills);
   if (runGrants.skippedSkills.length) console.warn(`[gateway] skipped personal skill grants for ${authorId || "(no author)"}: ${runGrants.skippedSkills.map((entry) => `${entry.name} (${entry.tier})`).join(", ")}`);
   // `let`: bringRuntimeUp appends what it had to do about a full container (process-limit.js).
-  let runWarning = licenseWarning + skippedGrantWarning + skillWarning;
+  let runWarning = retiredModelNote + licenseWarning + skippedGrantWarning + skillWarning;
   const grantFingerprint = JSON.stringify({
     allowedMcps: clean ? [] : runGrants.effective.allowedMcps,
     userSkills,

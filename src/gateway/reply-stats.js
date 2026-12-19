@@ -25,7 +25,7 @@ export function contextText(result) {
 }
 
 // Run stats, as SHORT as possible (width-conscious by user request; no icons — user preference):
-// "gpt-6.1-sol · high · ctx: 167k / 475k, 35%" — model · effort (configured, else the model's declared default; omitted when unknown) · cost
+// "gpt-6.2-sol · high · ctx: 167k / 475k, 35%" — model · effort (configured, else the model's declared default; omitted when unknown) · cost
 // (only when the admin enabled it; 2 decimals, no ~/est. markers) · context. No duration and no
 // run token totals: the summed input re-counts the history once per model call and says nothing
 // about how full the context is. The resume command never rides here as text — it lives in
