@@ -865,6 +865,7 @@ export function getCodexRatePer1MTokens() {
 // Editable values are merged OVER these defaults, so a pricing change only needs the changed cell;
 // the model list itself is fixed and intentionally small.
 export const DEFAULT_CODEX_RATES = {
+  "gpt-6.3-astra": { input: 8, cachedInput: 0.4, output: 40 },
   "gpt-6.2-astra": { input: 8, cachedInput: 0.4, output: 40 },
   "gpt-6.2-sol": { input: 2, cachedInput: 0.1, output: 10 },
   "gpt-6-astra": { input: 10, cachedInput: 1, output: 50 },

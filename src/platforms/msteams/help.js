@@ -1,3 +1,4 @@
+import { CHAT_HELP } from "../../gateway/chat-control-names.js";
 import { getEmailAccountsEnabled } from '../../config/settings.js';
 import { DEFAULT_TEAMS_ACTIVATION_REACTIONS } from './reactions.js';
 
@@ -38,6 +39,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/sendfile <path>` — Open a workspace file for download from this conversation.',
       ] },
       { title: 'Your current session', rows: [
+        CHAT_HELP,
         '`/status` — See the harness, model, effort and active/queued requests.',
         '`/jobs` — List running background jobs.',
         '`/model` — Open the harness, model and effort picker. Choose a combination and Apply.',

@@ -643,3 +643,61 @@ test("an API run escalates only as the API principal — a caller-named admin au
   assert.doesNotMatch(await spawned("U_RT_NAMED_ADMIN", "api:esc-named"), /--dangerously-skip-permissions/,
     "an untrusted capability naming a real admin never borrows that admin's rank");
 });
+
+test("review commands remove admin bypass and writable tools, including on resume", async () => {
+  saveSettings({ memoryReviewEvery: 0, codexEnabled: true, engineFallback: false });
+  for (const engine of ["claude", "codex"]) {
+    const backend = createFakeRuntimeBackend();
+    useBackend(backend);
+    const id = "C_REVIEW_" + engine.toUpperCase();
+    await channel(id, "review-" + engine, { engine, adminMode: true, allowBash: true, autoMode: true });
+    await setUser("U_RT", { approved: true, isAdmin: true });
+    for (const chatInput of ["/plan tests", "/doctor fix"]) {
+      const result = await runMessage({ channelId: id, authorId: "U_RT", threadKey: "145.0",
+        text: "history\n" + chatInput, chatInput, origin: "slack_foreground" });
+      assert.match(result.content, /stub.*reply/i);
+      const flags = backend.calls.spawn.at(-1).args.join(" ");
+      assert.doesNotMatch(flags, /--dangerously-|workspace-write|mcp_servers\.gateway/);
+      if (engine === "claude") assert.match(flags, /--tools Read,Grep,Glob/);
+      else assert.match(flags, /read-only/);
+    }
+    assert.equal(backend.calls.spawn.length, 2);
+  }
+});
+
+test("persistent effort on Astra is scoped to the admitted goal", async () => {
+  saveSettings({ memoryReviewEvery: 0, codexEnabled: true, engineFallback: false });
+  const backend = createFakeRuntimeBackend();
+  useBackend(backend);
+  await channel("C_GOAL", "goal-codex", { engine: "codex", model: "gpt-6.3-astra", effort: "high" });
+  for (const chatInput of ["/goal verify", "next"]) {
+    const result = await runMessage({ channelId: "C_GOAL", authorId: "U_RT", threadKey: "146.0",
+      text: "history /goal ignored\n" + chatInput, chatInput, origin: "slack_foreground", preferCold: true });
+    assert.match(result.content, /stub.*reply/i);
+    assert.ok(backend.calls.spawn.at(-1).args.includes('model_reasoning_effort="' + (chatInput === "next" ? "high" : "persistent") + '"'));
+  }
+});
+
+test("side answers use an isolated read-only fork of the saved session and refuse a host source", async () => {
+  saveSettings({ memoryReviewEvery: 0, codexEnabled: true, engineFallback: false });
+  for (const engine of ["claude", "codex"]) {
+    const backend = createFakeRuntimeBackend();
+    useBackend(backend);
+    const channelId = "C_BTW_" + engine.toUpperCase();
+    const { entry } = await channel(channelId, "btw-" + engine, { engine, allowBash: true, autoMode: true });
+    const main = { channelId, authorId: "U_RT", threadKey: "147.0", text: "start", origin: "slack_foreground", preferCold: true };
+    const first = await runMessage(main);
+    const fork = { ...main, origin: "side_question", text: "which test?", settingsThreadKey: main.threadKey,
+      threadKey: main.threadKey + "::btw-1234", forkSourceSessionId: first.sessionId, overrides: { engine } };
+    const answer = await runMessage(fork);
+    assert.match(answer.content, /stub.*reply/i);
+    assert.equal(await getSession(entry.slug, main.threadKey), first.sessionId);
+    const args = backend.calls.spawn.at(-1).args;
+    assert.ok(args.includes(first.sessionId));
+    assert.ok(args.includes(engine === "claude" ? "--no-session-persistence" : "--ephemeral"));
+    assert.doesNotMatch(args.join(" "), /--dangerously-|workspace-write|mcp_servers\.gateway/);
+    await saveSession(entry.slug, main.threadKey, first.sessionId, engine, null, JSON.stringify({ backend: "host" }));
+    await assert.rejects(runMessage(fork), { code: "side_question_refused" });
+    assert.equal(backend.calls.spawn.length, 2);
+  }
+});

@@ -1,13 +1,14 @@
 import { spawn } from "node:child_process";
 import { processFailureMessage } from "../util/process-outcome.js";
 
-export const RUN_ORIGINS = Object.freeze(["slack_foreground", "googlechat_foreground", "msteams_foreground", "api_foreground", "voice_call", "ssh_session", "schedule", "background_agent", "agent_message", "continuation", "recovery", "diagnosis", "memory_review"]);
+export const RUN_ORIGINS = Object.freeze(["side_question", "slack_foreground", "googlechat_foreground", "msteams_foreground", "api_foreground", "voice_call", "ssh_session", "schedule", "background_agent", "agent_message", "continuation", "recovery", "diagnosis", "memory_review"]);
 export const PRINCIPAL_KINDS = Object.freeze(["user", "daemon"]);
 
 // Which principal kind each origin implies for a TRUSTED author. Explicit per-origin — the old
 // `origin.endsWith("foreground")` convention would silently classify any future `*_foreground`
 // origin as a live user. Audit labeling only; escalation never reads this.
 export const PRINCIPAL_KIND_BY_ORIGIN = Object.freeze({
+  side_question: "user",
   slack_foreground: "user",
   // A Google Chat / Teams turn is authored by a human the platform authenticated for us, exactly
   // like a Slack one. It is a separate origin rather than a shared "chat_foreground" so the audit

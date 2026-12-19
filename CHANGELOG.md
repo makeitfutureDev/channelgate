@@ -1,5 +1,12 @@
 # Changelog — ChannelGate
 
+## Unreleased
+
+- Chat now supports bounded goals, persistent effort on Codex with GPT-6.3 Astra, and read-only
+  planning and instruction audits. Use `/doctor` to check a session, `/btw` to ask a side
+  question and `/rewind` to revisit recent context. See FEATURES.md for limits and examples.
+  The built-in Astra shortcut now includes the 6.3 model and its usage rates.
+
 ## 0.7.0 — candidate, pending approval
 
 - Composio calls the gateway refuses now say why (for example a batch's `tools` sent as text

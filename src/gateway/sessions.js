@@ -231,3 +231,12 @@ export async function dropMintedSession(slug, threadKey, sessionId) {
 export async function hasThreadSession(slug, threadKey) {
   return Boolean(getDb().prepare("SELECT 1 FROM sessions WHERE slug = ? AND thread_key = ?").get(slug, threadKey));
 }
+
+// Remove the row a side question's fork held while it ran (gateway/side-question.ts). Its key is
+// its own (`<thread>::btw-<id>`), never a thread anyone talks in, so this is a plain DELETE of that
+// one key: no /clear tombstone, nothing of the thread it asked about is touched.
+export async function forgetSideQuestionSession(slug, forkKey) {
+  if (!String(forkKey || "").includes("::btw-")) return false;
+  const info = getDb().prepare("DELETE FROM sessions WHERE slug = ? AND thread_key = ?").run(slug, forkKey);
+  return info.changes > 0;
+}
