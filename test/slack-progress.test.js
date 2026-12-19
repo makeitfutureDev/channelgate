@@ -762,7 +762,7 @@ test("a reused session starts with an honest generic name, then the real model a
   await second.stop();
   const names = calls.filter(([method]) => method === "agents.sessions.setStatus").map(([, p]) => [p.status, p.username]);
   assert.deepEqual(names, [["processing", "AI agent"], ["processing", "Opus 1M (high)"], ["active", "Opus 1M (high)"],
-    ["processing", "AI agent"], ["processing", "GPT-6.2 Astra (medium)"], ["processing", "GPT-6.1 Sol (medium)"], ["active", "GPT-6.1 Sol (medium)"]]);
+    ["processing", "AI agent"], ["processing", "GPT-6.3 Astra (medium)"], ["processing", "GPT-6.1 Sol (medium)"], ["active", "GPT-6.1 Sol (medium)"]]);
 });
 
 test("completed-run footer carries the fixed labelled menu: Files, Variables, Settings", async () => {

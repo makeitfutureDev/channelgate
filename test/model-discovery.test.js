@@ -14,7 +14,7 @@ function execResult(payload, { error = null, stderr = "" } = {}) {
 test("Codex discovery exposes only live picker models and their supported efforts", async () => {
   const models = await discoverCodexModels({ execFileImpl: execResult({ models: [
     {
-      slug: "gpt-6-astra",
+      slug: "gpt-6.3-astra",
       display_name: "GPT-6-Astra",
       description: "Most capable.",
       visibility: "list",
@@ -28,7 +28,7 @@ test("Codex discovery exposes only live picker models and their supported effort
   ] }) });
 
   assert.deepEqual(models, [{
-    value: "gpt-6-astra",
+    value: "gpt-6.3-astra",
     label: "GPT-6-Astra",
     description: "Most capable.",
     efforts: ["low", "medium", "ultra"],
@@ -73,7 +73,7 @@ test("shared catalog caches live discovery, maps per-model effort, and keeps las
   const registry = fakeRegistry(async () => {
     calls += 1;
     if (fail) throw new Error("offline");
-    return [{ value: "gpt-6-astra", label: "Astra", efforts: ["low", "medium", "ultra"] }];
+    return [{ value: "gpt-6.3-astra", label: "Astra", efforts: ["low", "medium", "ultra"] }];
   });
   const messages = [];
   const catalog = createEngineModelCatalog(registry, { ttlMs: 100, now: () => at, log: (message) => messages.push(message) });
@@ -84,8 +84,8 @@ test("shared catalog caches live discovery, maps per-model effort, and keeps las
   await catalog.refresh("codex");
   assert.equal(calls, 1);
   assert.equal(catalog.snapshot("codex").source, "live");
-  assert.deepEqual(catalog.effortsFor("codex", "gpt-6-astra"), ["low", "medium", "ultra"]);
-  assert.deepEqual(catalog.manifests()[0].models.map((model) => model.value), ["gpt-6-astra"]);
+  assert.deepEqual(catalog.effortsFor("codex", "gpt-6.3-astra"), ["low", "medium", "ultra"]);
+  assert.deepEqual(catalog.manifests()[0].models.map((model) => model.value), ["gpt-6.3-astra"]);
 
   await catalog.refresh("codex");
   assert.equal(calls, 1, "fresh cache avoids another CLI probe");
@@ -95,7 +95,7 @@ test("shared catalog caches live discovery, maps per-model effort, and keeps las
   await catalog.refresh("codex");
   assert.equal(calls, 2);
   assert.equal(catalog.snapshot("codex").source, "cached");
-  assert.deepEqual(catalog.snapshot("codex").models.map((model) => model.value), ["gpt-6-astra"]);
+  assert.deepEqual(catalog.snapshot("codex").models.map((model) => model.value), ["gpt-6.3-astra"]);
   assert.match(messages[0], /using cached catalog/);
 });
 

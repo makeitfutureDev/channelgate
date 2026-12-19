@@ -42,7 +42,7 @@ for (const engine of ["claude", "codex"]) {
       const entry = await upsertChannelEntry(channelId, { name: `pinned-provider-${engine}-${pinned}`, type: "im", isDM: true });
       await saveChannelMeta(entry.slug, { channelId, type: "im", isDM: true, template: "custom", engine, cleanMode: true, allowBash: false, allowNetwork: false });
       const threadKey = "1900000000.000001";
-      const model = engine === "claude" ? "opus" : "gpt-5.6-sol";
+      const model = engine === "claude" ? "opus" : "gpt-6.1-terra";
       if (pinned) {
         await setThreadEngine(entry.slug, threadKey, engine);
         await setThreadModel(entry.slug, threadKey, model);
@@ -90,7 +90,7 @@ for (const engine of ["claude", "codex"]) {
       const entry = await upsertChannelEntry(channelId, { name: `runtime-credential-${engine}-${pin}`, type: "im", isDM: true });
       await saveChannelMeta(entry.slug, { channelId, type: "im", isDM: true, template: "custom", engine, cleanMode: true, allowBash: false, allowNetwork: false });
       const threadKey = "1900000000.000002";
-      const model = engine === "claude" ? "opus" : "gpt-5.6-sol";
+      const model = engine === "claude" ? "opus" : "gpt-6.1-terra";
       if (pin === "engine") await setThreadEngine(entry.slug, threadKey, engine);
       if (pin === "model") await setThreadModel(entry.slug, threadKey, model);
       const credential = path.join(engine === "claude" ? process.env.CLAUDE_CONFIG_DIR : process.env.CODEX_HOME, engine === "claude" ? ".credentials.json" : "auth.json");

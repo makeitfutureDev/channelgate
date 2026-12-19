@@ -31,7 +31,7 @@ function signedInLicense(label) {
   return license;
 }
 // One license per harness — what every install has before an administrator adds any.
-const reset = () => saveSettings({ engineLicenses: [], engine: 'claude', enginePool: '', engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: 'sonnet', defaultCodexModel: 'gpt-6-sol' });
+const reset = () => saveSettings({ engineLicenses: [], engine: 'claude', enginePool: '', engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: 'sonnet', defaultCodexModel: 'gpt-6.1-terra' });
 // Codex with three licenses: its own sign-in, "Work" and "Spare".
 function severalLicenses() {
   reset();
@@ -92,7 +92,7 @@ test('/license lists a harness\'s licenses when it has several', async () => {
   const listing = await command(slug, '/license', meta);
   assert.ok(listing.startsWith(`License selection: Codex · Default sign-in. Codex licenses here: 1) Default sign-in (codex); 2) Work (${work.id}); 3) Spare (${spare.id}). Use /license any,`), listing);
   assert.match(listing, /When a license cannot answer, the turn moves to the next one\.$/);
-  assert.match(await command(slug, '/model', meta), /^Harness: Codex · Default sign-in; model: gpt-6-sol\. Harnesses: Claude Code \(claude\), Codex \(codex\)\. .+ Licenses: \/license\.$/);
+  assert.match(await command(slug, '/model', meta), /^Harness: Codex · Default sign-in; model: gpt-6.1-terra\. Harnesses: Claude Code \(claude\), Codex \(codex\)\. .+ Licenses: \/license\.$/);
   // Claude Code still has one license in the same conversation.
   assert.match(await command(nextSlug(), '/license', { engine: 'claude' }), /Claude Code has a single license here, so there is nothing to choose\.$/);
 });
@@ -156,9 +156,9 @@ test('/model <harness> takes the conversation\'s own licenses for that harness',
 
   // "Any license" on the channel is inherited as such.
   const anySlug = nextSlug();
-  assert.equal(await command(anySlug, '/model codex gpt-6-sol', { engine: work.id, licensePool: 'any' }), 'Session harness: Codex · any license; model: gpt-6-sol.');
+  assert.equal(await command(anySlug, '/model codex gpt-6.1-terra', { engine: work.id, licensePool: 'any' }), 'Session harness: Codex · any license; model: gpt-6.1-terra.');
   assert.deepEqual(await pin(anySlug), { engine: work.id, licensePool: 'any' });
-  assert.equal(await getThreadModel(anySlug, 'root'), 'gpt-6-sol');
+  assert.equal(await getThreadModel(anySlug, 'root'), 'gpt-6.1-terra');
 
   // A channel on the other harness says nothing about Codex licenses: its own sign-in, then its
   // other sign-ins — a typed word is never asked which license, and the person named the harness.
@@ -170,22 +170,22 @@ test('/model <harness> takes the conversation\'s own licenses for that harness',
   const idSlug = nextSlug();
   assert.equal(await command(idSlug, `/model ${spare.id}`, meta), 'Session harness: Codex · Spare; model: inherited default.');
   assert.deepEqual(await pin(idSlug), { engine: spare.id, licensePool: '' });
-  assert.equal(await command(slug, '/model gpt-6-sol', meta), 'Session harness: Codex · Work, then Spare; model: gpt-6-sol.');
+  assert.equal(await command(slug, '/model gpt-6.1-terra', meta), 'Session harness: Codex · Work, then Spare; model: gpt-6.1-terra.');
   assert.deepEqual(await pin(slug), { engine: work.id, licensePool: [spare.id] });
 
   // The harness word in a session ALREADY pinned to one of that harness's licenses keeps the pin:
   // naming the harness the session is on must not move it to the channel's license.
   assert.equal(await command(idSlug, '/model codex', meta), 'Session harness: Codex · Spare; model: inherited default.');
   assert.deepEqual(await pin(idSlug), { engine: spare.id, licensePool: '' });
-  assert.equal(await command(idSlug, '/model codex gpt-6-sol', meta), 'Session harness: Codex · Spare; model: gpt-6-sol.');
+  assert.equal(await command(idSlug, '/model codex gpt-6.1-terra', meta), 'Session harness: Codex · Spare; model: gpt-6.1-terra.');
   assert.deepEqual(await pin(idSlug), { engine: spare.id, licensePool: '' });
 });
 
 test('/status names the harness alone, or the harness and its licenses', async () => {
   reset();
-  assert.match(await command(nextSlug(), '/status', { engine: 'codex' }), /^Harness: Codex; model: gpt-6-sol; effort: .+\. Idle\.$/);
+  assert.match(await command(nextSlug(), '/status', { engine: 'codex' }), /^Harness: Codex; model: gpt-6.1-terra; effort: .+\. Idle\.$/);
   const { work, spare } = severalLicenses();
-  assert.match(await command(nextSlug(), '/status', { engine: 'codex' }), /^Harness: Codex · Default sign-in; model: gpt-6-sol; /);
+  assert.match(await command(nextSlug(), '/status', { engine: 'codex' }), /^Harness: Codex · Default sign-in; model: gpt-6.1-terra; /);
   assert.match(await command(nextSlug(), '/status', { engine: work.id, licensePool: [spare.id] }), /^Harness: Codex · Work, then Spare; model: /);
   assert.match(await command(nextSlug(), '/status', { engine: work.id, licensePool: 'any' }), /^Harness: Codex · any license; model: /);
   // Claude Code has one license here, so it reads as before.

@@ -194,8 +194,8 @@ test("disabled EU source refuses before child creation and cannot substitute ano
 
 for (const engine of ["claude", "codex"]) for (const effort of ["", "low"]) {
   test(`${engine} /fork :shortcut ${effort || "without effort"} selects the child's model and preserves the source pins`, async () => {
-    const model = engine === "claude" ? "claude-opus-5-5" : "gpt-6-astra";
-    const sourceModel = engine === "claude" ? "claude-sonnet-4-6" : "gpt-6.1-sol";
+    const model = engine === "claude" ? "claude-opus-5-5" : "gpt-6-luna";
+    const sourceModel = engine === "claude" ? "claude-sonnet-5-5" : "gpt-6.1-terra";
     saveSettings({ engine, modelShortcuts: { branch: { engine, model } }, engineEnabled: { claude: true, codex: true } });
     const user = `U_FORK_MODEL_${engine}_${effort}`;
     const channel = `D_FORK_MODEL_${engine}_${effort}`;
@@ -246,14 +246,14 @@ test("fork shortcut failures create no child thread or engine turn", async () =>
   const entry = await getChannelEntry(channel);
   const sourceId = await getSession(entry.slug, event.ts);
   assert.ok(sourceId);
-  await setThreadModel(entry.slug, event.ts, "gpt-6.1-sol");
+  await setThreadModel(entry.slug, event.ts, "gpt-6.1-terra");
   const cases = [
-    { settings: { modelShortcuts: { branch: { engine: "codex", model: "gpt-6-astra" } } }, text: ":branch :bogus New task", expected: /Invalid effort/ },
+    { settings: { modelShortcuts: { branch: { engine: "codex", model: "gpt-6-luna" } } }, text: ":branch :bogus New task", expected: /Invalid effort/ },
     { settings: { modelShortcuts: {} }, text: ":unknown New task", expected: /Unknown model shortcut/ },
     { settings: { modelShortcuts: { branch: { engine: "codex", model: "invalid" } } }, text: ":branch New task", expected: /enabled engine and valid model/ },
-    { settings: { modelShortcuts: { branch: { engine: "codex", model: "gpt-6-astra" } }, engineEnabled: { claude: true, codex: false } }, text: ":branch New task", expected: /enabled engine and valid model/ },
+    { settings: { modelShortcuts: { branch: { engine: "codex", model: "gpt-6-luna" } }, engineEnabled: { claude: true, codex: false } }, text: ":branch New task", expected: /enabled engine and valid model/ },
     { settings: { modelShortcuts: { branch: { engine: "claude", model: "claude-opus-5-5" } }, engineEnabled: { claude: true, codex: true } }, text: ":branch New task", expected: /could not read the source thread/ },
-    { settings: { modelShortcuts: { branch: { engine: "codex", model: "gpt-6-astra" } } }, text: ":branch", expected: /Use `\/fork/ },
+    { settings: { modelShortcuts: { branch: { engine: "codex", model: "gpt-6-luna" } } }, text: ":branch", expected: /Use `\/fork/ },
   ];
   let ts = 2;
   for (const scenario of cases) {
@@ -265,7 +265,7 @@ test("fork shortcut failures create no child thread or engine turn", async () =>
     assert.ok(client.posted.slice(count).every((m) => m.thread_ts === event.ts));
     assert.equal(runtime.calls.spawn.length, before);
     assert.equal(await getSession(entry.slug, event.ts), sourceId);
-    assert.equal(await getThreadModel(entry.slug, event.ts), "gpt-6.1-sol");
+    assert.equal(await getThreadModel(entry.slug, event.ts), "gpt-6.1-terra");
   }
 });
 
@@ -297,7 +297,7 @@ test("a fork onto a license outside the channel's allow list is answered before 
 
 for (const [sourceEngine, childEngine] of [["claude", "codex"], ["codex", "claude"], ["codex-eu", "codex"], ["codex", "codex-eu"]]) {
   test(`${sourceEngine} /fork to ${childEngine} starts fresh with source Slack history`, async () => {
-    const model = childEngine === "claude" ? "claude-opus-5-5" : "gpt-6-astra";
+    const model = childEngine === "claude" ? "claude-opus-5-5" : "gpt-6-luna";
     saveSettings({ engine: sourceEngine, engineEnabled: { claude: true, codex: true, "codex-eu": true }, modelShortcuts: { other: { engine: childEngine, model } } });
     const user = `U_FORK_HANDOFF_${sourceEngine}_${childEngine}`;
     const channel = `D_FORK_HANDOFF_${sourceEngine}_${childEngine}`;
@@ -307,7 +307,7 @@ for (const [sourceEngine, childEngine] of [["claude", "codex"], ["codex", "claud
     await processMessageEvent(event, client, { botUserId: "UBOT" });
     const entry = await getChannelEntry(channel);
     const sourceId = await getSession(entry.slug, event.ts);
-    const sourceModel = sourceEngine === "claude" ? "claude-sonnet-4-6" : "gpt-6.1-sol";
+    const sourceModel = sourceEngine === "claude" ? "claude-sonnet-5-5" : "gpt-6.1-terra";
     await setThreadModel(entry.slug, event.ts, sourceModel);
     await setThreadEffort(entry.slug, event.ts, "high");
     const historyCalls = [];

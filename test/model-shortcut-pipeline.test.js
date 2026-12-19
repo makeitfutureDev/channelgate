@@ -60,15 +60,15 @@ test("Slack's inserted space before :astra switches a DM thread and clears an ol
   await setUser(USER, { name: "Shortcut User", approved: true, isAdmin: false });
   const entry = await upsertChannelEntry(CHANNEL, { name: "shortcut-dm", type: "im", isDM: true });
   await saveChannelMeta(entry.slug, { channelId: CHANNEL, name: entry.name, type: "im", isDM: true, template: "custom", engine: "claude" });
-  saveSettings({ modelShortcuts: { astra: { engine: "codex", model: "gpt-6-astra" } } });
+  saveSettings({ modelShortcuts: { astra: { engine: "codex", model: "gpt-6-luna" } } });
   await setThreadEffort(entry.slug, "123.001", "high");
   assert.equal(stripMentions(`<@${BOT}> :astra`, BOT), ":astra");
   assert.deepEqual(parseModelShortcut(stripMentions(`<@${BOT}> :astra review this`, BOT)), { name: "astra", task: "review this" });
   await processMessageEvent({ type: "message", channel: CHANNEL, channel_type: "im", user: USER, text: `<@${BOT}> :astra`, ts: "123.001" }, client, { botUserId: BOT });
   assert.equal(await getThreadEngine(entry.slug, "123.001"), "codex");
-  assert.equal(await getThreadModel(entry.slug, "123.001"), "gpt-6-astra");
+  assert.equal(await getThreadModel(entry.slug, "123.001"), "gpt-6-luna");
   assert.equal(await getThreadEffort(entry.slug, "123.001"), "");
-  assert.match(messages.at(-1).text, /gpt-6-astra/);
+  assert.match(messages.at(-1).text, /gpt-6-luna/);
 });
 
 test("unknown shortcut cannot change the thread", async () => {
@@ -80,7 +80,7 @@ test("unknown shortcut cannot change the thread", async () => {
 
 test("explicit shortcut efforts reach both engines, resume, and strip prefixes on retries", async () => {
   const entry = await upsertChannelEntry(CHANNEL, { name: "shortcut-dm", type: "im", isDM: true });
-  saveSettings({ modelShortcuts: { sol: { engine: "codex", model: "gpt-6.1-sol" }, opus: { engine: "claude", model: "claude-opus-5-5" } } });
+  saveSettings({ modelShortcuts: { sol: { engine: "codex", model: "gpt-6.1-terra" }, opus: { engine: "claude", model: "claude-opus-5-5" } } });
   for (const [index, name] of ["sol", "opus"].entries()) {
     const engine = name === "sol" ? "codex" : "claude";
     const root = `126.00${index}`;
@@ -111,7 +111,7 @@ test("explicit shortcut efforts reach both engines, resume, and strip prefixes o
 
 test("invalid and model-incompatible efforts preserve all pins without starting a turn", async () => {
   const entry = await upsertChannelEntry(CHANNEL, { name: "shortcut-dm", type: "im", isDM: true });
-  saveSettings({ modelShortcuts: { sol: { engine: "codex", model: "gpt-6.1-sol" }, opus: { engine: "claude", model: "claude-opus-5-5" } } });
+  saveSettings({ modelShortcuts: { sol: { engine: "codex", model: "gpt-6.1-terra" }, opus: { engine: "claude", model: "claude-opus-5-5" } } });
   const root = "127.001";
   const send = (suffix, ts) => processMessageEvent({ type: "message", channel: CHANNEL, channel_type: "im", user: USER, text: `<@${BOT}> ${suffix}`, ts, thread_ts: root }, client, { botUserId: BOT });
   await send(":sol :low", root);
@@ -121,7 +121,7 @@ test("invalid and model-incompatible efforts preserve all pins without starting 
     assert.match(messages.at(-1).text, /Invalid effort.*Choose/);
     assert.equal(runtime.calls.spawn.length, before);
     assert.equal(await getThreadEngine(entry.slug, root), "codex");
-    assert.equal(await getThreadModel(entry.slug, root), "gpt-6.1-sol");
+    assert.equal(await getThreadModel(entry.slug, root), "gpt-6.1-terra");
     assert.equal(await getThreadEffort(entry.slug, root), "low");
   }
 });
@@ -129,7 +129,7 @@ test("invalid and model-incompatible efforts preserve all pins without starting 
 test("queued shortcut tasks retain their own runtime selections and durable snapshots", async () => {
   const entry = await upsertChannelEntry(CHANNEL, { name: "shortcut-dm", type: "im", isDM: true });
   await saveChannelMeta(entry.slug, { channelId: CHANNEL, name: entry.name, type: "im", isDM: true, template: "custom", engine: "claude", effort: "medium" });
-  saveSettings({ modelShortcuts: { sol: { engine: "codex", model: "gpt-6.1-sol" }, opus: { engine: "claude", model: "claude-opus-5-5" } } });
+  saveSettings({ modelShortcuts: { sol: { engine: "codex", model: "gpt-6.1-terra" }, opus: { engine: "claude", model: "claude-opus-5-5" } } });
   for (const [index, name] of ["sol", "opus"].entries()) {
     const root = `128.00${index}`;
     const key = `${entry.slug}::${root}`;
@@ -147,7 +147,7 @@ test("queued shortcut tasks retain their own runtime selections and durable snap
         // The licenses the task may move to are part of its own selection (none here: each
         // harness has one license), so a recovered task runs on what it was queued with.
         assert.deepEqual(stored.runtimeOverrides, { engine: name === "sol" ? "codex" : "claude", licensePool: "",
-          model: name === "sol" ? "gpt-6.1-sol" : "claude-opus-5-5", effort });
+          model: name === "sol" ? "gpt-6.1-terra" : "claude-opus-5-5", effort });
       }
     } finally {
       runQueue.release(key, blocker);
@@ -165,14 +165,14 @@ test("queued shortcut tasks retain their own runtime selections and durable snap
 
 test("shortcut tasks start and resume the mapped model, switch engines, and strip the prefix on card retries", async () => {
   const entry = await upsertChannelEntry(CHANNEL, { name: "shortcut-dm", type: "im", isDM: true });
-  saveSettings({ modelShortcuts: { astra: { engine: "codex", model: "gpt-6-astra" }, opus: { engine: "claude", model: "claude-opus-5-5" } } });
+  saveSettings({ modelShortcuts: { astra: { engine: "codex", model: "gpt-6-luna" }, opus: { engine: "claude", model: "claude-opus-5-5" } } });
   const send = (text, ts, extra = {}) => processMessageEvent({ type: "message", channel: CHANNEL, channel_type: "im", user: USER, text, ts, thread_ts: "124.001" }, client, { botUserId: BOT, ...extra });
   await send(`<@${BOT}> :astra first task`, "124.001");
-  assert.ok(messages.some((m) => /Codex stub reply.*model=gpt-6-astra/.test(m.text)), JSON.stringify(messages));
-  assert.equal(await getThreadModel(entry.slug, "124.001"), "gpt-6-astra");
-  saveSettings({ modelShortcuts: { astra: { engine: "codex", model: "gpt-6.1-sol" }, opus: { engine: "claude", model: "claude-opus-5-5" } } });
+  assert.ok(messages.some((m) => /Codex stub reply.*model=gpt-6-luna/.test(m.text)), JSON.stringify(messages));
+  assert.equal(await getThreadModel(entry.slug, "124.001"), "gpt-6-luna");
+  saveSettings({ modelShortcuts: { astra: { engine: "codex", model: "gpt-6.1-terra" }, opus: { engine: "claude", model: "claude-opus-5-5" } } });
   await send("continue", "124.002");
-  assert.ok(messages.some((m) => /Codex stub reply.*resume=yes.*model=gpt-6-astra/.test(m.text)), "repointing a name must not change a thread's resolved pin");
+  assert.ok(messages.some((m) => /Codex stub reply.*resume=yes.*model=gpt-6-luna/.test(m.text)), "repointing a name must not change a thread's resolved pin");
   await send(`<@${BOT}> :opus next task`, "124.003");
   assert.equal(await getThreadEngine(entry.slug, "124.001"), "claude");
   assert.ok(messages.some((m) => /Stub engine reply.*model=claude-opus-5-5/.test(m.text)), "a new Claude process uses the shortcut's model");
@@ -187,7 +187,7 @@ test("a member's shortcut needs no admin; a disabled engine refuses it before ch
   const entry = await upsertChannelEntry(channel, { name: "shortcut-channel", type: "channel", isDM: false });
   const meta = { channelId: channel, name: entry.name, type: "channel", isDM: false, template: "custom", allowedUsers: [USER], engine: "claude" };
   await saveChannelMeta(entry.slug, meta);
-  const shortcuts = { astra: { engine: "codex", model: "gpt-6-astra" }, opus: { engine: "claude", model: "claude-opus-5-5" } };
+  const shortcuts = { astra: { engine: "codex", model: "gpt-6-luna" }, opus: { engine: "claude", model: "claude-opus-5-5" } };
   const send = (name, ts) => processMessageEvent({ type: "message", channel, channel_type: "channel", user: USER, text: `<@${BOT}> :${name}`, ts }, client, { botUserId: BOT });
   // The sender is an approved member, not an administrator. A value an earlier release stored
   // for the retired "who can change the runtime" setting restricts nothing.
@@ -195,7 +195,7 @@ test("a member's shortcut needs no admin; a disabled engine refuses it before ch
   await send("astra", "125.001");
   assert.doesNotMatch(messages.at(-1).text, /Only admins/);
   assert.equal(await getThreadEngine(entry.slug, "125.001"), "codex");
-  assert.equal(await getThreadModel(entry.slug, "125.001"), "gpt-6-astra");
+  assert.equal(await getThreadModel(entry.slug, "125.001"), "gpt-6-luna");
   saveSettings({ engineEnabled: { claude: true, codex: false } });
   await send("astra", "125.002");
   assert.match(messages.at(-1).text, /enabled engine/);
@@ -210,7 +210,7 @@ test("a member's shortcut needs no admin; a disabled engine refuses it before ch
 test("effort-only selectors anywhere after the mention keep the model and pin effort on both engines", async () => {
   const entry = await upsertChannelEntry(CHANNEL, { name: "shortcut-dm", type: "im", isDM: true });
   await saveChannelMeta(entry.slug, { channelId: CHANNEL, name: entry.name, type: "im", isDM: true, template: "custom", engine: "claude" });
-  saveSettings({ modelShortcuts: { sol: { engine: "codex", model: "gpt-6.1-sol" }, opus: { engine: "claude", model: "claude-opus-5-5" } } });
+  saveSettings({ modelShortcuts: { sol: { engine: "codex", model: "gpt-6.1-terra" }, opus: { engine: "claude", model: "claude-opus-5-5" } } });
   for (const [index, name] of ["sol", "opus"].entries()) {
     const engine = name === "sol" ? "codex" : "claude";
     const root = `129.00${index}`;
@@ -227,7 +227,7 @@ test("effort-only selectors anywhere after the mention keep the model and pin ef
     const prompt = spawn.args.find(arg => arg.includes("effort-only task"));
     assert.ok(prompt);
     assert.doesNotMatch(prompt, /:mid/);
-    assert.equal(await getThreadModel(entry.slug, root), name === "sol" ? "gpt-6.1-sol" : "claude-opus-5-5");
+    assert.equal(await getThreadModel(entry.slug, root), name === "sol" ? "gpt-6.1-terra" : "claude-opus-5-5");
     assert.equal(await getThreadEffort(entry.slug, root), "medium");
     // Effort alone, no task: pins without starting a turn.
     const before = runtime.calls.spawn.length;

@@ -58,12 +58,12 @@ test("a channel can no longer opt into the legacy channel Codex account", async 
   const headers = { cookie: login.headers.get("set-cookie").split(";")[0], "content-type": "application/json", "x-cg-request": "1" };
   const saved = await fetch(`${base}/api/channels/${id}/meta`, {
     method: "PUT", headers,
-    body: JSON.stringify({ codexAuthSource: "channel", engine: "claude", model: "claude-sonnet-5", effort: "high" }),
+    body: JSON.stringify({ codexAuthSource: "channel", engine: "claude", model: "claude-sonnet-5-5", effort: "high" }),
   });
   assert.equal(saved.status, 200);
   const meta = await getChannelMeta(entry.slug);
   assert.equal(meta.codexAuthSource, "gateway", "the legacy switch is ignored; add a license limited to this channel instead");
   assert.equal(meta.engine, "claude");
-  assert.equal(meta.model, "claude-sonnet-5");
+  assert.equal(meta.model, "claude-sonnet-5-5");
   assert.equal(meta.effort, "high");
 });
