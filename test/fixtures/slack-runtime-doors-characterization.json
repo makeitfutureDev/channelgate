@@ -87,7 +87,7 @@
       "says": [
        "*Choose reasoning effort* — for this whole channel\nModel: `gpt-6.3-astra` · Current effort: `medium`"
       ],
-      "blocks": "bb9d3cf1de417d89"
+      "blocks": "4daa65b9002dcf54"
      }
     ],
     "ephemerals": [],
@@ -383,7 +383,7 @@
       "says": [
        "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.3-astra` · Current effort: `low`"
       ],
-      "blocks": "89b620518b487862"
+      "blocks": "e23b20879c5331d1"
      }
     ],
     "ephemerals": [],
@@ -650,7 +650,7 @@
       "says": [
        "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.3-astra` · Current effort: `default`"
       ],
-      "blocks": "a2c5d9a92f0a1103"
+      "blocks": "35ec853f2dd8f376"
      }
     ],
     "ephemerals": [],
@@ -858,7 +858,7 @@
       "says": [
        "*Choose reasoning effort* — for this whole channel\nModel: `gpt-6.3-astra` · Current effort: `medium`"
       ],
-      "blocks": "569a3cedf0171ec9"
+      "blocks": "c87c44b61ff39803"
      }
     ],
     "ephemerals": [],
@@ -2379,7 +2379,7 @@
       "says": [
        "*Choose reasoning effort* — for this whole channel\nModel: `gpt-6.3-astra` · Current effort: `default`"
       ],
-      "blocks": "2d20b2f3060455eb"
+      "blocks": "ed8029e9ac3aab08"
      }
     ],
     "ephemerals": [],
@@ -5162,7 +5162,7 @@
       "says": [
        "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.3-astra` · Current effort: `low`"
       ],
-      "blocks": "f5f94f68f1e971ed"
+      "blocks": "86f131ff6d098a34"
      }
     ],
     "ephemerals": [],
