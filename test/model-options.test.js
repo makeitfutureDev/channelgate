@@ -38,7 +38,8 @@ test("admin UI consumes server model manifests and keeps exact versions as its o
   assert.match(claudeList, /\["claude-sonnet-5-5", "Sonnet 5\.5"\]/);
   assert.doesNotMatch(claudeList, /\["(?:best|fable|opusplan)",/);
   assert.match(codexList, /\["gpt-6\.3-astra", "GPT-6\.3 Astra"\]/);
-  assert.match(codexList, /\["gpt-6\.2-astra", "GPT-6\.2 Astra"\]/);
+  assert.doesNotMatch(codexList, /gpt-6\.2-astra|gpt-6\.1-sol|gpt-6-astra|gpt-5\./);
+  assert.match(claudeList, /\["claude-haiku-5-5", "Haiku 5\.5"\]/);
   assert.match(codexList, /\["gpt-6\.2-sol", "GPT-6\.2 Sol"\]/);
   assert.doesNotMatch(codexList, /fable/i);
 });
