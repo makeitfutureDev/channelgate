@@ -48,6 +48,17 @@ export const CONTROL_COMMANDS: readonly ControlCommandSpec[] = Object.freeze([
   { name: "tasks", args: "any", session: true },
   { name: "context", args: "any", session: true },
   { name: "loop", args: ["status", "stop"], session: true },
+  // `/btw <question>` answers a side question from a fork of this session while its work runs
+  // (gateway/side-question.ts): it must never wait behind that work.
+  { name: "btw", args: "any", session: true },
+  { name: "goal", args: ["status", "stop", "clear"], session: true },
+  { name: "persistent", args: ["on", "off", "status"], session: true },
+  { name: "doctor", args: ["skills", "context"], session: true },
+  { name: "memory", args: "none", session: true },
+  { name: "usage", args: "none", session: true },
+  { name: "mcp", args: "none", session: true },
+  { name: "skills", args: "none", session: true },
+  { name: "rewind", args: "any", session: true },
   { name: "home", args: "none" },
   { name: "pending", args: "none" },
   { name: "dashboard", args: "none" },
@@ -65,7 +76,7 @@ export const CONTROL_COMMAND_NAMES: readonly string[] = Object.freeze(CONTROL_CO
 // (src/slack/message-normalize.js), so the names are listed here, dependency-free; the registry
 // refuses to load when this list and its own declarations differ, so a command it serves on
 // Slack can never again be missing from Slack's names and reach the model as a prompt.
-export const SLACK_PIPELINE_COMMAND_NAMES: readonly string[] = Object.freeze(["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses", "resume", "menu", "delete", "mode", "auto", "lean", "network",
+export const SLACK_PIPELINE_COMMAND_NAMES: readonly string[] = Object.freeze(["help", "tasks", "context", "compact", "loop", "btw", "goal", "persistent", "doctor", "memory", "usage", "mcp", "skills", "rewind", "plan", "learn", "clear", "model", "license", "effort", "harnesses", "resume", "menu", "delete", "mode", "auto", "lean", "network",
   "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn"]);
 
 function alternative({ name, args }: ControlCommandSpec): string {

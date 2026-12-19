@@ -13,6 +13,10 @@
 // ones repeated before EVERY spawn because a turn can wait a long time between its admission and
 // this point: a forced shutdown, a revoked sudo authority, a harness the channel no longer
 // approves, a spending limit reached in the meantime.
+import { goalPrompt } from "../../engines/goal-prompt.ts";
+import { reviewDirective, workIntent } from "../chat-work.ts";
+import { publicConnections, rememberFootprint } from "../chat-diagnostics.ts";
+import { chatHistory } from "../chat-checkpoints.ts";
 import path from "node:path";
 import { getChannelMeta } from "../../config/store.js";
 import { isEngineEnabled } from "../../config/settings.js";
@@ -113,7 +117,7 @@ export function ownAttempt(turn: AttemptLoopTurn, { sessionId, fresh, promptOver
     compact: ctx.nativeCompact,
     forkSourceSessionId: fresh ? state.forkSourceSessionId : "",
     claudeOauthToken: ctx.claudeOauthToken, claudeTokenFingerprint: ctx.claudeTokenFp,
-    preferCold: ctx.preferCold || Boolean(state.forkSourceSessionId), keepAliveMs: keepAliveMs(),
+    preferCold: ctx.preferCold || Boolean(state.forkSourceSessionId) || Boolean(workIntent(ctx.chatInput)), keepAliveMs: keepAliveMs(),
     mcp: state.ownMcp,
   };
 }
@@ -152,7 +156,7 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan, instruct
   // the one told where the thread's earlier files are: it has not seen them, while a resumed
   // session was told when they arrived and is not told again.
   const memoryCatalog = plan.session.fresh && !plan.forkSourceSessionId;
-  return (memoryCatalog ? ctx.memoryPrefix : "") + ctx.composioIdentityPrefix + (clean ? "" : await io.composioScriptPrefix()) + ctx.channelCredentialsPrefix + ctx.linkedGuidePrefix + ctx.displacedSkillPrefix
+  const full = (memoryCatalog ? ctx.memoryPrefix : "") + ctx.composioIdentityPrefix + (clean ? "" : await io.composioScriptPrefix()) + ctx.channelCredentialsPrefix + ctx.linkedGuidePrefix + ctx.displacedSkillPrefix
     + sessionSkillPreamble(ctx.entry.slug, rememberedSession(plan), ctx.skillOffer)
     + threadLoopPreamble(ctx.channelId, ctx.threadKey)
     + ctx.approvalDecisions.text
@@ -163,7 +167,17 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan, instruct
     + codeChannelPreamble(meta)
     + (plan.kind === "takeover" && plan.handOver ? handOverPreamble(plan.handOver) : "")
     + (memoryCatalog ? earlierAttachmentNote(ctx.earlierAttachments) : "")
+    + (memoryCatalog && ctx.chatInput ? chatHistory(ctx.channelId, ctx.threadKey, ctx.authorId, ctx.entry.slug, "", true) : "")
     + plan.request;
+  if (ctx.chatInput) rememberFootprint(ctx.entry.slug, ctx.threadKey, {
+    generation: ctx.sessionGen, request: Buffer.byteLength(plan.request),
+    gateway: Buffer.byteLength(full) - Buffer.byteLength(plan.request), memory: memoryCatalog ? Buffer.byteLength(ctx.memoryPrefix || "") : 0,
+    skills: ctx.skillOffer.shared, connections: clean ? [] : publicConnections(ctx.runGrants.shared),
+    skipped: ctx.runGrants.skippedSkills?.length || 0, clean,
+  });
+  const intent = workIntent(ctx.chatInput);
+  if (intent?.goal) return goalPrompt(plan.engine, full, intent.task);
+  return intent?.review ? reviewDirective(intent.name) + full : full;
 }
 
 export async function runAttempt(turn: AttemptLoopTurn, plan: AttemptPlan): Promise<AttemptResult> {
@@ -205,6 +219,7 @@ export async function runAttempt(turn: AttemptLoopTurn, plan: AttemptPlan): Prom
     adapter: plan.adapter as { mcpMetaKey: string; instructionFile: string },
     target: plan.target, prompt, session: plan.session, policy: plan.confinement as { supported: boolean },
     claudeOauthToken: plan.claudeOauthToken, claudeTokenFingerprint: plan.claudeTokenFingerprint,
+    reviewOnly: workIntent(ctx.chatInput)?.review,
     preferCold: plan.preferCold, keepAliveMs: plan.keepAliveMs, poolKey: `${entry.slug}::${plan.sessionKey}`,
     mcpConfigFile: plan.mcp.configFile, mcpConfigJson: plan.mcp.configJson, mcpConfigFingerprint: plan.mcp.configFingerprint,
     gatewayCapability: plan.mcp.gatewayCapability, pluginMcpServers: plan.mcp.pluginServers, managedMcpServers: plan.mcp.managedServers,
@@ -217,7 +232,7 @@ export async function runAttempt(turn: AttemptLoopTurn, plan: AttemptPlan): Prom
   // A session that ran this attempt saw its offer (and the note on what was withdrawn): record it
   // under the session id the harness answered on, so its next resume is compared with this turn.
   // A failed attempt records nothing, so the next one says the same again. `/compact` offers none.
-  if (!plan.compact && !attemptResult.engineError) {
+  if (!ctx.sideQuestion && !plan.compact && !attemptResult.engineError) {
     const sessionId = mintsOwnSessionId(plan.engine) || plan.forkSourceSessionId ? attemptResult.sessionId ?? plan.session.id : plan.session.id;
     recordSessionSkillOffer(entry.slug, String(sessionId || ""), ctx.skillOffer);
     // The instructions this session has now seen: only once the attempt really completed, so an

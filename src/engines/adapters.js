@@ -69,7 +69,7 @@ const claude = validateEngineAdapter({
   pluginCapabilities: { manifest: "claude", components: ["skills", "commands", "agents", "hooks", "mcpServers"] },
   resolveOptionalMcpConfig: resolveClaudeMcpConfig,
   subscriptionUsage: { provider: "claude" },
-  id: "claude", label: "Claude", cli: "claude", defaultModelKey: "defaultClaudeModel", defaultEffortKey: "defaultClaudeEffort", mcpMetaKey: "allowedMcps",
+  id: "claude", label: "Claude", cli: "claude", goalMode: "condition", defaultModelKey: "defaultClaudeModel", defaultEffortKey: "defaultClaudeEffort", mcpMetaKey: "allowedMcps",
   instructionFile: "CLAUDE.md", skillsDir: ".claude/skills", mcpTransport: "file", contextWindow: 200_000,
   // Read/Glob/Grep are allowed in every mode (gateway/folders.js SAFE_BUILTIN_TOOLS).
   nativeFileRead: true,
@@ -150,7 +150,7 @@ const claude = validateEngineAdapter({
     }
     await retirePooled(r.poolKey);
     if (r.signal?.aborted) throw Object.assign(new Error("Run aborted while queued"), { name: "AbortError" });
-    return runClaude({ cwd: ctx.cwd, prompt: ctx.prompt, sessionId: ctx.session.id, isNewSession: ctx.session.fresh, forkSourceSessionId: r.forkSourceSessionId, mcpConfig: r.mcpConfigFile, strictMcp: r.strictMcp, dangerouslySkip: r.dangerouslySkip, settingsFile: r.settingsFile, model: r.model, effort: r.effort, timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, signal: r.signal, onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, permissionPromptTool: r.permissionPromptTool, pluginDirs: r.claudePluginDirs, instructionFile: r.instructionFile, home: r.claudeHome, configDir: r.claudeConfigDir, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, target, claudeOauthToken });
+    return runClaude({ cwd: ctx.cwd, prompt: ctx.prompt, sessionId: ctx.session.id, isNewSession: ctx.session.fresh, forkSourceSessionId: r.forkSourceSessionId, mcpConfig: r.mcpConfigFile, strictMcp: r.strictMcp, dangerouslySkip: r.dangerouslySkip, settingsFile: r.settingsFile, model: r.model, effort: r.effort, timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, signal: r.signal, onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, permissionPromptTool: r.permissionPromptTool, pluginDirs: r.claudePluginDirs, instructionFile: r.instructionFile, home: r.claudeHome, configDir: r.claudeConfigDir, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, target, claudeOauthToken, sideQuestion: r.sideQuestion === true, reviewOnly: r.reviewOnly === true });
   },
   interrupt: ({ poolKey }) => abortPooled(poolKey),
   discoverMcps: () => listEngineMcps("claude"),
@@ -291,7 +291,7 @@ const makeQwenAdapter = (entry) => validateEngineAdapter({
       instructionFile: r.instructionFile, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace,
       target, engineId: this.id,
       // No Anthropic login of any kind reaches this child — buildClaudeEnv strips the family.
-      claudeOauthToken: "", providerEnv: qwenProviderEnv(provider),
+      claudeOauthToken: "", providerEnv: qwenProviderEnv(provider), reviewOnly: r.reviewOnly || r.sideQuestion,
     });
     // The CLI's `total_cost_usd` is Anthropic pricing applied to QwenCloud tokens. Tokens are real
     // and are kept; the dollar figure is not this provider's and is dropped at the boundary rather
@@ -344,7 +344,7 @@ const codex = validateEngineAdapter({
     return { servers, rejected, unavailable: policy.unavailable };
   },
   subscriptionUsage: { provider: "codex" },
-  id: "codex", label: "Codex", cli: "codex", defaultModelKey: "defaultCodexModel", defaultEffortKey: "defaultCodexEffort",
+  id: "codex", label: "Codex", cli: "codex", goalMode: "tool", defaultModelKey: "defaultCodexModel", defaultEffortKey: "defaultCodexEffort",
   // The conversation's ONE list of selected catalog connections, the same key every harness reads
   // (config/connection-list.ts). What this harness cannot serve of it is reported by the resolver
   // above, not kept in a second list.
@@ -440,7 +440,7 @@ const codex = validateEngineAdapter({
     // turn's runtime never carries one. `runId` and `ephemeral` likewise come only from such a
     // turn, whose caller holds a lease under the same id; blank lets the runner mint its own, as it
     // always has, and an ordinary turn keeps its rollout.
-    return (r.utilityRunner || runCodex)({ runId: r.runId || "", ephemeral: r.ephemeral === true, cwd: ctx.cwd, prompt: ctx.prompt, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, sessionId: ctx.session.id, isNewSession: ctx.session.fresh, forkSourceSessionId: r.forkSourceSessionId, dangerouslySkip: r.dangerouslySkip, writable: r.writable, networkMode: ctx.policy.network.mode, clean: r.clean, autoApprove: r.autoApprove, composioUserEndpoint: r.composioUserEndpoint, composioEndpoint: r.composioEndpoint, composioUserToken: r.composioUserToken, composioToken: r.composioToken, makeToolboxUrl: r.makeToolboxUrl, makeToolboxKey: r.makeToolboxKey, customMcps: r.customMcps, codexMcpPolicy, gatewayCapability: r.gatewayCapability, gatewayFsRoot: r.gatewayFsRoot, gatewayWorkspaceRoot: r.gatewayWorkspaceRoot, progressReport: r.progressReport, model: r.model, effort: r.effort, codexStateDir: r.codexStateDir, personalSkills: r.personalSkillCatalog, pluginSkills: requirePluginRuntime(r.pluginRuntime, this.id).skills, attachments: r.attachments, target, artifactDir: ctx.artifactDir ?? target.artifactDir ?? null, signal: r.signal, timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, provider: r.codexProvider || null });
+    return (r.utilityRunner || runCodex)({ runId: r.runId || "", ephemeral: r.ephemeral === true || r.sideQuestion === true, cwd: ctx.cwd, prompt: ctx.prompt, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, sessionId: ctx.session.id, isNewSession: ctx.session.fresh, forkSourceSessionId: r.forkSourceSessionId, dangerouslySkip: r.dangerouslySkip, writable: r.writable, networkMode: ctx.policy.network.mode, clean: r.clean, autoApprove: r.autoApprove, composioUserEndpoint: r.composioUserEndpoint, composioEndpoint: r.composioEndpoint, composioUserToken: r.composioUserToken, composioToken: r.composioToken, makeToolboxUrl: r.makeToolboxUrl, makeToolboxKey: r.makeToolboxKey, customMcps: r.customMcps, codexMcpPolicy, gatewayCapability: r.gatewayCapability, gatewayFsRoot: r.gatewayFsRoot, gatewayWorkspaceRoot: r.gatewayWorkspaceRoot, progressReport: r.progressReport, model: r.model, effort: r.effort, codexStateDir: r.codexStateDir, personalSkills: r.personalSkillCatalog, pluginSkills: requirePluginRuntime(r.pluginRuntime, this.id).skills, attachments: r.attachments, target, artifactDir: ctx.artifactDir ?? target.artifactDir ?? null, signal: r.signal, timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, provider: r.codexProvider || null });
   },
   interrupt: () => false,
   discoverMcps: ({ channelId = "" } = {}) => listEngineMcps("codex", { channelId }),
@@ -511,7 +511,7 @@ const AGY_FAMILIES = agyModelFamilies();
 const agy = validateEngineAdapter({
   pluginCapabilities: { sourceManifest: "codex", manifest: "", components: ["skills", "mcpServers"] },
   resolveOptionalMcpConfig: resolveAgyMcpConfig,
-  id: "agy", label: "Antigravity", cli: "agy", defaultModelKey: "defaultAgyModel", defaultEffortKey: "defaultAgyEffort",
+  id: "agy", label: "Antigravity", cli: "agy", goalMode: "objective", defaultModelKey: "defaultAgyModel", defaultEffortKey: "defaultAgyEffort",
   // The conversation's one list of selected catalog connections, stored as Claude stores it.
   mcpMetaKey: "allowedMcps", mcpSelection: "pattern",
   instructionFile: "AGENTS.md", skillsDir: ".agents/skills", mcpTransport: "home-file", contextWindow: 1_000_000,
@@ -557,7 +557,7 @@ const agy = validateEngineAdapter({
         runCapability: r.gatewayCapability, secret: process.env.CG_APPROVAL_SECRET || "", artifactDir, runHome: r.runHome, cwd: ctx.cwd, target,
         helper: hookHelper, bypass: r.dangerouslySkip === true, clean: r.clean === true, autoApprove: r.autoApprove === true,
         // The memory reviewer's utility turn (utility-turn.ts agyUtilityTurn): the reviewer row set.
-        reviewer: r.reviewer === true,
+        reviewer: r.reviewer === true, readOnly: r.reviewOnly === true || r.sideQuestion === true,
       });
     } catch (error) {
       throw refused(`Antigravity was not started: its approval hook could not be armed (${error?.message || error}).`);

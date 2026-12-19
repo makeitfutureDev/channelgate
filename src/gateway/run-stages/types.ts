@@ -55,6 +55,7 @@ export interface TurnStart {
   authorId: string;
   workspaceId: string;
   text: unknown;
+  chatInput?: string;
   threadKey: string;
   admissionThreadKey: string;
   attachments: string[];
@@ -97,6 +98,11 @@ export interface OriginGateFacts {
   origin: Origin;
   /** The thread whose stored settings this run uses. */
   settingsKey: string;
+  /**
+   * A side question (gateway/side-question.ts): it forks the settings thread's session, runs bare
+   * (no connections, no secrets), only reads, writes no session, and is never retried elsewhere.
+   */
+  sideQuestion: boolean;
 }
 export type AfterOriginGate = Then<TurnStart, OriginGateFacts>;
 

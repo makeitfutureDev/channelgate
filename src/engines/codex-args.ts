@@ -166,9 +166,11 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
   // mounted and fail. `-C` is an option of `exec` itself, so it goes BEFORE the subcommand (the
   // `resume` and `fork` subcommands refuse it after their own name; checked against codex 0.174 and 0.177.4).
   const base = forkSourceSessionId ? ["exec", "-C", cwd, "fork", forkSourceSessionId] : isNewSession ? ["exec"] : ["exec", "-C", cwd, "resume", sessionId as string];
-  // An EPHEMERAL run writes no rollout (the gateway's own restricted utility turn, utility-turn.ts):
-  // it is fresh by definition, so a resume or fork asked to be one is refused, not half-honoured.
-  if (ephemeral && resuming) throw new Error("An ephemeral Codex run is always a fresh session");
+  // An EPHEMERAL run writes no rollout: the gateway's own restricted utility turn (utility-turn.ts,
+  // fresh by definition) and a side question (gateway/side-question.ts), which forks the thread's
+  // session and leaves nothing behind. Resuming a session in place is never ephemeral: that
+  // would answer in the thread's own session and then lose the answer, so it is refused.
+  if (ephemeral && resuming && !forkSourceSessionId) throw new Error("An ephemeral Codex run is a fresh session or a fork, never a resume");
   const args = [...base, ...(ephemeral ? ["--ephemeral"] : []), "--json", "--skip-git-repo-check", "-o", outFile];
   // No anonymous usage metrics to OpenAI from any turn (src/engines/codex-telemetry.js).
   args.push("-c", CODEX_NO_TELEMETRY);

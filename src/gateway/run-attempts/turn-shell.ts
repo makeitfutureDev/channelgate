@@ -296,7 +296,7 @@ function turnFacts(ctx: RunContext, request: TurnShellRequest, state: AttemptLoo
     dangerouslySkip, runSettingsFile, permissionPromptTool, timeoutMs, maxSilenceMs, channelEnv, channelEnvFp, browserNamespace,
     codexWritable, codexAutoApprove, composioUserEndpoint, composioEndpoint, composioUserToken, composioToken,
     makeToolboxUrl, makeToolboxKey, customMcps, gatewayFsRoot, gatewayWorkspaceRoot, progressReportEnabled,
-    grantArtifacts, grantFingerprint, outputSecrets,
+    grantArtifacts, grantFingerprint, outputSecrets, sideQuestion,
   } = ctx;
   const { channelId, authorId, sudoScheduleId, signal, attachments, onForkSessionResolved, getFallbackContext } = request;
   const { onDelta: scopedOnDelta, onEvent: scopedOnEvent } = streams;
@@ -329,7 +329,7 @@ function turnFacts(ctx: RunContext, request: TurnShellRequest, state: AttemptLoo
     writable: codexWritable, autoApprove: codexAutoApprove,
     composioUserEndpoint, composioEndpoint, composioUserToken, composioToken,
     makeToolboxUrl, makeToolboxKey, customMcps, gatewayFsRoot, gatewayWorkspaceRoot, progressReport: progressReportEnabled,
-    grantArtifacts, grantFingerprint, attachments,
+    grantArtifacts, grantFingerprint, attachments, sideQuestion,
   });
   // Decode the provider document before exact-value redaction. Bound the safe sentence only at
   // the output boundary so a character limit cannot split a JSON field or a protected value.

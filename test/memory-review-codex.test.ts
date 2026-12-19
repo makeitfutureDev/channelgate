@@ -318,7 +318,7 @@ test("every chat system's post-turn hook reaches the Codex reviewer, and the not
   }
 });
 
-test("the Codex runner's ephemeral switch: only a fresh exec carries it, and a resume or fork asked to be ephemeral is refused", async () => {
+test("the Codex runner's ephemeral switch: a fresh exec or a fork (a side question) carries it, and a resume asked to be ephemeral is refused", async () => {
   const { buildCodexArgs } = await import("../src/engines/codex.js");
   const { createFakeRuntime } = await import("./fixtures/fake-runtime-backend.js");
   const target = (createFakeRuntime as () => Row)().target();
@@ -328,6 +328,7 @@ test("the Codex runner's ephemeral switch: only a fresh exec carries it, and a r
   assert.ok(argsFor({ ephemeral: true }).includes('web_search="disabled"'));
   const ordinary = argsFor({});
   assert.ok(!ordinary.some((arg: string) => arg.startsWith("web_search") || arg.startsWith("features.multi_agent")), "an ordinary turn keeps web search and subagents");
-  assert.throws(() => argsFor({ ephemeral: true, isNewSession: false }), /always a fresh session/);
-  assert.throws(() => argsFor({ ephemeral: true, forkSourceSessionId: "parent" }), /always a fresh session/);
+  assert.throws(() => argsFor({ ephemeral: true, isNewSession: false }), /never a resume/);
+  // A side question (gateway/side-question.ts) forks the thread's session and writes nothing back.
+  assert.deepEqual(argsFor({ ephemeral: true, forkSourceSessionId: "parent" }).slice(0, 6), ["exec", "-C", target.cwd, "fork", "parent", "--ephemeral"]);
 });

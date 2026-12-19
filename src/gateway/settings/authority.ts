@@ -7,7 +7,7 @@
 import type { ChannelSettings } from "../../config/channel-settings.ts";
 import { userRolesNow } from "../../config/store.js";
 import { canManage, ownsDirectMessage } from "../modes.js";
-import { isInteractiveOrigin, originFacts } from "../origins.ts";
+import { originFacts, reachesSettings } from "../origins.ts";
 import type { AuthorityRule, DoorContext, DoorEntry, DoorRule, SettingActor, SettingDefinition, SettingScope, SettingTarget, SettingValue } from "./types.ts";
 
 /** The two facts of a user record authority reads. */
@@ -171,7 +171,8 @@ export function toolDoorRefusal(door: DoorContext): string {
   // factor, and the card was posted only from a run a person started (the gate's precheck).
   if (door.cardApproved) return "";
   if (!door.actor.origin) throw new TypeError("A settings change through the tool door needs the run's signed origin (DoorContext.actor.origin).");
-  return isInteractiveOrigin(door.actor.origin) ? "" : "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.";
+  // A side question (an interactive origin that only reads) never reaches a setting either.
+  return reachesSettings(door.actor.origin) ? "" : "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.";
 }
 
 /**

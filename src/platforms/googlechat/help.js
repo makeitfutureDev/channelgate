@@ -41,6 +41,8 @@ const ALL_TOPICS = [
     '`/vpn [on|off]` — Where an administrator prepared a VPN for this space: show it, or turn it on or off. Whoever manages the space (in a direct message, its owner; in an older one, an organization admin) changes it; turning it on needs Network on.',
     '`/effort [channel] [level|default]` — Show or change reasoning effort: this session’s, or with `channel` first the conversation’s default.',
     '`/tasks` — See this session’s running and queued requests and its loop.',
+    '`/goal <task>` · `/persistent [on|off|status]` · `/btw <question>` · `/plan <task>` · `/learn`',
+    '`/doctor [instructions|prompt-audit|fix|context|skills]` · `/context all` · `/memory` · `/usage` · `/mcp` · `/skills` · `/rewind [N]`',
     '`/context` — See how much of the context window the last turn used.',
     '`/compact` — Compact this session on Claude Code; on Codex use `/clear`.',
     '`/loop [stop]` — Show or stop this session’s loop.',

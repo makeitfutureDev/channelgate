@@ -38,7 +38,7 @@ const PINS: readonly Pin[] = ["model", "harness", "nothing"];
 function situation(pin: Pin, pool: boolean, over: Partial<FailureSituation> = {}, policy = ""): FailureSituation {
   const pinned = pin !== "nothing";
   return {
-    engine: "claude", model: PINNED_MODEL, gatewayDefaultModel: GATEWAY_DEFAULT, nativeCompact: false, aborted: false,
+    engine: "claude", model: PINNED_MODEL, gatewayDefaultModel: GATEWAY_DEFAULT, nativeCompact: false, sideQuestion: false, aborted: false,
     fresh: false, forking: false, modelPinnedByUser: pin === "model", runtimePinned: pinned, hasPool: pool,
     plan: planFailover({ poolEngines: pool ? POOL : [], crossEngines: pinned ? [] : OTHER_HARNESS, fallbackPolicy: policy }),
     ...over,

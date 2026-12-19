@@ -53,5 +53,5 @@ test("GPT-6.2 Sol fallback efforts match the verified Codex 0.170.0 catalog", ()
 });
 
 test("GPT-6.3 Astra fallback efforts follow OpenAI's model page: low through max", () => {
-  assert.deepEqual(effortsForModel("codex", "gpt-6.3-astra"), ["low", "medium", "high", "xhigh", "max"]);
+  assert.deepEqual(effortsForModel("codex", "gpt-6.3-astra"), ["low", "medium", "high", "xhigh", "max", "persistent"]);
 });

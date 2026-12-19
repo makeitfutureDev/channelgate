@@ -24,7 +24,7 @@ const classify: FailureClassifiers = {
 
 const plan = (poolEngines: string[] = [], crossEngines: string[] = ["codex"], fallbackPolicy = "") => planFailover({ poolEngines, crossEngines, fallbackPolicy });
 const situation = (over: Partial<FailureSituation> = {}): FailureSituation => ({
-  engine: "claude", model: "model-a", gatewayDefaultModel: "model-default", nativeCompact: false, aborted: false,
+  engine: "claude", model: "model-a", gatewayDefaultModel: "model-default", nativeCompact: false, sideQuestion: false, aborted: false,
   fresh: false, forking: false, modelPinnedByUser: false, runtimePinned: false, hasPool: false, plan: plan(), ...over,
 });
 const decide = (details: Record<string, unknown>, over: Partial<FailureSituation> = {}, code = "") => decideFailureAction(fail(details, code), situation(over), classify);
@@ -67,6 +67,11 @@ test("a native compact and the spending limit end the turn before any other rung
   const everything = { capacity: true, modelRejected: true, switchKind: "usage_limit", sessionGone: true };
   assert.deepEqual(decide(everything, { nativeCompact: true }), { action: "fail", markPinned: false });
   assert.deepEqual(decide(everything, {}, "channel_spending_limit"), { action: "fail", markPinned: false });
+});
+
+test("a side question ends with its own error: never retried without its fork, moved or healed", () => {
+  const everything = { capacity: true, modelRejected: true, switchKind: "usage_limit", sessionGone: true, forkRefused: true };
+  assert.deepEqual(decide(everything, { sideQuestion: true, fresh: true, forking: true, hasPool: true }), { action: "fail", markPinned: false });
 });
 
 test("retry on the same license: continue the session, the gateway default model, without the fork, a fresh session", () => {

@@ -59,8 +59,9 @@ test("the shared ingest answers every migrated command exactly as before the reg
 
 // The line the shared ingest answered `/help` with, verbatim from conversation-controls.js, with
 // the scope word the three runtime commands gained since, `/my` (a person's own settings) and
-// `/automation` (the typed twin of an automation post's ⏰ Automation button).
-const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /automation, /my, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
+// `/automation` (the typed twin of an automation post's ⏰ Automation button), and `/btw` (a side
+// question, gateway/side-question.ts) since 0.7.3.
+const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /automation, /my, /status, /tasks, /context, /compact, /loop [stop], /btw <question>, /goal, /persistent, /doctor, /memory, /usage, /mcp, /skills, /rewind, /plan, /learn, /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
 // The settings definitions' commands the registry serves since (src/gateway/settings/setting-commands.ts).
 // And `/resume`, `/menu`, `/delete` and `/clean`, Slack's own until 0.7.3.
 const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /resume [command or session id], /menu, /delete (admins: remove my messages in this session and reset it), /clean [off] [message], /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off], "
@@ -105,8 +106,11 @@ async function slackSay(channel: string, user: string, thread: string, text: str
 }
 
 const NEW_SLACK_LINES = [
+  ...["goal", "persistent", "doctor", "memory", "usage", "mcp", "skills", "rewind", "plan", "learn"].map(name => COMMANDS.get(name)!.help!["slack-pipeline"]!),
   "• `/tasks` — what is running and queued in this thread, and its loop",
   "• `/loop [status|stop]` — show this thread's loop, or end only the loop (`/loop 5m <task>` still asks Claude Code to start one)",
+  // A side question (gateway/side-question.ts), 0.7.3.
+  "• `/btw <question>` — a side question about this thread's work, answered while it keeps running and not added to the conversation",
   // The typed runtime commands Slack gained with the grammar every chat system shares.
   "• `/license [channel] [any|name[, name…]|default]` — where a harness has several licenses: show them, or choose the one this thread (with `channel`: the conversation) runs on and the ones to move to when it fails",
   "• `/effort [channel] [level|default]` — show or change the reasoning effort of this thread, or with `channel` of the conversation",
@@ -131,6 +135,10 @@ const NEW_SLACK_LINES = [
 // What the same change reworded in the guide, as [now, before].
 const REMOVED_SLACK_LINE = "• `/update` — update the gateway to the latest version and restart (admin)";
 const REWORDED_SLACK_TEXT = [
+  // The queued-message merge option shipped after the original guide.
+  ["• *Control a live run:* press Slack's native *Stop* button on the thread, send `@agent stop` in a channel thread (a bare `stop` needs no mention only in a DM), or react 🛑 to stop just that run. `/stop` at top level stops every active run in this channel. Another message sent while I work queues automatically. Use *Merge to previous queue* when offered to combine it with your previous waiting request, *Steer Conversation* to run that waiting request next, or *Cancel Request* to remove it. `/next <message>` also queues directly; no Add to Queue click is needed.\n",
+    "• *Control a live run:* press Slack's native *Stop* button on the thread, send `@agent stop` in a channel thread (a bare `stop` needs no mention only in a DM), or react 🛑 to stop just that run. `/stop` at top level stops every active run in this channel. Another message sent while I work queues automatically. Use *Steer Conversation* to run that waiting request next, or *Cancel Request* to remove it. `/next <message>` also queues directly; no Add to Queue click is needed.\n"],
+  ["• `/context [all]` — last input tokens and optional prompt breakdown", "• `/context` — token usage of the last turn"],
   // /mode is the settings definition's command now, and a channel's mode an organization admin's.
   ["• `/mode [read|worker|admin]` — Mode: What the agent may do here: Read-only (reads, asks before anything else), Worker (commands and file edits in the conversation's container) or Admin (every tool without asking, for organization admins; Worker for everyone else). An organization admin changes a channel's; a direct message's owner their own",
     "• `/mode [read|worker|admin]` — show or set this channel's base mode; `bash` is an alias for Worker. Managers may change Read-only/Worker; Admin requires an organization admin. Set Auto and Lean separately in Settings"],

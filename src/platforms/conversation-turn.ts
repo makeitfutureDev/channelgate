@@ -294,6 +294,7 @@ export function conversationTurn({
         // The question context of a typed reply to an open form (ingest.js) goes ahead of the
         // person's words, behind the replayed context, as on Slack.
         text: stoppedContext + threadContext + questionContext + voicePrompt.text + filesNote,
+        ...(!automation && !questionContext ? { chatInput: voicePrompt.text } : {}),
         // A session healed, switched or failed over mid-turn replays the thread the same way,
         // unless this turn already carries it.
         getFallbackContext: threadContext || threadClean ? null : threadContextFetcher({ connector, message, log }),

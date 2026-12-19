@@ -172,6 +172,9 @@ function parseJsonLine(line) {
 // lockdown does not already allow: both are read-only, and the settings file's ask and deny rules
 // still outrank the CLI's allow. A tool the launch disallows is never opted back in.
 export const CLAUDE_SEARCH_TOOLS = Object.freeze(["Glob", "Grep"]);
+// A side question (gateway/side-question.ts) answers from a fork of the thread's session and may
+// only look: these are its whole built-in tool set, and it writes no session of its own.
+export const CLAUDE_SIDE_QUESTION_TOOLS = Object.freeze(["Read", "Grep", "Glob"]);
 
 function searchToolsOptIn(disallowedTools = []) {
   const tools = CLAUDE_SEARCH_TOOLS.filter((tool) => !disallowedTools.includes(tool));
@@ -193,6 +196,7 @@ export function buildClaudeArgs({
   pluginDirs = [],
   instructionFile = "",
   disallowedTools = [],
+  sideQuestion = false, reviewOnly = false,
 }) {
   const args = ["-p", argvSafePrompt(prompt), "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
 
@@ -201,6 +205,7 @@ export function buildClaudeArgs({
   args.push("--setting-sources", "");
 
   if (forkSourceSessionId) args.push("-r", forkSourceSessionId, "--fork-session");
+  else if (sideQuestion && !isNewSession) throw new Error("A side question forks the thread's session or starts from a text checkpoint; it never resumes one");
   else if (isNewSession) args.push("--session-id", sessionId);
   else args.push("-r", sessionId);
 
@@ -218,6 +223,10 @@ export function buildClaudeArgs({
   // never reaches the permission layer, so a headless run cannot even be asked about it.
   if (disallowedTools.length) args.push("--disallowedTools", disallowedTools.join(","));
   args.push(...searchToolsOptIn(disallowedTools));
+  // A side question: the fork is never written to disk (nothing to resume, list or count as a
+  // session later), and its built-in tools are only the ones that read.
+  if (sideQuestion) args.push("--no-session-persistence");
+  if (sideQuestion || reviewOnly) args.push("--tools", CLAUDE_SIDE_QUESTION_TOOLS.join(","));
 
   // Route permission prompts to our MCP tool (Slack approval buttons) instead of failing headless.
   if (permissionPromptTool) args.push("--permission-prompt-tool", permissionPromptTool);
@@ -314,8 +323,9 @@ export async function runClaude({
   onDelta = null,
   onEvent = null,
   onSessionResolved = null,
+  sideQuestion = false, reviewOnly = false,
 }) {
-  const args = buildClaudeArgs({ prompt, sessionId, isNewSession, forkSourceSessionId, mcpConfig, strictMcp, dangerouslySkip, settingsFile, model, effort, permissionPromptTool, pluginDirs, instructionFile, disallowedTools });
+  const args = buildClaudeArgs({ prompt, sessionId, isNewSession, forkSourceSessionId, mcpConfig, strictMcp, dangerouslySkip, settingsFile, model, effort, permissionPromptTool, pluginDirs, instructionFile, disallowedTools, sideQuestion, reviewOnly });
   const runtime = runtimeTargetOr(target, cwd);
   // What a provider failure calls itself in the thread. "Claude" is the CLI; the harness may be
   // another provider driving it (src/engines/qwen.js), and the person reading the error has to

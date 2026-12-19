@@ -21,7 +21,10 @@ import { planFailover } from "./failover.ts";
 import type { TurnFacts, TurnFailover } from "./types.ts";
 
 export function resolveTurnFailover(ctx: TurnFacts): TurnFailover {
-  const { threadModel, overrides, engine, nativeCompact, enginePinnedByUser, meta, channelMeta, selectionHarness, licensePool, fallbackPolicy } = ctx;
+  const { threadModel, overrides, engine, enginePinnedByUser, meta, channelMeta, selectionHarness, licensePool, fallbackPolicy } = ctx;
+  // A `/compact` and a side question belong to ONE session on ONE license: nobody else can answer
+  // them (another license cannot open, compact or fork that session).
+  const nativeCompact = ctx.nativeCompact || ctx.sideQuestion;
   // Only a model that actually applies to this engine counts: a stale override left behind for
   // the other harness never reaches the CLI, so it must not silently disable failover either.
   const modelPinnedByUser = [threadModel, overrides?.model].some((m) => m && modelBelongsToEngine(m, engine));

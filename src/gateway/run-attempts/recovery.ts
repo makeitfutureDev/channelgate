@@ -107,7 +107,7 @@ type RecoveryAction<D extends FailureDecision> = (step: RecoveryStep<D>) => Prom
 const decisionKey = (decision: FailureDecision): RecoveryKey => ("how" in decision ? decision.how : decision.action);
 
 async function recover(turn: ShellTurn, err: TurnError, initialPromptOverride: string | null): Promise<OwnAttemptOutcome> {
-  const { ctx: { engine, entry, channelMeta, gatewayDefaultModel, nativeCompact, signal }, state, failover } = turn;
+  const { ctx: { engine, entry, channelMeta, gatewayDefaultModel, nativeCompact, sideQuestion, signal }, state, failover } = turn;
   // Taken off the approved list mid-turn: the proxy stopped its login for this conversation only.
   // Not a broken credential — no recovery, no cooldown, the refusal in words (./revoked-harness.ts).
   const revoked = await revokedHarnessRefusal(err, { engine, slug: entry.slug, fallbackMeta: channelMeta });
@@ -116,7 +116,7 @@ async function recover(turn: ShellTurn, err: TurnError, initialPromptOverride: s
   // What happens next is decided in one place, in the order these checks have always run
   // (./failover.ts `decideFailureAction`); the actions follow.
   const decision = decideFailureAction(err, {
-    engine, model: state.model, gatewayDefaultModel, nativeCompact, aborted: Boolean(signal?.aborted),
+    engine, model: state.model, gatewayDefaultModel, nativeCompact, sideQuestion, aborted: Boolean(signal?.aborted),
     fresh: state.own.fresh, forking: Boolean(state.forkSourceSessionId), modelPinnedByUser, runtimePinned,
     hasPool: poolEngines.length > 0, plan: failover,
   }, FAILURE_CLASSIFIERS);

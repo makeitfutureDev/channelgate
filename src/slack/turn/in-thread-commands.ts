@@ -182,7 +182,8 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
   // Normalize before both durable acceptance and dispatch so recovery sees the same command.
   const compactPassthrough = sc?.cmd === "compact";
   if (compactPassthrough) prompt = "/compact" + (sc.arg ? " " + sc.arg : "");
-  if (sc && !compactPassthrough) {
+  // A registered work command which passed belongs to the foreground turn.
+  if (sc && !compactPassthrough && !COMMANDS.get(sc.cmd)) {
     if (sc.cmd === "fork") {
       const forkShortcut = parseModelShortcut(sc.arg);
       const task = forkShortcut ? forkShortcut.task : sc.arg.trim();
