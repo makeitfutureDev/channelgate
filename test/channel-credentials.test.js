@@ -133,7 +133,7 @@ test("empty inventory clears old assumptions, while clean mode suppresses discov
 });
 
 async function fixture(name, engine, extra = {}) {
-  saveSettings({ engine, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-5.6-sol", engineFallback: true,
+  saveSettings({ engine, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra", engineFallback: true,
     engineEnabled: { claude: true, codex: true }, agentMemory: false, memoryReviewEvery: 0, composioMode: "personal" });
   const authorId = `U_${name}`;
   const channelId = `C_${name}`;
@@ -186,7 +186,7 @@ for (const engine of ["claude", "codex"]) {
 }
 
 test("cross-engine fallback and model retry retain the inventory matching each spawn", async () => {
-  const ctx = await fixture("CREDENTIALS_FALLBACK", "claude", { model: "gpt-5.6" });
+  const ctx = await fixture("CREDENTIALS_FALLBACK", "claude", { model: "gpt-6.9-sol" });
   const start = backend.calls.spawn.length;
   await runMessage({ ...ctx, text: "CLAUDE_STUB_LIMIT_FAIL_SAFE CODEX_STUB_REJECT_MODEL" });
   const calls = attempts(start);
