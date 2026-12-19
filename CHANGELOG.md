@@ -2,6 +2,18 @@
 
 ## 0.7.0 — candidate, pending approval
 
+- Changed (hotfix): older Codex and Claude models are retired and replaced by the current model
+  of the same family, at the same or a lower price: GPT-6.2 Astra and GPT-6 Astra → GPT-6.3 Astra;
+  GPT-6.1 Sol, GPT-6 Sol, GPT-5.6 and GPT-5.5 → GPT-6.2 Sol; GPT-5.6 Luna → GPT-6 Luna; Fable
+  5/5.1 → Fable 5.2; Opus 5 and 4.x → Opus 5.5; Sonnet 5 and 4.x → Sonnet 5.5; Haiku 4.5 → Haiku
+  5.5. A thread, conversation, gateway default, model shortcut or skill that named a retired model
+  runs on its successor from the next message, and the thread is told once. Model pickers no
+  longer offer retired models; Haiku 5.5 replaces Haiku 4.5. Provider licenses keep the model ids
+  their administrator entered. Every chat system and harness.
+- Added (hotfix): GPT-6.3 Astra (`gpt-6.3-astra`) in the Codex model choices, first in the bundled
+  list, so the `:astra` shortcut selects it, priced at OpenAI's launch rate (the same as 6.2
+  Astra). Default model shortcuts `:sonnet` (beside the original `:sonet`), `:haiku` and `:luna`.
+
 - Composio calls the gateway refuses now say why (for example a batch's `tools` sent as text
   instead of a list, or a disabled executor and what to use instead), so the agent can correct the
   call. Previously every refusal claimed a channel membership change needed approval. A batch sent
