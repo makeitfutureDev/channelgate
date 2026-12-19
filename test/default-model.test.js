@@ -17,14 +17,14 @@ test("unset default model is empty for both engines (CLI default)", () => {
 });
 
 test("per-engine defaults round-trip through saveSettings and are keyed by engine", () => {
-  saveSettings({ defaultClaudeModel: "opus", defaultCodexModel: "gpt-5.6-terra" });
+  saveSettings({ defaultClaudeModel: "opus", defaultCodexModel: "gpt-6.9-terra" });
   assert.equal(getDefaultModel("claude"), "opus");
-  assert.equal(getDefaultModel("codex"), "gpt-5.6-terra");
+  assert.equal(getDefaultModel("codex"), "gpt-6.9-terra");
   // Any non-"codex" engine value resolves to the Claude default.
   assert.equal(getDefaultModel(""), "opus");
   const api = settingsForApi();
   assert.equal(api.defaultClaudeModel, "opus");
-  assert.equal(api.defaultCodexModel, "gpt-5.6-terra");
+  assert.equal(api.defaultCodexModel, "gpt-6.9-terra");
 });
 
 test("values are trimmed and non-strings ignored; blank clears back to CLI default", () => {
@@ -37,13 +37,13 @@ test("values are trimmed and non-strings ignored; blank clears back to CLI defau
 });
 
 test("the admin route's isValidModel guard accepts the intended ids and rejects garbage", () => {
-  for (const ok of ["best", "fable", "opus", "sonnet", "haiku", "opus[1m]", "claude-fable-5", "gpt-6-astra", "codex", "o3-mini"]) {
+  for (const ok of ["best", "fable", "opus", "sonnet", "haiku", "opus[1m]", "claude-fable-5", "gpt-6-luna", "codex", "o3-mini"]) {
     assert.equal(isValidModel(ok), true, ok);
   }
   for (const bad of ["fable[1m]", "haiku[1m]", "opus; rm -rf /", "my model", "--verbose", "OPUS EXTRA"]) {
     assert.equal(isValidModel(bad), false, bad);
   }
-  assert.equal(invalidModelOrEffort({ model: "gpt-6-astra", effort: "ultra" }), "");
+  assert.equal(invalidModelOrEffort({ model: "gpt-6-luna", effort: "ultra" }), "");
   assert.match(invalidModelOrEffort({ effort: "extreme" }), /effort must be one of/);
 });
 
@@ -68,8 +68,8 @@ test("a license with no default of its own inherits its harness's default model 
   const { ENGINE_IDS, harnessOf } = await import("../src/engines/registry.js");
   const license = ENGINE_IDS.find((id) => harnessOf(id) === "codex" && id !== "codex");
   if (!license) return;
-  saveSettings({ defaultCodexModel: "gpt-6.1-sol", defaultCodexEffort: "high" });
-  assert.equal(getDefaultModel(license), "gpt-6.1-sol");
+  saveSettings({ defaultCodexModel: "gpt-6.1-terra", defaultCodexEffort: "high" });
+  assert.equal(getDefaultModel(license), "gpt-6.1-terra");
   assert.equal(getDefaultEffort(license), "high");
   saveSettings({ defaultCodexModel: "", defaultCodexEffort: "" });
 });

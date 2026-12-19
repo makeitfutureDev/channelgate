@@ -69,7 +69,7 @@ const claude = validateEngineAdapter({
     { label: "Opus 5.5", value: "claude-opus-5-5", description: "Current Opus model for most coding and knowledge work." },
     { label: "Fable 5.2", value: "claude-fable-5-2", description: "Current Fable model for demanding long-running work." },
     { label: "Sonnet 5.5", value: "claude-sonnet-5-5", description: "Current Sonnet model for everyday work." },
-    { label: "Haiku 4.5", value: "claude-haiku-4-5", description: "Current Haiku model for fast, low-cost work." },
+    { label: "Haiku 5.5", value: "claude-haiku-5-5", description: "Current Haiku model for fast, low-cost work." },
   ], mintsOwnSessionId: false,
   // Provider-failure kinds (stream.js claudeProviderError) the orchestrator may replay IN PLACE on
   // this engine: the provider did not answer the request. Never the limit/credential kinds (their
@@ -327,12 +327,15 @@ const codex = validateEngineAdapter({
   costRateKey: "codexRatePer1MTokens",
   instructionFile: "AGENTS.md", skillsDir: ".agents/skills", mcpTransport: "argv", contextWindow: 272_000,
   efforts: ["none", "low", "medium", "high", "xhigh", "max", "ultra"], models: [
+    // GPT-6.3 Astra (2026-12-11); live CLI discovery replaces this fallback list when the signed-in
+    // account reports its own, minus the models the gateway retired (retired-models.ts:
+    // 2026-12-19, the previous-generation Astra and Sol models, GPT-5.6 and GPT-5.5).
     { label: "GPT-6.3 Astra", value: "gpt-6.3-astra", description: "GPT-6.3 Astra model.", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
-    ...["astra", "sol"].map((family) => ({
-      label: `GPT-6.2 ${family === "astra" ? "Astra" : "Sol"}`, value: `gpt-6.2-${family}`,
-      description: `GPT-6.2 ${family} model.`, efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
-    })),
-    ...["codex", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5"].map((value) => ({ label: value === "codex" ? "Codex" : value.toUpperCase().replace("GPT-", "GPT-"), value, description: `${value} model.` })),
+    {
+      label: "GPT-6.2 Sol", value: "gpt-6.2-sol",
+      description: "GPT-6.2 sol model.", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    },
+    ...["codex", "gpt-6.1-terra", "gpt-6-luna"].map((value) => ({ label: value === "codex" ? "Codex" : value.toUpperCase().replace("GPT-", "GPT-"), value, description: `${value} model.` })),
   ], mintsOwnSessionId: true,
   // The runner's own "the provider did not answer" kind (classifyCodexFailure), replayable in place.
   transientKinds: Object.freeze(["transient"]),

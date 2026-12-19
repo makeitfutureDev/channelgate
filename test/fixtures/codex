@@ -266,7 +266,7 @@ if [ "$reject_after_tool" = "yes" ]; then
   printf '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The '\''%s'\'' model is not supported for this account."}}\n' "$model"
   exit 1
 fi
-if [ "$reject_all_models" = "yes" ] || { [ "$reject_model" = "yes" ] && [ "$model" = "gpt-5.6" ]; }; then
+if [ "$reject_all_models" = "yes" ] || { [ "$reject_model" = "yes" ] && [ "$model" = "gpt-6.9-sol" ]; }; then
   printf '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The '\''%s'\'' model is not supported for this account."}}\n' "$model"
   exit 1
 fi
@@ -274,7 +274,7 @@ fi
 # body arrives as the MESSAGE of a turn.failed event, so the status and the error type sit inside
 # that document instead of on the event. Unwrapping it is what keeps this a classified model
 # rejection (and keeps a JSON document out of the thread).
-if [ "$reject_all_models_body" = "yes" ] || { [ "$reject_model_body" = "yes" ] && [ "$model" = "gpt-5.6" ]; }; then
+if [ "$reject_all_models_body" = "yes" ] || { [ "$reject_model_body" = "yes" ] && [ "$model" = "gpt-6.9-sol" ]; }; then
   printf '{"type":"turn.failed","error":{"message":"{\\"type\\":\\"error\\",\\"status\\":400,\\"error\\":{\\"type\\":\\"invalid_request_error\\",\\"message\\":\\"The '\''%s'\'' model is not supported when using Codex with a ChatGPT account.\\"}}"}}\n' "$model"
   exit 1
 fi

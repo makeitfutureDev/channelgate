@@ -17,16 +17,26 @@ import { isEngineId } from "../engines/registry.js";
 import { readLicensePool, storeLicensePool } from "../engines/license-state.js";
 import { getSessionEngine } from "./sessions.js";
 import { getEngine } from "../config/settings.js";
+import { currentModel } from "../engines/retired-models.ts";
 
 // Asked live, never captured: an administrator adds and removes licenses while the daemon runs,
 // and a pin naming a removed one must read as "no pin" on the very next turn.
 const VALID = Object.freeze({ has: (value) => isEngineId(value) });
 
-function getOverride(slug, threadKey, kind) {
+function storedOverride(slug, threadKey, kind) {
   const row = getDb()
     .prepare("SELECT value FROM thread_overrides WHERE slug = ? AND thread_key = ? AND kind = ?")
     .get(slug, threadKey, kind);
   return row ? row.value : "";
+}
+
+// A thread's model or skill model naming a model the gateway retired reads as its successor
+// (engines/retired-models.ts) everywhere — the run, the pickers and the compare a writer makes
+// before saving — so a thread pinned to an old model moves on its next message.
+function getOverride(slug, threadKey, kind) {
+  const value = storedOverride(slug, threadKey, kind);
+  if (!value || (kind !== "model" && kind !== "skill_model")) return value;
+  return currentModel(value, storedOverride(slug, threadKey, "engine"));
 }
 
 // An empty value clears the override (absence of a row = no override), mirroring the old writers
@@ -92,6 +102,25 @@ export async function resolveThreadEngine(slug, threadKey, meta = {}) {
   }
   const channelEngine = VALID.has(meta?.engine) ? meta.engine : "";
   return channelEngine || getEngine();
+}
+
+// The thread's model rows exactly as stored, before retired ids are read as their successors, and
+// the retired model this thread was last told about (one notice per thread and retired model).
+export function storedThreadModels(slug, threadKey) {
+  return { model: storedOverride(slug, threadKey, "model"), skillModel: storedOverride(slug, threadKey, "skill_model"), noted: storedOverride(slug, threadKey, "retired_model_noted") };
+}
+
+// The conversation's default model as stored (channel_meta), before a retired id is read as its
+// successor — the store's readers already return the successor.
+export function storedChannelModel(slug) {
+  try {
+    const row = getDb().prepare("SELECT data FROM channel_meta WHERE slug = ?").get(slug);
+    return String(JSON.parse(row?.data || "{}")?.model || "");
+  } catch { return ""; }
+}
+
+export function markRetiredModelNoted(slug, threadKey, model) {
+  setOverride(slug, threadKey, "retired_model_noted", String(model || "").trim());
 }
 
 // ── Per-thread MODEL / EFFORT overrides (the /model wizard's "just this thread" scope) ────────

@@ -45,23 +45,23 @@ function fixture({ meta = {}, isAdmin = true, isDM = false, now = Date.now } = {
   const apply = async (engine, data, options = {}) => { await load(engine, options); return submit({ engine, ...data }, options); };
   return { native, connector, controls, args, context, sent, replies, submit, load, apply };
 }
-saveSettings({ engine: 'claude', defaultClaudeModel: 'sonnet', defaultCodexModel: 'gpt-6.1-sol', engineEnabled: { qwen: false } });
+saveSettings({ engine: 'claude', defaultClaudeModel: 'sonnet', defaultCodexModel: 'gpt-6-luna', engineEnabled: { qwen: false } });
 
 test('bare /model matches Settings: Harness, Load models, then only that harness\'s models and efforts', async () => {
   const f = fixture();
   await saveSession(f.args.entry.slug, f.args.sessionKey, 'retained-codex-session', 'codex');
-  await setThreadRuntimeOverrides(f.args.entry.slug, f.args.sessionKey, { model: 'gpt-6-sol', effort: 'high' });
+  await setThreadRuntimeOverrides(f.args.entry.slug, f.args.sessionKey, { model: 'gpt-6.1-terra', effort: 'high' });
   f.args.message.text = '  /MODEL  ';
   assert.equal(await f.native.onCommand(f.args), true);
   const opened = f.sent[0].card;
-  assert.match(opened.body[1].text, /Current harness: Codex; model: gpt-6-sol; effort: high/);
+  assert.match(opened.body[1].text, /Current harness: Codex; model: gpt-6.1-terra; effort: high/);
   assert.equal(opened.body.find(item => item.id === 'engine').value, 'codex');
   const loadButton = opened.body.find(item => item.type === 'ActionSet').actions[0];
   assert.equal(loadButton.title, 'Load models');
   assert.equal(loadButton.verb, 'model.load');
   assert.equal(loadButton.fallback.type, 'Action.Submit');
   const codexModels = opened.body.find(item => item.id === 'model');
-  assert.equal(codexModels.value, 'gpt-6-sol');
+  assert.equal(codexModels.value, 'gpt-6.1-terra');
   assert.ok(!codexModels.choices.some(item => item.value.startsWith('claude-') || item.value.startsWith('qwen')), 'only Codex models');
   assert.equal(opened.body.find(item => item.id === 'effort').value, 'high');
   assert.deepEqual(opened.actions.map(item => item.verb), ['model.save']);
@@ -82,12 +82,12 @@ test('bare /model matches Settings: Harness, Load models, then only that harness
   assert.match(JSON.stringify(reloaded), /nothing was saved/);
   assert.ok(!reloaded.body.find(item => item.id === 'model').choices.some(item => item.value.startsWith('claude-')));
   assert.equal(await getThreadEngine(f.args.entry.slug, f.args.sessionKey), '', 'loading never saves');
-  assert.equal(await getThreadModel(f.args.entry.slug, f.args.sessionKey), 'gpt-6-sol');
+  assert.equal(await getThreadModel(f.args.entry.slug, f.args.sessionKey), 'gpt-6.1-terra');
 });
 
 for (const legacy of [false, true]) test(`Apply persists session runtime and replaces the source card (${legacy ? 'Submit' : 'Execute'})`, async () => {
   const f = fixture(); await f.native.onCommand(f.args);
-  const data = { model: 'gpt-6.1-sol', effort: 'high' };
+  const data = { model: 'gpt-6-luna', effort: 'high' };
   const result = await f.apply('codex', data, { legacy });
   assert.equal(result.status, 200);
   assert.equal(await getThreadEngine(f.args.entry.slug, f.args.sessionKey), 'codex');
@@ -101,7 +101,7 @@ for (const legacy of [false, true]) test(`Apply persists session runtime and rep
   const loaded = f.sent[1].card.actions.find(item => item.verb === 'model.save');
   await f.native.onInvoke({ type: 'invoke', name: 'adaptiveCard/action', serviceUrl: 'https://smba.trafficmanager.net/teams/',
     from: { id: f.args.message.userId }, conversation: { id: f.args.message.rawConversationId },
-    value: { action: { type: 'Action.Execute', verb: loaded.verb, data: { ...loaded.data, model: 'gpt-6-sol', effort: 'default' } } } });
+    value: { action: { type: 'Action.Execute', verb: loaded.verb, data: { ...loaded.data, model: 'gpt-6.1-terra', effort: 'default' } } } });
   assert.equal(f.sent.length, 3, 'consumed controls cannot be replayed');
   assert.equal(await getThreadEngine(f.args.entry.slug, f.args.sessionKey), 'codex');
 });
@@ -115,11 +115,11 @@ test('invalid, incomplete, disabled, tampered and foreign submissions never muta
   for (const [data, envelope] of [
     [{ engine: 'codex', model: 'sonnet', effort: 'default' }],
     [{ engine: 'codex', model: 'claude-opus-5-5', effort: 'default' }],
-    [{ engine: 'codex', model: 'gpt-6-sol', effort: 'impossible' }],
-    [{ engine: 'codex', model: 'gpt-6-sol' }],
+    [{ engine: 'codex', model: 'gpt-6.1-terra', effort: 'impossible' }],
+    [{ engine: 'codex', model: 'gpt-6.1-terra' }],
     [{ engine: 'qwen', model: 'default', effort: 'default' }],
-    [{ engine: 'codex', model: 'gpt-6-sol', effort: 'default' }, { actor: '29:other' }],
-    [{ engine: 'codex', model: 'gpt-6-sol', effort: 'default' }, { conversation: 'a:other' }],
+    [{ engine: 'codex', model: 'gpt-6.1-terra', effort: 'default' }, { actor: '29:other' }],
+    [{ engine: 'codex', model: 'gpt-6.1-terra', effort: 'default' }, { conversation: 'a:other' }],
   ]) {
     failed(await f.submit(data, envelope));
     assert.equal(await getThreadEngine(f.args.entry.slug, f.args.sessionKey), '');
@@ -133,12 +133,12 @@ test('a member who is not an administrator opens the card and applies a runtime;
   assert.doesNotMatch(JSON.stringify(member.sent[0].card), /restricted to administrators/);
   assert.ok(member.sent[0].card.body.find(row => row.id === 'engine'));
   assert.deepEqual(member.sent[0].card.actions.map(item => item.verb), ['model.save']);
-  await member.apply('codex', { model: 'gpt-6-sol', effort: 'high' });
+  await member.apply('codex', { model: 'gpt-6.1-terra', effort: 'high' });
   assert.equal(await getThreadEngine(member.args.entry.slug, member.args.sessionKey), 'codex');
-  assert.equal(await getThreadModel(member.args.entry.slug, member.args.sessionKey), 'gpt-6-sol');
+  assert.equal(await getThreadModel(member.args.entry.slug, member.args.sessionKey), 'gpt-6.1-terra');
   const dm = fixture({ isAdmin: false, isDM: true }); await dm.native.onCommand(dm.args);
-  await dm.apply('codex', { model: 'gpt-6-sol', effort: 'high' });
-  assert.equal(await getThreadModel(dm.args.entry.slug, dm.args.sessionKey), 'gpt-6-sol');
+  await dm.apply('codex', { model: 'gpt-6.1-terra', effort: 'high' });
+  assert.equal(await getThreadModel(dm.args.entry.slug, dm.args.sessionKey), 'gpt-6.1-terra');
 });
 
 test('channel login permits engine switching and expired/revoked access cannot submit', async () => {
@@ -146,7 +146,7 @@ test('channel login permits engine switching and expired/revoked access cannot s
   const lockedCard = locked.sent[0].card;
   assert.ok(lockedCard.body.find(row => row.id === 'engine'));
   assert.ok(lockedCard.body.find(row => row.type === 'ActionSet'));
-  await locked.apply('codex', { model: 'gpt-6-sol', effort: 'high' });
+  await locked.apply('codex', { model: 'gpt-6.1-terra', effort: 'high' });
   assert.equal(await getThreadEngine(locked.args.entry.slug, locked.args.sessionKey), 'codex');
   let time = 0; const expired = fixture({ now: () => time }); await expired.native.onCommand(expired.args);
   time = 16 * 60_000;
@@ -166,7 +166,7 @@ test('busy session refuses Apply without writing model or effort', async () => {
   const running = f.controls.execute({ message: f.args.message, sessionKey: f.args.sessionKey, queued: async () => {}, work: async () => { start(); await done; } });
   await started;
   try {
-    await f.apply('codex', { model: 'gpt-6-sol', effort: 'high' });
+    await f.apply('codex', { model: 'gpt-6.1-terra', effort: 'high' });
     assert.match(JSON.stringify(f.sent[2].card), /Wait for this session/);
     assert.equal(await getThreadModel(f.args.entry.slug, f.args.sessionKey), '');
     assert.equal(await getThreadEffort(f.args.entry.slug, f.args.sessionKey), '');
@@ -174,7 +174,7 @@ test('busy session refuses Apply without writing model or effort', async () => {
 });
 
 test('typed arguments and reactions keep their existing dispatch; card failures show change syntax', async () => {
-  const f = fixture(); f.args.message.text = '/model codex gpt-6-sol';
+  const f = fixture(); f.args.message.text = '/model codex gpt-6.1-terra';
   assert.equal(await f.native.onCommand(f.args), false);
   f.args.message.text = '/model'; f.args.message.trigger = 'reaction';
   assert.equal(await f.native.onCommand(f.args), false);

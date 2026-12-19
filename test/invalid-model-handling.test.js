@@ -102,30 +102,30 @@ test("Claude: the substituted model is announced in the thread the reader sees",
 
 test("Codex: the substituted model is announced in the thread the reader sees", async () => {
   resetEngineCooldowns();
-  saveSettings({ engine: "codex", defaultCodexModel: "gpt-5.6-sol", engineFallback: false, composioMode: "personal" });
-  const entry = await channel("D_MODEL_CODEX", { engine: "codex", model: "gpt-5.6" });
+  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6.1-terra", engineFallback: false, composioMode: "personal" });
+  const entry = await channel("D_MODEL_CODEX", { engine: "codex", model: "gpt-6.9-sol" });
   const client = fakeSlack();
 
   await processMessageEvent(event("D_MODEL_CODEX", "5100.200", "CODEX_STUB_REJECT_MODEL CODEX_STUB_STREAM_TEXT"), client, { botUserId: "U_BOT", teamId: "T_MODEL" });
 
   const text = client.text();
-  assert.match(text, /gpt-5\.6 was rejected before the turn started — using gateway default gpt-5\.6-sol/,
+  assert.match(text, /gpt-6\.9-sol was rejected before the turn started — using gateway default gpt-6\.1-terra/,
     `the substitution must be visible in the thread: ${JSON.stringify(text)}`);
-  assert.match(text, /model=gpt-5\.6-sol/, "the answer itself is still delivered");
+  assert.match(text, /model=gpt-6\.1-terra/, "the answer itself is still delivered");
   assert.equal(errorsFor(entry.slug).length, 0);
   assert.equal(text.match(/was rejected before the turn started/g).length, 1);
 });
 
 test("Codex: a rejection reported as the provider's raw JSON body is still a model rejection", async () => {
   resetEngineCooldowns();
-  saveSettings({ engine: "codex", defaultCodexModel: "gpt-5.6-sol", engineFallback: false, composioMode: "personal" });
-  const entry = await channel("D_MODEL_BODY", { engine: "codex", model: "gpt-5.6" });
+  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6.1-terra", engineFallback: false, composioMode: "personal" });
+  const entry = await channel("D_MODEL_BODY", { engine: "codex", model: "gpt-6.9-sol" });
   const client = fakeSlack();
 
   await processMessageEvent(event("D_MODEL_BODY", "5100.300", "CODEX_STUB_REJECT_MODEL_BODY CODEX_STUB_STREAM_TEXT"), client, { botUserId: "U_BOT", teamId: "T_MODEL" });
 
   const text = client.text();
-  assert.match(text, /gpt-5\.6 was rejected before the turn started — using gateway default gpt-5\.6-sol/,
+  assert.match(text, /gpt-6\.9-sol was rejected before the turn started — using gateway default gpt-6\.1-terra/,
     `the wrapped provider body must classify as a model rejection: ${JSON.stringify(text)}`);
   assert.equal(errorsFor(entry.slug).length, 0, "a classified rejection never reaches the error path");
   assert.equal(fallbacksFor(entry.slug).length, 1);
@@ -133,8 +133,8 @@ test("Codex: a rejection reported as the provider's raw JSON body is still a mod
 
 test("a failure that survives the substitution is a sentence with a remedy, never provider JSON", async () => {
   resetEngineCooldowns();
-  saveSettings({ engine: "codex", defaultCodexModel: "gpt-5.6-sol", engineFallback: false, composioMode: "personal" });
-  const entry = await channel("D_MODEL_DEAD", { engine: "codex", model: "gpt-5.6" });
+  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6.1-terra", engineFallback: false, composioMode: "personal" });
+  const entry = await channel("D_MODEL_DEAD", { engine: "codex", model: "gpt-6.9-sol" });
   const client = fakeSlack();
 
   await processMessageEvent(event("D_MODEL_DEAD", "5100.400", "CODEX_STUB_REJECT_ALL_MODELS_BODY"), client, { botUserId: "U_BOT", teamId: "T_MODEL" });
@@ -143,7 +143,7 @@ test("a failure that survives the substitution is a sentence with a remedy, neve
   assert.ok(failure, `the turn must report its failure: ${JSON.stringify(client.posted.map((m) => m.text))}`);
   assert.ok(!/[{}]/.test(failure), `no raw provider JSON in the thread: ${JSON.stringify(failure)}`);
   assert.match(failure, /is not supported when using Codex with a ChatGPT account/, "the provider's own sentence survives");
-  assert.match(failure, /gpt-5\.6/, "the rejected model is named");
+  assert.match(failure, /gpt-6\.9-sol/, "the rejected model is named");
   assert.match(failure, /\/model/, "the remedy is named");
   assert.equal(errorsFor(entry.slug).length, 1);
 });

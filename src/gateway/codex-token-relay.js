@@ -42,7 +42,7 @@ export const CODEX_RELAY_MIN_FRESH_MS = 48 * 60 * 60 * 1000;
 export const CODEX_RELAY_RETRY_MS = 6 * 60 * 60 * 1000;
 export const CODEX_RELAY_EXPIRED_RETRY_MS = 5 * 60 * 1000;
 // The cheapest listed model with the lowest effort: the turn's answer is irrelevant.
-export const CODEX_RELAY_REFRESH_MODEL = "gpt-5.6-luna";
+export const CODEX_RELAY_REFRESH_MODEL = "gpt-6-luna";
 // The signature segment of the container's id_token: not a placeholder (nothing swaps it) and not
 // a real signature. The CLI parses the id_token's claims and never verifies it.
 export const CODEX_ID_TOKEN_SIGNATURE = Buffer.from("channelgate-no-signature").toString("base64url");

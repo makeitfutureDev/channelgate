@@ -1,5 +1,34 @@
 # ChannelGate — Test Plan
 
+## Retired models (0.7.0 hotfix, 2026-12-20)
+
+Feature (FEATURES.md, "Retired models"). Owner decision 2026-12-19.
+
+- [x] `test/retired-models.test.ts`: every replacement is offered by its harness and no offered
+      model is retired; the agreed replacements; aliases, unknown ids, another harness's engine
+      and provider licenses are left alone; live Codex discovery drops retired ids; a thread pin,
+      a conversation default, the gateway defaults, saved shortcuts, the memory review model and a
+      skill's preferred model read as the successor; the stored thread row is kept as written.
+- [x] `test/retired-models-run.test.js`: through `runMessage` with the fake engines, a Codex
+      thread pinned to `gpt-6-astra` and a Claude thread pinned to `claude-opus-4-8` run on
+      `gpt-6.3-astra` / `claude-opus-5-5` and say so once; a retired Codex gateway default runs
+      its successor.
+- [x] `test/model-shortcuts.test.js`, `test/model-options.test.js`, `test/engine-registry.test.js`:
+      the default shortcut names (`:luna`, `:sonnet`, `:haiku` added) and the offered lists.
+- [ ] Live, Codex: on a stable (main) gateway, in a `cg-testing-codex-*` fixture channel, a
+      Codex thread pinned to `gpt-6-astra` before the update (or a run API turn with `harness: "codex"`, `model: "gpt-6-astra"`), then
+      "@<bot> which model are you on?" in that thread. Pass: the reply starts with
+      "gpt-6-astra was retired — this thread now runs on gpt-6.3-astra", the footer names
+      `gpt-6.3-astra`, `/model` offers no GPT-6.2 Astra, GPT-6.1 Sol, GPT-6 Astra or GPT-6 Sol,
+      and a second message has no notice. QA case `MODEL-RETIRE-01` (Codex).
+- [ ] Live, Claude Code: the same with a thread pinned to `claude-opus-4-8` (run API
+      `model: "claude-opus-4-8"`). Pass: the notice names `claude-opus-5-5` once, the footer
+      shows Opus 5.5, and `/model` offers Haiku 5.5 and not Haiku 4.5. QA case `MODEL-RETIRE-01`
+      (Claude).
+- [ ] Live, both harnesses: "@<bot> :haiku hello" and "@<bot> :luna hello" on a gateway with no
+      saved shortcut list. Pass: the thread switches to Haiku 5.5 / GPT-6 Luna and answers. QA
+      case `MODEL-RETIRE-02` (Claude and Codex).
+
 ## Goals, diagnostics and conversation tools (stable hotfix)
 
 Automated coverage in `chat-work.test.js`, `side-question.test.js`, `model-shortcut-pipeline.test.js`

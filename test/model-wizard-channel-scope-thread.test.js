@@ -131,12 +131,12 @@ test("a channel-scope harness pick moves a thread whose session belongs to the o
   const client = fakeClient();
   await click(client, "C_MW_MOVE", MODEL_WIZARD_SCOPE_CHANNEL_ACTION, wizardValue());
   await click(client, "C_MW_MOVE", "cg_mw_engine_codex", wizardValue());
-  await click(client, "C_MW_MOVE", `${MODEL_PICKER_ACTION}_1`, wizardValue("gpt-5.5"));
+  await click(client, "C_MW_MOVE", `${MODEL_PICKER_ACTION}_1`, wizardValue("gpt-6.2-sol"));
   await click(client, "C_MW_MOVE", `${EFFORT_PICKER_ACTION}_1`, wizardValue("high"));
 
   const meta = await getChannelMeta(entry.slug);
   assert.equal(meta.engine, "codex");
-  assert.equal(meta.model, "gpt-5.5");
+  assert.equal(meta.model, "gpt-6.2-sol");
   // The pin is what makes run.js actually switch a LIVE thread — without it the session's own
   // harness wins (decideThreadEngine) and the Codex model is dropped as foreign to Claude.
   const pinned = await getThreadEngine(entry.slug, THREAD);
@@ -171,14 +171,14 @@ test("an unconfigured provider choice preserves thread and channel pins", async 
   await setUser(ADMIN, { name: "Admin", approved: true, isAdmin: true });
   const entry = await channel("C_MW_PROVIDER_MISSING", "mw-provider-missing");
   await setThreadEngine(entry.slug, THREAD, "codex");
-  await setThreadModel(entry.slug, THREAD, "gpt-6-sol");
+  await setThreadModel(entry.slug, THREAD, "gpt-6.1-terra");
   await setThreadEffort(entry.slug, THREAD, "high");
   const client = fakeClient();
   for (const scope of ["c", "t"]) {
     await click(client, "C_MW_PROVIDER_MISSING", "cg_mw_engine_qwen-eu", JSON.stringify({ s: scope, t: THREAD }));
     assert.equal((await getChannelMeta(entry.slug)).engine, "claude");
     assert.equal(await getThreadEngine(entry.slug, THREAD), "codex");
-    assert.equal(await getThreadModel(entry.slug, THREAD), "gpt-6-sol");
+    assert.equal(await getThreadModel(entry.slug, THREAD), "gpt-6.1-terra");
     assert.equal(await getThreadEffort(entry.slug, THREAD), "high");
     assert.match(client.ephemerals.at(-1).text, /not configured|no API key or endpoint/);
   }

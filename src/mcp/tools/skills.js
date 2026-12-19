@@ -509,7 +509,7 @@ export function register(server, ctx) {
       inputSchema: {
         slug: z.string().optional().describe("Folder name; defaults to the frontmatter name, slugified"),
         files: z.array(FILE_INPUT).min(1),
-        model: z.string().optional().describe("Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.1-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one."),
+        model: z.string().optional().describe("Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.2-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one."),
         note: z.string().optional(),
         grant_here: z.boolean().optional().describe("For an organization skill an admin creates, also activate it in this conversation (default true). Channel and personal skills are active automatically."),
         personal: z.boolean().optional().describe("Private to you and active in your own runs everywhere (default false). Cannot be combined with scope channel."),
@@ -585,7 +585,7 @@ export function register(server, ctx) {
       inputSchema: {
         skill: z.string(),
         files: z.array(FILE_INPUT).optional().describe("Files that change (required unless only `model` or the ROI inputs change)"),
-        model: z.string().optional().describe("Preferred model for this skill (\"sonnet\", \"gpt-6.1-sol\", …), written as `model:` in SKILL.md; pass \"\" to remove the preference."),
+        model: z.string().optional().describe("Preferred model for this skill (\"sonnet\", \"gpt-6.2-sol\", …), written as `model:` in SKILL.md; pass \"\" to remove the preference."),
         remove: z.array(z.string()).optional(),
         note: z.string().optional(),
         ...ROI_INPUT,

@@ -26,7 +26,7 @@ import { acquireKeyedLock } from "../util/keyed-lock.js";
 
 export const RELAY_MIN_FRESH_MS = 30 * 60 * 1000;
 // The cheapest model that still exercises a real authenticated turn (≈ $0.001).
-export const RELAY_REFRESH_MODEL = "claude-haiku-4-5-20251001";
+export const RELAY_REFRESH_MODEL = "claude-haiku-5-5";
 
 // `source` is the resolved login (src/gateway/claude-login.js) or, for callers that already know
 // the path, the credentials file itself.

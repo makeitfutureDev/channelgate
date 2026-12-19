@@ -18,7 +18,7 @@ const { saveSettings } = await import("../src/config/settings.js");
 const { runMessage, replaySafeGatewayDefaultModel } = await import("../src/gateway/run.js");
 const { runCodex } = await import("../src/engines/codex.js");
 
-async function codexChannel(id, { model = "gpt-5.6" } = {}) {
+async function codexChannel(id, { model = "gpt-6.9-sol" } = {}) {
   await setUser(`U_${id}`, { name: id, approved: true, isAdmin: false });
   const entry = await upsertChannelEntry(`D_${id}`, { name: id.toLowerCase(), type: "im", isDM: true });
   await saveChannelMeta(entry.slug, {
@@ -37,7 +37,7 @@ async function codexChannel(id, { model = "gpt-5.6" } = {}) {
 }
 
 test("a rejected channel model retries once with the distinct gateway default", async () => {
-  saveSettings({ engine: "codex", defaultCodexModel: "gpt-5.6-sol", composioMode: "personal" });
+  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6.1-terra", composioMode: "personal" });
   const channel = await codexChannel("MODEL_FALLBACK");
   const runtimes = [];
   const notes = [];
@@ -55,21 +55,21 @@ test("a rejected channel model retries once with the distinct gateway default", 
   });
 
   assert.equal(result.engine, "codex");
-  assert.equal(result.model, "gpt-5.6-sol");
+  assert.equal(result.model, "gpt-6.1-terra");
   assert.deepEqual(runtimes, [
-    { engine: "codex", model: "gpt-5.6" },
-    { engine: "codex", model: "gpt-5.6-sol" },
+    { engine: "codex", model: "gpt-6.9-sol" },
+    { engine: "codex", model: "gpt-6.1-terra" },
   ]);
-  assert.match(result.content, /gpt-5\.6 was rejected before the turn started/i);
-  assert.match(result.content, /using gateway default gpt-5\.6-sol/i);
-  assert.match(result.content, /model=gpt-5\.6-sol/);
+  assert.match(result.content, /gpt-6\.9-sol was rejected before the turn started/i);
+  assert.match(result.content, /using gateway default gpt-6\.1-terra/i);
+  assert.match(result.content, /model=gpt-6\.1-terra/);
   // The same sentence is ALSO announced to the delivery layer before the retry spawns: a surface
   // that streams its answer writes the message from the stream, never from `content`.
-  assert.deepEqual(notes, ["⚠️ _gpt-5.6 was rejected before the turn started — using gateway default gpt-5.6-sol._\n\n"]);
+  assert.deepEqual(notes, ["⚠️ _gpt-6.9-sol was rejected before the turn started — using gateway default gpt-6.1-terra._\n\n"]);
 });
 
 test("a generic Codex failure is never replayed with the gateway default", async () => {
-  saveSettings({ engine: "codex", defaultCodexModel: "gpt-5.6-sol", composioMode: "personal" });
+  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6.1-terra", composioMode: "personal" });
   const channel = await codexChannel("MODEL_GENERIC");
   const runtimes = [];
 
@@ -84,7 +84,7 @@ test("a generic Codex failure is never replayed with the gateway default", async
     }),
     /stub failure detail/,
   );
-  assert.deepEqual(runtimes, [{ engine: "codex", model: "gpt-5.6" }]);
+  assert.deepEqual(runtimes, [{ engine: "codex", model: "gpt-6.9-sol" }]);
 });
 
 test("a model rejection after a tool attempt is marked non-replayable", async () => {
@@ -96,7 +96,7 @@ test("a model rejection after a tool attempt is marked non-replayable", async ()
       sessionId: "",
       isNewSession: true,
       clean: true,
-      model: "gpt-5.6",
+      model: "gpt-6.9-sol",
       timeoutMs: 1_000,
       target,
       artifactDir: target.artifactDir,
@@ -107,8 +107,8 @@ test("a model rejection after a tool attempt is marked non-replayable", async ()
       assert.equal(error.details?.replaySafe, false);
       assert.equal(replaySafeGatewayDefaultModel(error, {
         engine: "codex",
-        model: "gpt-5.6",
-        defaultModel: "gpt-5.6-sol",
+        model: "gpt-6.9-sol",
+        defaultModel: "gpt-6.1-terra",
       }), "");
       return true;
     },
@@ -116,7 +116,7 @@ test("a model rejection after a tool attempt is marked non-replayable", async ()
 });
 
 test("if the gateway default is also rejected, the original model error is preserved", async () => {
-  saveSettings({ engine: "codex", defaultCodexModel: "gpt-5.6-sol", composioMode: "personal" });
+  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6.1-terra", composioMode: "personal" });
   const channel = await codexChannel("MODEL_DOUBLE_FAIL");
 
   await assert.rejects(
@@ -128,9 +128,9 @@ test("if the gateway default is also rejected, the original model error is prese
       preferCold: true,
     }),
     (error) => {
-      assert.match(error.message, /gpt-5\.6.*not supported/i);
-      assert.equal(error.details?.defaultModel, "gpt-5.6-sol");
-      assert.match(error.details?.defaultModelError || "", /gpt-5\.6-sol.*not supported/i);
+      assert.match(error.message, /gpt-6\.9-sol.*not supported/i);
+      assert.equal(error.details?.defaultModel, "gpt-6.1-terra");
+      assert.match(error.details?.defaultModelError || "", /gpt-6\.1-terra.*not supported/i);
       return true;
     },
   );
@@ -197,11 +197,11 @@ test("Claude: if the gateway default is also rejected, the original model error 
 // second substitution underneath it is even harder to notice than the primary one.
 test("a model the fallback harness rejects is substituted and announced there too", async () => {
   saveSettings({
-    engine: "claude", defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-5.6-sol",
+    engine: "claude", defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra",
     engineFallback: true, engineFallbackMode: "auto", engineEnabled: { claude: true, codex: true },
     composioMode: "personal",
   });
-  const channel = await claudeChannel("CROSS_MODEL_FALLBACK", { model: "gpt-5.6" });
+  const channel = await claudeChannel("CROSS_MODEL_FALLBACK", { model: "gpt-6.9-sol" });
   const runtimes = [];
   const notes = [];
 
@@ -218,18 +218,18 @@ test("a model the fallback harness rejects is substituted and announced there to
   });
 
   assert.equal(result.engine, "codex");
-  assert.equal(result.model, "gpt-5.6-sol");
+  assert.equal(result.model, "gpt-6.1-terra");
   assert.deepEqual(runtimes.slice(-2), [
-    { engine: "codex", model: "gpt-5.6" },
-    { engine: "codex", model: "gpt-5.6-sol" },
+    { engine: "codex", model: "gpt-6.9-sol" },
+    { engine: "codex", model: "gpt-6.1-terra" },
   ]);
   assert.match(result.content, /hit its usage limit before any tool call — using Codex/i);
-  assert.match(result.content, /gpt-5\.6 was rejected before the turn started — using gateway default gpt-5\.6-sol/i);
+  assert.match(result.content, /gpt-6\.9-sol was rejected before the turn started — using gateway default gpt-6\.1-terra/i);
   // The failover itself is announced first — the reader has to know Codex is answering — then the
   // model the fallback substituted. Same order as `content`, so the streamed answer and a
   // non-streaming surface say the same two things.
   assert.deepEqual(notes, [
     "⚠️ _Claude hit its usage limit before any tool call — using Codex._\n\n",
-    "⚠️ _gpt-5.6 was rejected before the turn started — using gateway default gpt-5.6-sol._\n\n",
+    "⚠️ _gpt-6.9-sol was rejected before the turn started — using gateway default gpt-6.1-terra._\n\n",
   ]);
 });
