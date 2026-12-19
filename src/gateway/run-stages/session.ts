@@ -5,11 +5,13 @@
 // The session stage is the first to write the session table, and it settles which license runs:
 // an existing thread keeps the license its session was born under unless this thread or run named
 // another. Everything after it reads the license as final.
+import { workIntent } from "../chat-work.ts";
+import { supportsPersistentEffort } from "../../engines/persistent-effort.ts";
 import { takeFollowDefault } from "../default-license.ts";
-import { resolveSession, resetSession, getSessionEngine, saveSession, promoteFallbackSession, sessionGeneration, dropMintedSession } from "../sessions.js";
+import { resolveSession, resetSession, getSession, getSessionEngine, getSessionRuntime, saveSession, promoteFallbackSession, sessionGeneration, dropMintedSession } from "../sessions.js";
 import { carrySession } from "../session-carry.js";
 import { abortPooled } from "../../engines/session-pool.js";
-import { adapterFor, fallbackTargets, harnessOf, modelBelongsToEngine, effortBelongsToModel, fallbackEffortFor } from "../../engines/registry.js";
+import { adapterFor, engineSupports, fallbackTargets, harnessOf, modelBelongsToEngine, effortBelongsToModel, fallbackEffortFor } from "../../engines/registry.js";
 import { getDefaultModel, getDefaultEffort, isEngineEnabled, ENGINES } from "../../config/settings.js";
 import { claudeTokenFingerprint } from "../claude-token-relay.js";
 import { getThreadModel, getThreadEffort, getThreadSkillModel } from "../thread-engine.js";
@@ -38,9 +40,41 @@ export function decideThreadEngine({ requested, sessionEngine, isNew, explicit }
   return explicit ? { engine: requested, switch: true } : { engine: sessionEngine, switch: false };
 }
 
+/** A side question that cannot fork the thread's session: the words say why, and nothing ran. */
+export const SIDE_QUESTION_REFUSED = "side_question_refused";
+const sideQuestionRefusal = (message: string) => Object.assign(new Error(message), { code: SIDE_QUESTION_REFUSED, details: { endsTurn: true } });
+
+// A side question forks the thread's session where that session lives. It must still be the
+// session the question was asked about, on the same license, in the same place: the same backend
+// (a `/sudo` thread's session lives on the host, a side question always runs in the container)
+// and, in a container, the same author lane — a member's side question never reads an admin's
+// session history, exactly as a member's turn never resumes it (the scope check below).
+async function assertSideQuestionSource(ctx: AfterFolder): Promise<void> {
+  const { entry, settingsKey, forkSourceSessionId, target, engine, sharesChannelHistory } = ctx;
+  const current = await getSession(entry.slug, settingsKey);
+  const owner = await getSessionEngine(entry.slug, settingsKey);
+  if (!current || current !== forkSourceSessionId || owner !== engine) {
+    throw sideQuestionRefusal("The conversation in this thread changed while your side question was being prepared. Ask it again.");
+  }
+  const stamp = await getSessionRuntime(entry.slug, settingsKey) as Record<string, any> | null;
+  if ((stamp?.backend || "host") !== target.backend) {
+    throw sideQuestionRefusal("This thread's conversation runs outside the channel container (a `/sudo` thread), so a side question cannot read it.");
+  }
+  if (target.backend === "container" && target.runtimeScope) {
+    const shared = sharesChannelHistory(engine) && (stamp?.history === "channel-v1" || stamp?.scope === "project");
+    if ((stamp?.scope || "admin") !== target.runtimeScope && !shared) {
+      throw sideQuestionRefusal("This thread's conversation belongs to another runtime lane (an admin's session), so your side question cannot read it.");
+    }
+  }
+}
+
 export async function resolveThreadSession(ctx: AfterFolder): Promise<SessionFacts> {
+  if (ctx.sideQuestion) await assertSideQuestionSource(ctx);
   const { threadKey, signal, overrides, presetSessionId, entry, channelMeta, nativeCompact, compactSession, engineExplicit, threadEngine, channelEngine, target, sharesChannelHistory, runtimeStampFor } = ctx;
   let { engine, forkSourceSessionId } = ctx;
+  // A non-forking adapter receives only a bounded copy of the caller's own visible exchanges.
+  // Source id and lane were still checked above, but this child must start a fresh session.
+  if (ctx.sideQuestion && !engineSupports(engine, "nativeFork")) forkSourceSessionId = "";
   // A caller may pre-mint the session id (the HTTP run API does, so it can hand back a resume
   // command before the run finishes). Treat it as a NEW session — Claude then CREATES it via
   // --session-id instead of trying to resume a non-existent id — and persist it so later turns in
@@ -157,8 +191,11 @@ export async function resolveModel(ctx: AfterSession): Promise<ModelFacts> {
   const gatewayDefaultModel = getDefaultModel(engine);
   const model: string = [threadModel, threadSkillModel, meta.model, gatewayDefaultModel].find((m) => m && modelBelongsToEngine(m, engine)) || "";
   const gatewayDefaultEffort = getDefaultEffort(engine);
-  const effortForModel = (selectedModel: string): string => [threadEffort, meta.effort, gatewayDefaultEffort]
-    .find((e) => e && effortBelongsToModel(e, engine, selectedModel)) || fallbackEffortFor(engine, selectedModel);
+  const goal = workIntent(ctx.chatInput)?.goal;
+  const goalEffort = (selectedModel: string) => goal && supportsPersistentEffort(harnessOf(engine), selectedModel);
+  const effortForModel = (selectedModel: string): string => goalEffort(selectedModel) ? "persistent"
+    : [threadEffort, meta.effort, gatewayDefaultEffort].find((e) => e && effortBelongsToModel(e, engine, selectedModel))
+      || fallbackEffortFor(engine, selectedModel);
   // The run API's own `effort` is a pin: one the model above does not offer would be skipped for
   // the default just above, so the job fails with the reason instead. The API refuses the same
   // sentence at admission whenever it knows the model; this is the continued conversation, whose
@@ -177,7 +214,8 @@ export async function resolveModel(ctx: AfterSession): Promise<ModelFacts> {
   // Where each value comes from, for every attempt's runtime note: the settings layer's read of
   // the thread on the STORED record (what list_settings reports), plus what only this run knows.
   const runtimeFacts = await turnRuntimeFacts({
-    slug: entry.slug, sessionKey: threadKey, stored: await getChannelMeta(entry.slug).catch(() => null), meta, overrides,
+    slug: entry.slug, sessionKey: threadKey, stored: await getChannelMeta(entry.slug).catch(() => null), meta,
+    overrides: goalEffort(model) ? { ...overrides, effort: "persistent" } : overrides,
     engine, model, effort: effortForModel(model), gatewayDefault: { model: gatewayDefaultModel, effort: gatewayDefaultEffort },
     skillModel: model && model === threadSkillModel && model !== threadModel ? model : "",
   });
@@ -223,7 +261,7 @@ export async function resolveClaudeCredential(ctx: AfterModel): Promise<Credenti
       if (enginePinnedByUser || pinnedModel) {
         error.details = { ...error.details, runtimePinned: true, pinnedEngine: engine, pinnedModel };
       }
-      const poolWaiting = nativeCompact ? [] : (licensePoolCandidates as Untyped)({ engine, pool: harnessOf(engine) === selectionHarness ? licensePool : "", meta: channelMeta, model: pinnedModel });
+      const poolWaiting = nativeCompact || ctx.sideQuestion ? [] : (licensePoolCandidates as Untyped)({ engine, pool: harnessOf(engine) === selectionHarness ? licensePool : "", meta: channelMeta, model: pinnedModel });
       if (poolWaiting.length) heldCredentialError = error;
     }
     if (!heldCredentialError) {

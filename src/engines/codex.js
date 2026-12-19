@@ -419,9 +419,15 @@ export async function runCodex({
   const usageReader = createCodexUsageReader(runtime, codexStateDir);
   let scratch = null;
   try {
-  const usageSnapshot = isNewSession
-    ? { file: "", offset: 0, total: {}, model: "" }
-    : await usageReader.snapshot(sessionId);
+  // An ephemeral fork (a side question) reports the cumulative usage of the WHOLE forked thread and
+  // leaves no rollout of its own: its baseline is the source session as it stands now, so the
+  // difference is the side question's own spend. A fork that writes a rollout keeps its own
+  // accounting below.
+  const usageSnapshot = ephemeral && forkSourceSessionId
+    ? { ...await usageReader.snapshot(forkSourceSessionId), file: "", offset: 0 }
+    : isNewSession
+      ? { file: "", offset: 0, total: {}, model: "" }
+      : await usageReader.snapshot(sessionId);
   // Per-run scratch dir (mkdtemp → mode 0700) and the secret bundle are ENGINE-FACING: the CLI
   // writes the answer to the -o file and the secret bridges read the bundle, so both live in the
   // run's artifact dir — bind-mounted at the identical absolute path — never under the gateway

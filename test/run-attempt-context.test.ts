@@ -80,7 +80,8 @@ function shaper() {
     if (!ids.has(value)) ids.set(value, `<${kind}#${[...ids.values()].filter((id) => id.startsWith(`<${kind}#`)).length + 1}>`);
     return ids.get(value) as string;
   };
-  const roots = [process.env.CHANNELGATE_DIR, process.env.CG_WORKSPACE_DIR, process.env.HOME, process.env.TMPDIR]
+  // The container home is fixed even when the test runner has a different HOME.
+  const roots = ["/home/agent", process.env.CHANNELGATE_DIR, process.env.CG_WORKSPACE_DIR, process.env.HOME, process.env.TMPDIR]
     .filter((dir): dir is string => Boolean(dir)).sort((a, b) => b.length - a.length);
   const text = (value: string) => {
     let out = value;

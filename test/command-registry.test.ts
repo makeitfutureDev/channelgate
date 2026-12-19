@@ -28,6 +28,17 @@ test("the registry declares each migrated command once, with where it is served"
     ["context", [], true, "participant", both],
     ["compact", [], false, "participant", both],
     ["loop", [], true, "participant", both],
+    ["btw", [], true, "participant", both],
+    ["goal", [], true, "participant", both],
+    ["persistent", [], true, "participant", both],
+    ["doctor", [], true, "participant", both],
+    ["memory", [], true, "participant", both],
+    ["usage", [], true, "participant", both],
+    ["mcp", [], true, "participant", both],
+    ["skills", [], true, "participant", both],
+    ["rewind", [], true, "participant", both],
+    ["plan", [], false, "participant", both],
+    ["learn", [], false, "participant", both],
     ["stop", ["cancel"], true, "participant", ingest],
     ["clear", [], true, "participant", both],
     ["model", [], true, "participant", both],
@@ -51,8 +62,8 @@ test("the registry declares each migrated command once, with where it is served"
     ["agent-hidden", [], true, "participant", both],
     ["vpn", [], true, "participant", both],
   ]);
-  assert.deepEqual(COMMANDS.served("platform-ingest"), ["help", "status", "tasks", "context", "compact", "loop", "stop", "clear", "model", "license", "effort", "harnesses", "resume", "menu", "delete", "clean", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn"]);
-  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses", "resume", "menu", "delete", "clean", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn"]);
+  assert.deepEqual(COMMANDS.served("platform-ingest"), ["help", "status", "tasks", "context", "compact", "loop", "btw", "goal", "persistent", "doctor", "memory", "usage", "mcp", "skills", "rewind", "plan", "learn", "stop", "clear", "model", "license", "effort", "harnesses", "resume", "menu", "delete", "clean", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn"]);
+  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "btw", "goal", "persistent", "doctor", "memory", "usage", "mcp", "skills", "rewind", "plan", "learn", "clear", "model", "license", "effort", "harnesses", "resume", "menu", "delete", "clean", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn"]);
   // Slack tells a typed command from a prompt by name before the core is loaded: the list it
   // reads is the one the registry is checked against when it loads (command-names.ts). A
   // message-stage command (`/clean`) is read from the request instead, never by its name.
@@ -231,13 +242,14 @@ test("/stop and /clear run one sequence over the session's lane", async () => {
 // (/mode, /auto, /lean, /network, /workdir, /folders, /drive, /agent-description, -examples and
 // -hidden, and /vpn: src/gateway/settings/setting-commands.ts) added to both transports, and the
 // personal `/automation [id]` (the typed ⏰ Automation button, gateway/chat-home.ts) added since.
-// Since 0.7.3 `/resume`, `/menu` and `/delete` are controls on every chat system too.
+// Since 0.7.3 `/resume`, `/menu` and `/delete` are controls on every chat system too, and so is
+// `/btw <question>` (a side question: gateway/side-question.ts), which follows a quote to its session.
 const OLD = {
-  teams: (text: string) => /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|resume|menu|delete|mode|auto|lean|network|workdir|folders|drive|agent-description|agent-examples|agent-hidden|vpn|settings|files|secrets|sendfile|jobs|automation)(?:\s|$)/i.test(text)
+  teams: (text: string) => /^\/(?:(?:goal(?:\s+(?:status|stop|clear))?|persistent(?:\s+(?:on|off|status))?|doctor(?:\s+(?:skills|context))?|memory|usage|mcp|skills)\s*$|rewind(?:\s|$)|(help|status|clear|stop|cancel|model|license|effort|harnesses|resume|menu|delete|btw|mode|auto|lean|network|workdir|folders|drive|agent-description|agent-examples|agent-hidden|vpn|settings|files|secrets|sendfile|jobs|automation)(?:\s|$))/i.test(text)
     || /^\/(?:(?:tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i.test(text) || /^\/(?:home|pending|dashboard|call)\s*$/i.test(text) || /^\/my(?:\s|$)/i.test(text),
-  googleChat: /^\/(?:(help|status|clear|stop|cancel|model|license|effort|harnesses|resume|menu|delete|mode|auto|lean|network|workdir|folders|drive|agent-description|agent-examples|agent-hidden|vpn|settings|files|secrets|sendfile|jobs|fork|tasks|context|my|automation)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$|(?:home|pending|dashboard|call)\s*$)/i,
+  googleChat: /^\/(?:(?:goal(?:\s+(?:status|stop|clear))?|persistent(?:\s+(?:on|off|status))?|doctor(?:\s+(?:skills|context))?|memory|usage|mcp|skills)\s*$|rewind(?:\s|$)|(?:(help|status|clear|stop|cancel|model|license|effort|harnesses|resume|menu|delete|btw|mode|auto|lean|network|workdir|folders|drive|agent-description|agent-examples|agent-hidden|vpn|settings|files|secrets|sendfile|jobs|fork|tasks|context|my|automation)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$|(?:home|pending|dashboard|call)\s*$))/i,
   googleChatQueued: /^\/fork(?:\s|$)/i,
-  quotedSession: /^\/(?:(stop|cancel|status|clear|tasks|context|resume|menu|delete)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i,
+  quotedSession: /^\/(?:(?:goal(?:\s+(?:status|stop|clear))?|persistent(?:\s+(?:on|off|status))?|doctor(?:\s+(?:skills|context))?|memory|usage|mcp|skills)\s*$|rewind(?:\s|$)|(?:(stop|cancel|status|clear|tasks|context|resume|menu|delete|btw)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$))/i,
   sessionControls: /^\/(?:(?:tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i,
   conversationControls: /^\/(help|model|license|effort|harnesses)(?:\s+(.*))?$/is,
   compact: /^\/compact\s*$/i,
@@ -296,10 +308,10 @@ test("the derived control patterns match exactly what the hand-kept ones matched
 });
 
 test("the control list is the only source of the patterns", () => {
-  assert.deepEqual(CONTROL_COMMAND_NAMES, ["help", "status", "clear", "stop", "cancel", "model", "license", "effort", "harnesses", "resume", "menu", "delete", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn", "settings", "files", "secrets", "sendfile", "jobs", "tasks", "context", "loop", "home", "pending", "dashboard", "call", "automation", "my"]);
+  assert.deepEqual(CONTROL_COMMAND_NAMES, ["help", "status", "clear", "stop", "cancel", "model", "license", "effort", "harnesses", "resume", "menu", "delete", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn", "settings", "files", "secrets", "sendfile", "jobs", "tasks", "context", "loop", "btw", "goal", "persistent", "doctor", "memory", "usage", "mcp", "skills", "rewind", "home", "pending", "dashboard", "call", "automation", "my"]);
   assert.equal(new Set(CONTROL_COMMAND_NAMES).size, CONTROL_COMMAND_NAMES.length);
   assert.equal(CONTROL_COMMAND.source, commandPattern(CONTROL_COMMANDS).source);
-  assert.deepEqual(CONTROL_COMMANDS.filter((command) => command.session).map((command) => command.name), ["status", "clear", "stop", "cancel", "resume", "menu", "delete", "tasks", "context", "loop"]);
+  assert.deepEqual(CONTROL_COMMANDS.filter((command) => command.session).map((command) => command.name), ["status", "clear", "stop", "cancel", "resume", "menu", "delete", "tasks", "context", "loop", "btw", "goal", "persistent", "doctor", "memory", "usage", "mcp", "skills", "rewind"]);
   assert.throws(() => controlCommandPattern(["stop", "nope"]), /Unknown control command: nope/);
   assert.ok(controlCommandPattern(["loop"]).test("/loop stop"));
   assert.equal(controlCommandPattern(["loop"]).test("/loop 5m check"), false);

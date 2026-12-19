@@ -318,3 +318,18 @@ test("/followups and the words followups, follow-ups, my followups, my follow-up
     assert.ok(c.said.length > 0);
   }
 });
+
+for (const platform of PLATFORMS) {
+  test(`${platform}: controls answer directly and work modes carry only the admitted message`, async () => {
+    const c = chat(platform, "WORK");
+    for (const command of ["/goal status", "/persistent status", "/doctor", "/context all", "/memory", "/mcp", "/skills", "/rewind", "/btw why?"]) {
+      await c.send(command);
+      assert.ok(c.last(), command);
+      assert.equal(c.runs.length, 0, command);
+    }
+    for (const command of ["/goal finish the tests", "/persistent verify the report", "/doctor fix", "/plan an audit", "/learn"]) {
+      await c.send(command);
+      assert.equal(c.runs.at(-1)?.chatInput, command);
+    }
+  });
+}

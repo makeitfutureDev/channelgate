@@ -41,7 +41,7 @@ test("an effort the model that will run does not offer is refused before a job s
     [{ harness: "codex", effort: "ludicrous" }, /^Effort "ludicrous" is not offered by Codex's default model\. It offers: none, low, /],
     // The channel's default harness (Claude) has no "ultra"; Codex has it, but not on every model.
     [{ effort: "ultra" }, /^Effort "ultra" is not offered by Claude Code's default model\./],
-    [{ harness: "codex", model: "gpt-6.3-astra", effort: "ultra" }, /^Effort "ultra" is not offered by model "gpt-6\.3-astra" on Codex\. It offers: low, medium, high, xhigh, max\./],
+    [{ harness: "codex", model: "gpt-6.3-astra", effort: "ultra" }, /^Effort "ultra" is not offered by model "gpt-6\.3-astra" on Codex\. It offers: low, medium, high, xhigh, max, persistent\./],
     [{ harness: "claude", licenses: "any", effort: "ludicrous" }, /^Effort "ludicrous" is not offered by Claude Code's default model\./],
   ];
   for (const [fields, sentence] of cases) {

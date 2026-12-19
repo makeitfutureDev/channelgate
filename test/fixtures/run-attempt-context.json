@@ -28,8 +28,8 @@
         "browserNamespace": "cg-slack-attempt-1",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "",
         "claudePluginDirs": [
           "<text#4>"
@@ -113,6 +113,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#9>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -163,8 +165,8 @@
         "browserNamespace": "cg-slack-attempt-1",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "sk-ant-oat01-test-suite",
         "claudePluginDirs": [
           "<text#4>"
@@ -248,6 +250,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#9>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -300,8 +304,8 @@
         "browserNamespace": "cg-slack-attempt-2",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "sk-ant-oat01-test-suite",
         "claudePluginDirs": [
           "<text#4>"
@@ -385,6 +389,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#10>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -435,8 +441,8 @@
         "browserNamespace": "cg-slack-attempt-2",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "",
         "claudePluginDirs": [
           "<text#4>"
@@ -520,6 +526,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#10>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -572,8 +580,8 @@
         "browserNamespace": "cg-slack-attempt-3",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "",
         "claudePluginDirs": [
           "<text#4>"
@@ -657,6 +665,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#6>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -707,8 +717,8 @@
         "browserNamespace": "cg-slack-attempt-3",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "sk-ant-oat01-test-suite",
         "claudePluginDirs": [
           "<text#4>"
@@ -792,6 +802,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#6>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -844,8 +856,8 @@
         "browserNamespace": "cg-slack-attempt-4",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "sk-ant-oat01-test-suite",
         "claudePluginDirs": [
           "<text#4>"
@@ -929,6 +941,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#7>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -979,8 +993,8 @@
         "browserNamespace": "cg-slack-attempt-4",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "",
         "claudePluginDirs": [
           "<text#4>"
@@ -1064,6 +1078,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#7>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -1116,8 +1132,8 @@
         "browserNamespace": "cg-slack-attempt-5",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "",
         "claudePluginDirs": [
           "<text#4>"
@@ -1206,6 +1222,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#9>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -1256,8 +1274,8 @@
         "browserNamespace": "cg-slack-attempt-5",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "",
         "claudePluginDirs": [
           "<text#4>"
@@ -1346,6 +1364,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#9>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -1398,8 +1418,8 @@
         "browserNamespace": "cg-slack-attempt-6",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "",
         "claudePluginDirs": [
           "<text#4>"
@@ -1488,6 +1508,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#6>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -1538,8 +1560,8 @@
         "browserNamespace": "cg-slack-attempt-6",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "",
         "claudePluginDirs": [
           "<text#4>"
@@ -1628,6 +1650,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#6>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -1765,6 +1789,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#9>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -1900,6 +1926,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#9>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -2037,6 +2065,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#8>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -2172,6 +2202,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#8>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -2224,8 +2256,8 @@
         "browserNamespace": "cg-slack-attempt-9",
         "channelEnv": {},
         "channelEnvFingerprint": "",
-        "claudeConfigDir": "/home/agent/.claude",
-        "claudeHome": "/home/agent",
+        "claudeConfigDir": "<scratch>/.claude",
+        "claudeHome": "<scratch>",
         "claudeOauthToken": "sk-ant-oat01-test-suite",
         "claudePluginDirs": [
           "<text#4>"
@@ -2309,6 +2341,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#10>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {
@@ -2446,6 +2480,8 @@
         "progressReport": false,
         "runHome": "",
         "settingsFile": "<text#8>",
+        "reviewOnly": false,
+        "sideQuestion": false,
         "signal": "<signal#1>",
         "strictMcp": true,
         "target": {

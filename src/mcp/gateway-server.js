@@ -26,7 +26,7 @@ import { buildNotifyPatch, failureWebhookCard, newFailureWebhook } from "../gate
 import { assertPublicHttpUrl } from "../web/security.js";
 import { canManage, channelMode, isApiPrincipal, isAgentPrincipal, isAuthorized } from "../gateway/modes.js";
 import { effectiveMeta } from "../gateway/effective-meta.js";
-import { isInteractiveOrigin } from "../gateway/origins.ts";
+import { reachesSettings } from "../gateway/origins.ts";
 import { getEngine as getDefaultEngine } from "../config/settings.js";
 import { gatewayRoot } from "../config/paths.js";
 import { APPROVAL_HOOK_TOOLSET, verifyGatewayCapability } from "../gateway/mcp-capability.js";
@@ -538,7 +538,7 @@ export function buildControlPlane(ctx) {
   };
   // A conversation's settings change only from a turn a person started and is watching
   // (src/gateway/settings/authority.ts toolDoorRefusal): said before a card is ever posted.
-  const postureRun = () => (isInteractiveOrigin(origin) ? "" : "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.");
+  const postureRun = () => (reachesSettings(origin) ? "" : "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.");
   // Entering or leaving Admin mode through the agent: what every other approval card relies on, so
   // an organization admin's card decides it (the settings layer asks for the same card,
   // src/gateway/settings/posture.ts). Judged on the conversation as a turn reads its mode; a value

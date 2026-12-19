@@ -110,6 +110,18 @@ const asked = (text: string) => new RegExp(`\\n\\n${text.replace(/[.*+?^${}()|[\
 const NOTHING_RUNNING = "Nothing is running in this thread right now.";
 const PENDING_EMPTY = "✅ Nothing pending — I'm not waiting on your decision in any thread.";
 const TABLE: Row[] = [
+  ["/goal status", {}, "thread", /No running goal/],
+  ["/goal verify the release", {}, "engine", /^(?:\/goal |\[Explicit goal request)/],
+  ["/plan split this file", {}, "engine", /^\[Read-only review/],
+  ["/doctor prompt-audit", {}, "engine", /conflicting or outdated rules/],
+  ["/learn", {}, "engine", /reusable lessons/],
+  ["/context all", {}, "thread", /Runtime/],
+  ["/doctor", {}, "thread", /No changes are applied/],
+  ["/memory", {}, "thread", /Channel memory/],
+  ["/skills", {}, "thread", /skill inventory/],
+  ["/mcp", {}, "thread", /MCP inventory/],
+  ["/rewind", {}, "thread", /No recent checkpoints/],
+  ["/btw what happened?", {}, "thread", /no conversation in this thread/i],
   // Stop words, before anything else (and never queued behind the turn they stop).
   ["stop", {}, "thread", NOTHING_RUNNING],
   ["Cancel!", {}, "thread", NOTHING_RUNNING],

@@ -223,6 +223,23 @@ function harness(answer: Row = { allow: true, reason: "approved once" }) {
 const RUN = { channelId: "C1", slug: "s1", posture: READ as any, allowRefs: [], paths };
 const ask = (call: Row) => ({ capabilityId: "cap-1", channelId: "C1", slug: "s1", call: { tool: "run_command", args: { CommandLine: "make", toolSummary: "build" }, conversationId: "conv", stepIdx: 3, ...call } });
 
+test("read-only chat work denies memory saves, writes, shell and MCP even in an admin channel", async () => {
+  const release = policy.registerAgyHookRun("cap-1", { ...RUN, posture: BYPASS as any, role: "read-only" });
+  try {
+    const h = harness();
+    for (const [tool, args] of [
+      ["run_command", { CommandLine: "make" }], ["write_file", { Path: "MEMORY.md" }],
+      ["call_mcp_tool", { ServerName: "gateway", ToolName: "update_channel_memory" }],
+      ["read_file", { Path: hookCapFile }], ["search_web", { query: "q" }],
+    ] as const) {
+      assert.equal((await policy.decideAgyToolPermission(ask({ tool, args }), h.deps)).decision, "deny", tool);
+    }
+    const read = ask({ tool: "read_file", args: { Path: "AGENTS.md" } });
+    assert.equal((await policy.decideAgyToolPermission(read, h.deps)).decision, "auto_approve");
+    assert.deepEqual(h.asks, []);
+  } finally { release(); }
+});
+
 test("a request the stream reported is asked with every scope; the same step a second time is decided once", async () => {
   const release = policy.registerAgyHookRun("cap-1", RUN);
   try {

@@ -61,6 +61,8 @@ export interface AttemptTurnFacts {
   };
   grantFingerprint: string;
   attachments: string[];
+  /** A side question (gateway/side-question.ts): the fork is written nowhere and may only read. */
+  sideQuestion: boolean;
 }
 
 /** What belongs to ONE attempt: the harness or license that executes it, and its own session. */
@@ -74,6 +76,7 @@ export interface AttemptFacts {
   policy: AttemptConfinement;
   claudeOauthToken: string;
   claudeTokenFingerprint: string;
+  reviewOnly?: boolean;
   preferCold: boolean;
   keepAliveMs: number;
   poolKey: string;
@@ -128,6 +131,7 @@ export function buildAttemptContext(turn: AttemptTurnFacts, attempt: AttemptFact
     pluginMcpServers: attempt.pluginMcpServers, managedMcpServers: attempt.managedMcpServers,
     grantFingerprint: turn.grantFingerprint,
     attachments: turn.attachments,
+    sideQuestion: turn.sideQuestion, reviewOnly: Boolean(attempt.reviewOnly),
   };
   return {
     principal: { kind: turn.untrustedPrincipal ? "daemon" : PRINCIPAL_KIND_BY_ORIGIN[turn.origin] || "daemon", id: turn.authorId },
