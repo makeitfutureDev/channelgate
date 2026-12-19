@@ -44,7 +44,7 @@ model: sonnet                           # optional: the model this skill works b
 ```
 
 **`model:` (optional) — model-specific skills.** Name the model the skill works best with
-(`sonnet`, `claude-opus-5-5`, `gpt-6.1-sol`, …); the engine is derived from it. Nothing else is
+(`sonnet`, `claude-opus-5-5`, `gpt-6.2-sol`, …); the engine is derived from it. Nothing else is
 declared — the gateway decides how to honor the preference when the skill is actually *used*, not
 when it is read: every materialized copy carries one line asking the model to call the gateway tool
 `use_skill` as it starts following the skill. In a conversation whose **Allow skill engine and

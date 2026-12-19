@@ -1044,6 +1044,11 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   `mayRunOnModel` in `src/gateway/run-attempts/failover.ts`. Another license of the same harness
   that serves the same model may still answer. The hint is one sentence for every chat system
   (`src/gateway/runtime-switch-hint.ts`). Channel and gateway defaults are not pins.
+  Owner-approved exception (2026-12-19): a model the gateway RETIRED (`src/engines/retired-models.ts`,
+  one replacement per old id) reads as its successor wherever it is stored — a thread pin
+  included — so the pin itself names the successor; the thread is told once. A provider
+  license's own model ids are never rewritten. Retiring a model is a table entry, never a
+  recovery step.
 - **Composio identities stay distinct.** Inject the active author's personal token as
   `composio-user` and, independently, the channel's own token as `composio-agent`. There is no
   organization-wide Composio token and no fallback between the two (a channel without a token has

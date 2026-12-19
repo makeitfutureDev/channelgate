@@ -29,7 +29,7 @@ type Json = Record<string, any>;
 const SESSION = "session-1";
 const ACCESS_CHANGED = "Your access to these settings has changed.";
 const STORE_STALE = "Thread settings changed. Reopen General before applying your changes.";
-const reset = () => saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6-sol" });
+const reset = () => saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra" });
 
 // A Codex sign-in license an administrator added and signed in (test/engine-licenses.test.js).
 const jwt = () => `${Buffer.from('{"alg":"RS256"}').toString("base64url")}.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 864000, "https://api.openai.com/auth": { chatgpt_plan_type: "team", chatgpt_account_id: "lic-test" } })).toString("base64url")}.fixture`;
@@ -73,8 +73,8 @@ async function conversation(meta: Json = {}) {
   return f;
 }
 type Fixture = Awaited<ReturnType<typeof conversation>>;
-const threadApply = (f: Fixture) => f.act("settings.runtime.apply", { scope: "thread", thread_engine: "codex", thread_model: "gpt-6-sol", thread_effort: "high", ...f.access() });
-const channelApply = (f: Fixture) => f.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6-sol", channel_effort: "high", ...f.access() });
+const threadApply = (f: Fixture) => f.act("settings.runtime.apply", { scope: "thread", thread_engine: "codex", thread_model: "gpt-6.1-terra", thread_effort: "high", ...f.access() });
+const channelApply = (f: Fixture) => f.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6.1-terra", channel_effort: "high", ...f.access() });
 
 /**
  * Takes the person's access away inside the roster check number `at`, then applies. Returns the
@@ -103,7 +103,7 @@ test("a person whose access was removed after the card opened is refused at ever
   // Access taken away after the write: the rows are stored, and the repaint is what refuses.
   const { refusal, f } = await applyLosingAccessAt(checksBeforeTheWrite + 1, threadApply);
   assert.equal(refusal, ACCESS_CHANGED);
-  assert.deepEqual(rows(f.slug), { effort: "high", engine: "codex", model: "gpt-6-sol" });
+  assert.deepEqual(rows(f.slug), { effort: "high", engine: "codex", model: "gpt-6.1-terra" });
   assert.deepEqual(events(f.slug), ["thread_setting_changed"]);
 });
 
@@ -119,7 +119,7 @@ test("a person whose access was removed after the card opened is refused at ever
     assert.deepEqual(events(f.slug), [], `check ${at}`);
   }
   const { f } = await applyLosingAccessAt(checksBeforeTheWrite + 1, channelApply);
-  assert.deepEqual([(await getChannelMeta(f.slug)).engine, (await getChannelMeta(f.slug)).model], ["codex", "gpt-6-sol"]);
+  assert.deepEqual([(await getChannelMeta(f.slug)).engine, (await getChannelMeta(f.slug)).model], ["codex", "gpt-6.1-terra"]);
 });
 
 test("a person who left the conversation is refused in the roster check's own words, at the layer's last check too", async () => {
@@ -218,14 +218,14 @@ test("the batch Apply is still one store write: the conversation's runtime and i
   // A manager keeps skill model swap; Auto and Allow network are an organization admin's
   // (src/gateway/settings/posture.ts): the card offers a manager no control for them, and a
   // submission naming them anyway saves nothing at all.
-  await f.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6-sol", channel_effort: "high", ...f.access(), access_autoMode: "on", access_allowNetwork: "on" });
+  await f.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6.1-terra", channel_effort: "high", ...f.access(), access_autoMode: "on", access_allowNetwork: "on" });
   assert.equal(storeWrites() - before, 0);
   assert.match(String(f.state.notice), /^Not saved: That access setting was not on this card\./);
   assert.deepEqual(events(f.slug), []);
-  await f.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6-sol", channel_effort: "high", ...f.access(), access_skillRuntimeSwap: "on" });
+  await f.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6.1-terra", channel_effort: "high", ...f.access(), access_skillRuntimeSwap: "on" });
   assert.equal(storeWrites() - before, 1);
   const meta = await getChannelMeta(f.slug);
-  assert.deepEqual([meta.engine, meta.licensePool, meta.model, meta.effort, meta.skillRuntimeSwap, Boolean(meta.autoMode), meta.allowNetwork], ["codex", "", "gpt-6-sol", "high", true, false, false]);
+  assert.deepEqual([meta.engine, meta.licensePool, meta.model, meta.effort, meta.skillRuntimeSwap, Boolean(meta.autoMode), meta.allowNetwork], ["codex", "", "gpt-6.1-terra", "high", true, false, false]);
   // One audited write, the engine's own event, and no session row: nothing of a session changed.
   assert.deepEqual(events(f.slug), ["channel_meta_changed"]);
   assert.equal(f.state.notice, "Channel defaults and access saved. Applies to the next turn.");
@@ -235,7 +235,7 @@ test("a direct message that takes its model from a template: an effort that fits
   // The template's model takes "none"; the license's default model does not. The engine's form
   // judges the effort on the model that will run, and the layer stores it as judged.
   saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.2-sol",
-    dmTemplates: { user: { engine: "codex", model: "gpt-6-sol" } } });
+    dmTemplates: { user: { engine: "codex", model: "gpt-6.1-terra" } } });
   for (const batch of [true, false]) {
     const f = await conversation({ isDM: true, template: "user", engine: "" });
     await f.show();
@@ -269,7 +269,7 @@ test("a harness named with no license step takes over the license the level abov
 test("one field at a time: a write that finds other values than it was planned on is refused, and overwrites nothing", async () => {
   reset();
   // The conversation's model changes between the plan and the write (inside the write's own roster check).
-  const channel = await conversation({ engine: "codex", model: "gpt-6-sol" });
+  const channel = await conversation({ engine: "codex", model: "gpt-6.1-terra" });
   await channel.show();
   channel.onAuthorize = async (call) => { if (call === 3) await patchChannelMeta(channel.slug, { model: "gpt-6.2-sol" }); };
   await assert.rejects(channel.act("settings.runtime", { scope: "channel", field: "effort", channel_effort: "high" }, { batch: false }), new RegExp(`^Error: ${SETTINGS_MOVED}$`));
@@ -309,6 +309,6 @@ test("the door the settings layer is handed: who acts, where the change is seen,
   const values = (next: Json) => runtimeChanges(next as never).map(({ key, value }) => [key.slice(8), (value as { value: unknown }).value]);
   assert.ok(runtimeChanges({ engine: "", licensePool: "", model: "", effort: "" }).every(({ value }) => value instanceof DoorResolved));
   assert.deepEqual(values({ engine: "", licensePool: "any", model: "", effort: "" }), [["license", { engine: "", licensePool: "" }], ["model", ""], ["effort", ""]]);
-  assert.deepEqual(values({ engine: "codex", licensePool: '["codex-lic-00000001"]', model: "gpt-6-sol", effort: "HIGH" }), [["license", { engine: "codex", licensePool: '["codex-lic-00000001"]' }], ["model", "gpt-6-sol"], ["effort", "HIGH"]]);
+  assert.deepEqual(values({ engine: "codex", licensePool: '["codex-lic-00000001"]', model: "gpt-6.1-terra", effort: "HIGH" }), [["license", { engine: "codex", licensePool: '["codex-lic-00000001"]' }], ["model", "gpt-6.1-terra"], ["effort", "HIGH"]]);
   assert.deepEqual(values({ engine: "claude", licensePool: "any", model: "", effort: "" }), [["license", { engine: "claude", licensePool: "any" }], ["model", ""], ["effort", ""]]);
 });

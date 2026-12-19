@@ -34,7 +34,7 @@ const prepared = (result: PreparedChange | { refusal: SettingRefusal }): Prepare
   return result;
 };
 
-saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6-sol" });
+saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra" });
 await fx.seedPeople();
 const layer = fx.testService();
 
@@ -103,7 +103,7 @@ test("an account the gateway did not authenticate changes nothing, even a settin
 test("an actor that satisfies no rule changes nothing by submitting what is already stored", async () => {
   // A session with no pin that holds a model and an effort, in a conversation on Claude.
   const seed = setThreadRuntimeOverrides as unknown as (slug: string, key: string, values: Loose) => void;
-  const stored = { model: "gpt-6-sol", effort: "xhigh" };
+  const stored = { model: "gpt-6.1-terra", effort: "xhigh" };
   const nobodies: Record<string, SettingActor> = {
     "untrusted person": person(PEOPLE.admin, { trusted: false }),
     agent: { accountId: "agent:one", principal: "agent", trusted: true },
@@ -114,7 +114,7 @@ test("an actor that satisfies no rule changes nothing by submitting what is alre
     const before = fx.events("thread_setting_changed").length;
     // Each value equals the stored one. The harness word alone would make the writer write the
     // whole selection again, and with it drop a model that is not Claude's.
-    for (const changes of [[{ key: RUNTIME_HARNESS, value: "" }], [{ key: RUNTIME_EFFORT, value: "xhigh" }], [{ key: RUNTIME_LICENSE, value: [] }, { key: RUNTIME_MODEL, value: "gpt-6-sol" }]]) {
+    for (const changes of [[{ key: RUNTIME_HARNESS, value: "" }], [{ key: RUNTIME_EFFORT, value: "xhigh" }], [{ key: RUNTIME_LICENSE, value: [] }, { key: RUNTIME_MODEL, value: "gpt-6.1-terra" }]]) {
       for (const door of [doorOf("menu", actor), doorOf("voice", actor), doorOf("activity", actor)]) {
         const request = { scope: "thread" as const, target: at, changes };
         const refusal = refusalOf(await layer.changeSettings(request, door));
@@ -129,7 +129,7 @@ test("an actor that satisfies no rule changes nothing by submitting what is alre
   const at = session();
   seed(at.slug, "root", { engine: "", ...stored });
   const done = await layer.changeSettings({ scope: "thread", target: at, changes: [{ key: RUNTIME_HARNESS, value: "" }] }, doorOf("menu", person(PEOPLE.member)));
-  assert.deepEqual(done.ok && done.changed.map(({ key, from, to }) => [key, from, to]), [[RUNTIME_MODEL, "gpt-6-sol", ""]]);
+  assert.deepEqual(done.ok && done.changed.map(({ key, from, to }) => [key, from, to]), [[RUNTIME_MODEL, "gpt-6.1-terra", ""]]);
   assert.equal(fx.events("thread_setting_changed").at(-1)?.author, PEOPLE.member);
 });
 
@@ -855,17 +855,17 @@ test("channel scope: a plan that was held while its values changed is refused as
 test("a change to a session writes exactly one `thread_setting_changed` row, naming the door and the source", async () => {
   const at = session();
   const before = fx.events("thread_setting_changed").length;
-  const result = await layer.changeSettings({ scope: "thread", target: at, changes: [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_MODEL, value: "gpt-6-sol" }] },
+  const result = await layer.changeSettings({ scope: "thread", target: at, changes: [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_MODEL, value: "gpt-6.1-terra" }] },
     doorOf("voice", person(PEOPLE.member), { source: "voice-call" }));
   assert.equal(result.ok, true);
   const rows = fx.events("thread_setting_changed").slice(before);
   assert.deepEqual(rows, [{ event: "thread_setting_changed", channel: at.channelId, author: PEOPLE.member, slug: at.slug, data: { thread: "root", door: "voice", source: "voice-call", changed: [
     { key: RUNTIME_HARNESS, from: "", to: "codex" },
     { key: RUNTIME_LICENSE, from: [], to: ["codex"] },
-    { key: RUNTIME_MODEL, from: "", to: "gpt-6-sol" },
+    { key: RUNTIME_MODEL, from: "", to: "gpt-6.1-terra" },
   ] } }]);
   // The same values again change nothing: no second row.
-  const again = await layer.changeSettings({ scope: "thread", target: at, changes: [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_MODEL, value: "gpt-6-sol" }] }, doorOf("voice", person(PEOPLE.member), { source: "voice-call" }));
+  const again = await layer.changeSettings({ scope: "thread", target: at, changes: [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_MODEL, value: "gpt-6.1-terra" }] }, doorOf("voice", person(PEOPLE.member), { source: "voice-call" }));
   assert.deepEqual(again, { ok: true, changed: [], notes: [] });
   // Neither does a refused one.
   assert.equal((await layer.changeSettings({ scope: "thread", target: at, changes: [{ key: RUNTIME_EFFORT, value: "no-such-effort" }] }, doorOf("voice", person(PEOPLE.member)))).ok, false);

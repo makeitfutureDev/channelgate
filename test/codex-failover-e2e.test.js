@@ -209,7 +209,7 @@ test("a thread pinned to a MODEL is just as pinned — the harness is part of th
   saveSettings({ engine: "codex", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
   await setUser("U_PIN_MODEL", { name: "Pinned Model", approved: true, isAdmin: false });
   const entry = await codexChannel("D_PIN_MODEL", "pin-model");
-  await setThreadModel(entry.slug, "1902.020", "gpt-5.6-sol");
+  await setThreadModel(entry.slug, "1902.020", "gpt-6.1-terra");
 
   await assert.rejects(
     runMessage({
@@ -223,7 +223,7 @@ test("a thread pinned to a MODEL is just as pinned — the harness is part of th
     }),
     (error) => {
       assert.equal(error.details?.runtimePinned, true);
-      assert.equal(error.details?.pinnedModel, "gpt-5.6-sol", "the model that was pinned is named back");
+      assert.equal(error.details?.pinnedModel, "gpt-6.1-terra", "the model that was pinned is named back");
       return true;
     },
   );

@@ -18,7 +18,7 @@ const { makeInbound } = await load("../src/platforms/inbound.js");
 const { saveSettings } = await load("../src/config/settings.js");
 const { getThreadEngine, getThreadModel, getThreadEffort } = await load("../src/gateway/thread-engine.js");
 
-saveSettings({ engine: "claude", defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-sol", engineEnabled: { claude: true, codex: true, qwen: false } });
+saveSettings({ engine: "claude", defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6-luna", engineEnabled: { claude: true, codex: true, qwen: false } });
 const SESSION = "group:root";
 const PERSON = "29:model-card-auditor";
 
@@ -56,24 +56,24 @@ const keys = (row: Row) => row.changed.map((change: Row) => change.key).sort();
 
 test("Apply with a harness, a model and an effort writes one row for the harness and model and one for the effort", async () => {
   const f = card();
-  await f.apply("codex", { model: "gpt-6-sol", effort: "high" });
-  assert.deepEqual(await f.pins(), ["codex", "gpt-6-sol", "high"]);
+  await f.apply("codex", { model: "gpt-6.1-terra", effort: "high" });
+  assert.deepEqual(await f.pins(), ["codex", "gpt-6.1-terra", "high"]);
   const rows = f.rows();
   assert.equal(rows.length, 2, JSON.stringify(rows));
   for (const row of rows) assert.deepEqual([row.author, row.thread, row.door], [PERSON, SESSION, "command"]);
   assert.ok(keys(rows[0]).includes("runtime.model"), JSON.stringify(rows[0].changed));
-  assert.equal(rows[0].changed.find((change: Row) => change.key === "runtime.model").to, "gpt-6-sol");
+  assert.equal(rows[0].changed.find((change: Row) => change.key === "runtime.model").to, "gpt-6.1-terra");
   assert.deepEqual(rows[1].changed.map((change: Row) => [change.key, change.to]), [["runtime.effort", "high"]]);
   // Every setting that moved is in exactly one row.
   const all = rows.flatMap(keys);
   assert.equal(new Set(all).size, all.length);
 
   // The same Apply again moves nothing: no further row.
-  await f.apply("codex", { model: "gpt-6-sol", effort: "high" });
+  await f.apply("codex", { model: "gpt-6.1-terra", effort: "high" });
   assert.equal(f.rows().length, 2);
 
   // Only the effort moves: one more row, for the effort alone.
-  await f.apply("codex", { model: "gpt-6-sol", effort: "low" });
+  await f.apply("codex", { model: "gpt-6.1-terra", effort: "low" });
   const after = f.rows();
   assert.equal(after.length, 3);
   assert.deepEqual(after[2].changed.map((change: Row) => [change.key, change.from, change.to]), [["runtime.effort", "high", "low"]]);
@@ -89,9 +89,9 @@ test("Apply while a turn is running in that session is stored and audited, and s
   const running = f.controls.execute({ message: f.args.message, sessionKey: SESSION, queued: async () => {}, work: async () => { start(); await done; } });
   await started;
   try {
-    const answer = await f.apply("codex", { model: "gpt-6-sol", effort: "high" });
+    const answer = await f.apply("codex", { model: "gpt-6.1-terra", effort: "high" });
     assert.doesNotMatch(answer, /Wait for this session/);
-    assert.deepEqual(await f.pins(), ["codex", "gpt-6-sol", "high"]);
+    assert.deepEqual(await f.pins(), ["codex", "gpt-6.1-terra", "high"]);
     assert.equal(f.rows().length, 2);
   } finally { finish(); await running; }
 });

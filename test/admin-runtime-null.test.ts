@@ -44,7 +44,7 @@ async function save(dm: boolean, stored: Json, body: Json): Promise<{ status: nu
   };
 }
 
-const STORED = { engine: "codex", licensePool: "any", model: "gpt-6-sol", effort: "high" };
+const STORED = { engine: "codex", licensePool: "any", model: "gpt-6.1-terra", effort: "high" };
 const ROUTES = [["PUT /channels/:channelId/meta", false], ["PUT /dms/:channelId", true]] as const;
 
 for (const [route, dm] of ROUTES) {
@@ -59,7 +59,7 @@ for (const [route, dm] of ROUTES) {
   });
 
   test(`${route}: model null clears the stored model, as "" does`, async () => {
-    const stored = { engine: "codex", model: "gpt-6-sol" };
+    const stored = { engine: "codex", model: "gpt-6.1-terra" };
     for (const model of [null, ""]) {
       const result = await save(dm, stored, { model });
       assert.equal(result.status, 200, `model ${JSON.stringify(model)}`);
@@ -89,7 +89,7 @@ for (const [route, dm] of ROUTES) {
     const untouched = await save(dm, STORED, { memory: true });
     assert.equal(untouched.status, 200);
     assert.deepEqual(untouched.stored, STORED, "no runtime key sent: nothing of the four moves");
-    const written = await save(dm, { ...STORED, effort: "low" }, { effort: "high", model: "gpt-6-sol" });
+    const written = await save(dm, { ...STORED, effort: "low" }, { effort: "high", model: "gpt-6.1-terra" });
     assert.equal(written.status, 200);
     assert.deepEqual(written.stored, STORED);
   });

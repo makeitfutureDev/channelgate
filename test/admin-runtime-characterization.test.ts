@@ -73,20 +73,20 @@ const folderIsAFile = ({ slug }: Fixture) => {
 };
 
 const CASES: Case[] = [
-  { name: "all four keys", body: { engine: "codex", licensePool: "", model: "gpt-6-sol", effort: "high" } },
-  { name: "values are trimmed", body: { engine: "codex", model: " gpt-6-sol ", effort: " high " } },
-  { name: "a conversation with no record yet", noRecord: true, body: { engine: "codex", model: "gpt-6-sol" } },
+  { name: "all four keys", body: { engine: "codex", licensePool: "", model: "gpt-6.1-terra", effort: "high" } },
+  { name: "values are trimmed", body: { engine: "codex", model: " gpt-6.1-terra ", effort: " high " } },
+  { name: "a conversation with no record yet", noRecord: true, body: { engine: "codex", model: "gpt-6.1-terra" } },
   // An explicit null clears like "", and any other value that is not text is refused (both were
   // ignored with a 200 before 0.7.3; test/admin-runtime-null.test.ts).
-  { name: "a model that is not text is refused", stored: { engine: "codex", model: "gpt-6-sol" }, body: { model: 5 } },
-  { name: "an effort of null clears it", stored: { engine: "codex", model: "gpt-6-sol", effort: "high" }, body: { effort: null } },
+  { name: "a model that is not text is refused", stored: { engine: "codex", model: "gpt-6.1-terra" }, body: { model: 5 } },
+  { name: "an effort of null clears it", stored: { engine: "codex", model: "gpt-6.1-terra", effort: "high" }, body: { effort: null } },
   // A model beside the license it was picked for.
   { name: "a stored model the new license cannot serve is dropped (model not sent)", stored: { engine: "claude", model: "claude-opus-5-5", effort: "xhigh" }, body: { engine: "codex" } },
   { name: "a stored model the new license cannot serve is dropped (sent unchanged)", stored: { engine: "claude", model: "claude-opus-5-5" }, body: { engine: "codex", model: "claude-opus-5-5" } },
   { name: "a new model the new license cannot serve is refused", stored: { engine: "claude", model: "claude-opus-5-5" }, body: { engine: "codex", model: "claude-sonnet-5-5" } },
-  { name: "a new model the stored license cannot serve is refused", stored: { engine: "claude" }, body: { model: "gpt-6-sol" } },
-  { name: "a stored model its license cannot serve stays on an unrelated save", stored: { engine: "claude", model: "gpt-6-sol" }, body: { effort: "high" } },
-  { name: "a stored model its license cannot serve stays when sent back unchanged", stored: { engine: "claude", model: "gpt-6-sol" }, body: { engine: "claude", model: "gpt-6-sol", effort: "low" } },
+  { name: "a new model the stored license cannot serve is refused", stored: { engine: "claude" }, body: { model: "gpt-6.1-terra" } },
+  { name: "a stored model its license cannot serve stays on an unrelated save", stored: { engine: "claude", model: "gpt-6.1-terra" }, body: { effort: "high" } },
+  { name: "a stored model its license cannot serve stays when sent back unchanged", stored: { engine: "claude", model: "gpt-6.1-terra" }, body: { engine: "claude", model: "gpt-6.1-terra", effort: "low" } },
   { name: "a model only another license lists is refused on a license that does not serve it", body: { engine: "claude", model: "team-large" } },
   { name: "a model only another license lists is refused on the gateway default", body: { model: "team-large" } },
   { name: "a model a license lists is accepted on that license", body: { engine: "<server>", model: "team-large" } },
@@ -94,14 +94,14 @@ const CASES: Case[] = [
   { name: "the word default is not a model", body: { engine: "codex", model: "default" } },
   // Effort: one of the fixed list, and one the chosen model takes (owner decision 11; before it
   // the first two were stored, and ignored when the conversation ran).
-  { name: "an effort the chosen model does not support", body: { engine: "codex", model: "gpt-6.2-astra", effort: "none" } },
+  { name: "an effort the chosen model does not support", body: { engine: "codex", model: "gpt-6.2-sol", effort: "none" } },
   { name: "an effort the harness does not list, with no model chosen", body: { engine: "claude", effort: "ultra" } },
   { name: "an effort the chosen model takes", body: { engine: "codex", model: "gpt-6-luna", effort: "none" } },
   { name: "an effort of the harness's list, with no model chosen", body: { engine: "codex", effort: "none" } },
-  { name: "a new model beside a stored effort it does not support", stored: { engine: "codex", model: "gpt-6-luna", effort: "none" }, body: { model: "gpt-6.2-astra" } },
-  { name: "a new model with the effort cleared", stored: { engine: "codex", model: "gpt-6-luna", effort: "none" }, body: { model: "gpt-6.2-astra", effort: "" } },
-  { name: "a stored effort its model does not support stays when sent back unchanged", stored: { engine: "codex", model: "gpt-6.2-astra", effort: "none" }, body: { engine: "codex", model: "gpt-6.2-astra", effort: "none", licensePool: "" } },
-  { name: "a stored effort its model does not support stays on an unrelated save", stored: { engine: "codex", model: "gpt-6.2-astra", effort: "none" }, body: { licensePool: ["<work>"] } },
+  { name: "a new model beside a stored effort it does not support", stored: { engine: "codex", model: "gpt-6-luna", effort: "none" }, body: { model: "gpt-6.2-sol" } },
+  { name: "a new model with the effort cleared", stored: { engine: "codex", model: "gpt-6-luna", effort: "none" }, body: { model: "gpt-6.2-sol", effort: "" } },
+  { name: "a stored effort its model does not support stays when sent back unchanged", stored: { engine: "codex", model: "gpt-6.2-sol", effort: "none" }, body: { engine: "codex", model: "gpt-6.2-sol", effort: "none", licensePool: "" } },
+  { name: "a stored effort its model does not support stays on an unrelated save", stored: { engine: "codex", model: "gpt-6.2-sol", effort: "none" }, body: { licensePool: ["<work>"] } },
   { name: "an effort outside the fixed list", body: { engine: "claude", effort: "extreme" } },
   { name: "an effort in another case", body: { engine: "claude", effort: "High" } },
   // The license and the licenses to move to.
@@ -110,9 +110,9 @@ const CASES: Case[] = [
   { name: "licenses to move to that are not usable here are stored", body: { engine: "codex", licensePool: ["<idle>"] } },
   { name: "licenses to move to alone keep the stored license", stored: { engine: "codex" }, body: { licensePool: ["<work>"] } },
   { name: "a new license without a pool drops the old pool", stored: { engine: "codex", licensePool: ["<work>"] }, body: { engine: "claude" } },
-  { name: "the same license without a pool keeps the pool", stored: { engine: "codex", licensePool: ["<work>"] }, body: { engine: "codex", model: "gpt-6-sol" } },
+  { name: "the same license without a pool keeps the pool", stored: { engine: "codex", licensePool: ["<work>"] }, body: { engine: "codex", model: "gpt-6.1-terra" } },
   { name: "an empty pool clears it", stored: { engine: "codex", licensePool: ["<work>"] }, body: { licensePool: null } },
-  { name: "no license: the conversation follows the level above", stored: { engine: "codex", licensePool: "any", model: "gpt-6-sol", effort: "high" }, body: { engine: "" } },
+  { name: "no license: the conversation follows the level above", stored: { engine: "codex", licensePool: "any", model: "gpt-6.1-terra", effort: "high" }, body: { engine: "" } },
   { name: "a pool of another harness", body: { engine: "claude", licensePool: ["codex"] } },
   { name: "a pool naming no license", body: { engine: "codex", licensePool: ["nope"] } },
   { name: "a pool that is a license id as text", body: { engine: "codex", licensePool: "codex" } },
@@ -122,7 +122,7 @@ const CASES: Case[] = [
   { name: "a license that never signed in", body: { engine: "<idle>" } },
   { name: "a license nobody has", body: { engine: "nope" } },
   { name: "a license that is not text", body: { engine: 5 } },
-  { name: "a license of null clears it, as an empty one does", stored: { engine: "codex", licensePool: "any", model: "gpt-6-sol", effort: "high" }, body: { engine: null } },
+  { name: "a license of null clears it, as an empty one does", stored: { engine: "codex", licensePool: "any", model: "gpt-6.1-terra", effort: "high" }, body: { engine: null } },
   // The approved-harness lock, checked against the record this save writes.
   { name: "a license the lock leaves out", stored: { approvedEngines: ["claude"] }, body: { engine: "codex" } },
   { name: "the lock and the license changed in one save", stored: { approvedEngines: ["claude"], engine: "claude" }, body: { approvedEngines: ["codex"], engine: "codex" } },
@@ -131,11 +131,11 @@ const CASES: Case[] = [
   { name: "following a default the new lock leaves out, with a pool", stored: { engine: "codex" }, body: { approvedEngines: ["codex"], engine: "", licensePool: ["codex"] } },
   { name: "a new lock that leaves the default out, with a pool and no license sent", body: { approvedEngines: ["codex"], licensePool: ["nope"] } },
   // The folder work after the write.
-  { name: "the conversation's folder cannot be written", body: { engine: "codex", model: "gpt-6-sol" }, before: folderIsAFile },
+  { name: "the conversation's folder cannot be written", body: { engine: "codex", model: "gpt-6.1-terra" }, before: folderIsAFile },
   // A license switched off in Settings.
   { name: "a license that is switched off", codexOff: true, body: { engine: "codex" } },
-  { name: "a stored license that is switched off, sent back with a new model", codexOff: true, stored: { engine: "codex", model: "gpt-6-sol" }, body: { engine: "codex", model: "gpt-6-luna", effort: "low" } },
-  { name: "a stored license that is switched off, model alone", codexOff: true, stored: { engine: "codex", model: "gpt-6-sol" }, body: { model: "gpt-6-luna" } },
+  { name: "a stored license that is switched off, sent back with a new model", codexOff: true, stored: { engine: "codex", model: "gpt-6.1-terra" }, body: { engine: "codex", model: "gpt-6-luna", effort: "low" } },
+  { name: "a stored license that is switched off, model alone", codexOff: true, stored: { engine: "codex", model: "gpt-6.1-terra" }, body: { model: "gpt-6-luna" } },
 ];
 
 let serial = 0;
@@ -186,7 +186,7 @@ test("a save by a signed-in admin names that admin account on its audit row, on 
   let cookie = "";
   (createAdminSession as (req: unknown, res: unknown, account: unknown) => void)({ headers: {} }, { setHeader: (_name: string, value: string) => { cookie = value.split(";")[0]; } }, account);
   assert.match(cookie, /^cg_session=/);
-  const item: Case = { name: "signed in", body: { engine: "codex", model: "gpt-6-sol", effort: "high" } };
+  const item: Case = { name: "signed in", body: { engine: "codex", model: "gpt-6.1-terra", effort: "high" } };
   for (const dm of [false, true]) {
     const saved = await record(item, dm, cookie) as { status: number; events: Json[] };
     assert.equal(saved.status, 200);
@@ -203,24 +203,24 @@ test("every recorded answer belongs to a case", { skip: Boolean(process.env.RECO
 // prettier-ignore
 const RECORDED = {
   "all four keys": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":"high"}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model","effort"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6-sol"},"effort":{"from":"","to":"high"}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model","effort"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6-sol"},"effort":{"from":"","to":"high"}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":"high"}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model","effort"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6.1-terra"},"effort":{"from":"","to":"high"}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model","effort"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6.1-terra"},"effort":{"from":"","to":"high"}}}]},
   },
   "values are trimmed": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":"high"}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model","effort"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6-sol"},"effort":{"from":"","to":"high"}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model","effort"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6-sol"},"effort":{"from":"","to":"high"}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":"high"}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model","effort"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6.1-terra"},"effort":{"from":"","to":"high"}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model","effort"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6.1-terra"},"effort":{"from":"","to":"high"}}}]},
   },
   "a conversation with no record yet": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6-sol"}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6-sol"}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6.1-terra"}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6.1-terra"}}}]},
   },
   "a model that is not text is refused": {
-    channel: {"status":400,"body":{"error":"That value is not text."},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[]},
-    dm: {"status":400,"body":{"error":"That value is not text."},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[]},
+    channel: {"status":400,"body":{"error":"That value is not text."},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":""},"events":[]},
+    dm: {"status":400,"body":{"error":"That value is not text."},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":""},"events":[]},
   },
   "an effort of null clears it": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"high","to":""}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"high","to":""}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"high","to":""}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"high","to":""}}}]},
   },
   "a stored model the new license cannot serve is dropped (model not sent)": {
     channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"","effort":"xhigh"}},"stored":{"engine":"codex","licensePool":"","model":"","effort":"xhigh"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model"],"changes":{"engine":{"from":"claude","to":"codex"},"model":{"from":"claude-opus-5-5","to":""}}}]},
@@ -235,16 +235,16 @@ const RECORDED = {
     dm: {"status":400,"body":{"error":"model \"claude-sonnet-5-5\" is not a Codex model"},"stored":{"engine":"claude","licensePool":"","model":"claude-opus-5-5","effort":""},"events":[]},
   },
   "a new model the stored license cannot serve is refused": {
-    channel: {"status":400,"body":{"error":"model \"gpt-6-sol\" is not a Claude model"},"stored":{"engine":"claude","licensePool":"","model":"","effort":""},"events":[]},
-    dm: {"status":400,"body":{"error":"model \"gpt-6-sol\" is not a Claude model"},"stored":{"engine":"claude","licensePool":"","model":"","effort":""},"events":[]},
+    channel: {"status":400,"body":{"error":"model \"gpt-6.1-terra\" is not a Claude model"},"stored":{"engine":"claude","licensePool":"","model":"","effort":""},"events":[]},
+    dm: {"status":400,"body":{"error":"model \"gpt-6.1-terra\" is not a Claude model"},"stored":{"engine":"claude","licensePool":"","model":"","effort":""},"events":[]},
   },
   "a stored model its license cannot serve stays on an unrelated save": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"claude","licensePool":"","model":"gpt-6-sol","effort":"high"}},"stored":{"engine":"claude","licensePool":"","model":"gpt-6-sol","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"","to":"high"}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"claude","licensePool":"","model":"gpt-6-sol","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"","to":"high"}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"claude","licensePool":"","model":"gpt-6.1-terra","effort":"high"}},"stored":{"engine":"claude","licensePool":"","model":"gpt-6.1-terra","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"","to":"high"}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"claude","licensePool":"","model":"gpt-6.1-terra","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"","to":"high"}}}]},
   },
   "a stored model its license cannot serve stays when sent back unchanged": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"claude","licensePool":"","model":"gpt-6-sol","effort":"low"}},"stored":{"engine":"claude","licensePool":"","model":"gpt-6-sol","effort":"low"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"","to":"low"}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"claude","licensePool":"","model":"gpt-6-sol","effort":"low"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"","to":"low"}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"claude","licensePool":"","model":"gpt-6.1-terra","effort":"low"}},"stored":{"engine":"claude","licensePool":"","model":"gpt-6.1-terra","effort":"low"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"","to":"low"}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"claude","licensePool":"","model":"gpt-6.1-terra","effort":"low"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"","to":"low"}}}]},
   },
   "a model only another license lists is refused on a license that does not serve it": {
     channel: {"status":400,"body":{"error":"model \"team-large\" is not a Claude model"},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
@@ -287,16 +287,16 @@ const RECORDED = {
     dm: {"status":400,"body":{"error":"effort \"none\" is not supported by the selected Codex model"},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":"none"},"events":[]},
   },
   "a new model with the effort cleared": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model","effort"],"changes":{"model":{"from":"gpt-6-luna","to":"gpt-6.2-astra"},"effort":{"from":"none","to":""}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model","effort"],"changes":{"model":{"from":"gpt-6-luna","to":"gpt-6.2-astra"},"effort":{"from":"none","to":""}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6.2-sol","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model","effort"],"changes":{"model":{"from":"gpt-6-luna","to":"gpt-6.2-sol"},"effort":{"from":"none","to":""}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model","effort"],"changes":{"model":{"from":"gpt-6-luna","to":"gpt-6.2-sol"},"effort":{"from":"none","to":""}}}]},
   },
   "a stored effort its model does not support stays when sent back unchanged": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":"none"}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":"none"},"events":[]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":"none"},"events":[]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6.2-sol","effort":"none"}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-sol","effort":"none"},"events":[]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-sol","effort":"none"},"events":[]},
   },
   "a stored effort its model does not support stays on an unrelated save": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6.2-astra","effort":"none"}},"stored":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6.2-astra","effort":"none"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["licensePool"],"changes":{"licensePool":{"from":null,"to":["<work>"]}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6.2-astra","effort":"none"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["licensePool"],"changes":{"licensePool":{"from":null,"to":["<work>"]}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6.2-sol","effort":"none"}},"stored":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6.2-sol","effort":"none"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["licensePool"],"changes":{"licensePool":{"from":null,"to":["<work>"]}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6.2-sol","effort":"none"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["licensePool"],"changes":{"licensePool":{"from":null,"to":["<work>"]}}}]},
   },
   "an effort outside the fixed list": {
     channel: {"status":400,"body":{"error":"effort must be one of: none, low, medium, high, xhigh, max, ultra (or empty)"},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
@@ -327,16 +327,16 @@ const RECORDED = {
     dm: {"status":200,"body":{"ok":true},"stored":{"engine":"claude","licensePool":"","model":"","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","licensePool"],"changes":{"engine":{"from":"codex","to":"claude"},"licensePool":{"from":["<work>"],"to":null}}}]},
   },
   "the same license without a pool keeps the pool": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6-sol","effort":""}},"stored":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model"],"changes":{"model":{"from":"","to":"gpt-6-sol"}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model"],"changes":{"model":{"from":"","to":"gpt-6-sol"}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6.1-terra","effort":""}},"stored":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6.1-terra","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model"],"changes":{"model":{"from":"","to":"gpt-6.1-terra"}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6.1-terra","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model"],"changes":{"model":{"from":"","to":"gpt-6.1-terra"}}}]},
   },
   "an empty pool clears it": {
     channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["licensePool"],"changes":{"licensePool":{"from":["<work>"],"to":null}}}]},
     dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["licensePool"],"changes":{"licensePool":{"from":["<work>"],"to":null}}}]},
   },
   "no license: the conversation follows the level above": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"","licensePool":"","model":"","effort":"high"}},"stored":{"engine":"","licensePool":"","model":"","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","licensePool","model"],"changes":{"engine":{"from":"codex","to":""},"licensePool":{"from":"any","to":null},"model":{"from":"gpt-6-sol","to":""}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"","licensePool":"","model":"","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","licensePool","model"],"changes":{"engine":{"from":"codex","to":""},"licensePool":{"from":"any","to":null},"model":{"from":"gpt-6-sol","to":""}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"","licensePool":"","model":"","effort":"high"}},"stored":{"engine":"","licensePool":"","model":"","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","licensePool","model"],"changes":{"engine":{"from":"codex","to":""},"licensePool":{"from":"any","to":null},"model":{"from":"gpt-6.1-terra","to":""}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"","licensePool":"","model":"","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","licensePool","model"],"changes":{"engine":{"from":"codex","to":""},"licensePool":{"from":"any","to":null},"model":{"from":"gpt-6.1-terra","to":""}}}]},
   },
   "a pool of another harness": {
     channel: {"status":400,"body":{"error":"Every license in one selection must be a Claude Code license."},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
@@ -375,8 +375,8 @@ const RECORDED = {
     dm: {"status":400,"body":{"error":"Unknown or unavailable engine: 5"},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
   },
   "a license of null clears it, as an empty one does": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"","licensePool":"","model":"","effort":"high"}},"stored":{"engine":"","licensePool":"","model":"","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","licensePool","model"],"changes":{"engine":{"from":"codex","to":""},"licensePool":{"from":"any","to":null},"model":{"from":"gpt-6-sol","to":""}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"","licensePool":"","model":"","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","licensePool","model"],"changes":{"engine":{"from":"codex","to":""},"licensePool":{"from":"any","to":null},"model":{"from":"gpt-6-sol","to":""}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"","licensePool":"","model":"","effort":"high"}},"stored":{"engine":"","licensePool":"","model":"","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","licensePool","model"],"changes":{"engine":{"from":"codex","to":""},"licensePool":{"from":"any","to":null},"model":{"from":"gpt-6.1-terra","to":""}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"","licensePool":"","model":"","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","licensePool","model"],"changes":{"engine":{"from":"codex","to":""},"licensePool":{"from":"any","to":null},"model":{"from":"gpt-6.1-terra","to":""}}}]},
   },
   "a license the lock leaves out": {
     channel: {"status":403,"body":{"error":"Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings."},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
@@ -403,19 +403,19 @@ const RECORDED = {
     dm: {"status":400,"body":{"error":"Choose a license before choosing more licenses to fall back to."},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
   },
   "the conversation's folder cannot be written": {
-    channel: {"status":503,"body":{"error":"Saved, but workspace skills could not be synchronized: <slug>: EEXIST: file already exists, mkdir '<workspace>/slack/<slug>'","code":"workspace_sync_failed","saved":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[]},
-    dm: {"status":500,"body":{"error":"EEXIST: file already exists, mkdir '<workspace>/slack/<slug>'"},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[]},
+    channel: {"status":503,"body":{"error":"Saved, but workspace skills could not be synchronized: <slug>: EEXIST: file already exists, mkdir '<workspace>/slack/<slug>'","code":"workspace_sync_failed","saved":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":""},"events":[]},
+    dm: {"status":500,"body":{"error":"EEXIST: file already exists, mkdir '<workspace>/slack/<slug>'"},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.1-terra","effort":""},"events":[]},
   },
   "a license that is switched off": {
     channel: {"status":400,"body":{"error":"Codex is disabled — enable it in Settings before selecting it."},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
     dm: {"status":400,"body":{"error":"Codex is disabled — enable it in Settings before selecting it."},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
   },
   "a stored license that is switched off, sent back with a new model": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":"low"}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":"low"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model","effort"],"changes":{"model":{"from":"gpt-6-sol","to":"gpt-6-luna"},"effort":{"from":"","to":"low"}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":"low"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model","effort"],"changes":{"model":{"from":"gpt-6-sol","to":"gpt-6-luna"},"effort":{"from":"","to":"low"}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":"low"}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":"low"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model","effort"],"changes":{"model":{"from":"gpt-6.1-terra","to":"gpt-6-luna"},"effort":{"from":"","to":"low"}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":"low"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model","effort"],"changes":{"model":{"from":"gpt-6.1-terra","to":"gpt-6-luna"},"effort":{"from":"","to":"low"}}}]},
   },
   "a stored license that is switched off, model alone": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model"],"changes":{"model":{"from":"gpt-6-sol","to":"gpt-6-luna"}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model"],"changes":{"model":{"from":"gpt-6-sol","to":"gpt-6-luna"}}}]},
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model"],"changes":{"model":{"from":"gpt-6.1-terra","to":"gpt-6-luna"}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model"],"changes":{"model":{"from":"gpt-6.1-terra","to":"gpt-6-luna"}}}]},
   },
 };

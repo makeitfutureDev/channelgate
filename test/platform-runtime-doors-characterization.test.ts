@@ -54,7 +54,7 @@ function signedInLicense(label: string): { id: string } {
   return license;
 }
 // One license per harness: what every install has before an administrator adds any.
-const reset = (extra: Json = {}) => saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6-sol", ...extra });
+const reset = (extra: Json = {}) => saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra", ...extra });
 // Codex with three licenses: its own sign-in, "Work" and "Spare". Their ids are random, so a
 // record names them <work> and <spare>.
 let named: [string, string][] = [];
@@ -165,12 +165,12 @@ test("Teams batch Apply to channel: runtime alone, runtime with access in the sa
   const f = await conversation("msteams"), door = teamsDoor(f);
   await door.show();
   const before = storeWrites();
-  assert.deepEqual(await f.record(() => door.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6-sol", channel_effort: "high", ...door.access() })), {
+  assert.deepEqual(await f.record(() => door.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6.1-terra", channel_effort: "high", ...door.access() })), {
     notice: "Channel defaults saved. Applies to the next turn.",
-    channel: { engine: "codex", licensePool: "", model: "gpt-6-sol", effort: "high" },
+    channel: { engine: "codex", licensePool: "", model: "gpt-6.1-terra", effort: "high" },
     thread: {},
     events: [
-      metaChanged("teams_settings", { engine: { from: "claude", to: "codex" }, model: { from: null, to: "gpt-6-sol" }, effort: { from: null, to: "high" } }),
+      metaChanged("teams_settings", { engine: { from: "claude", to: "codex" }, model: { from: null, to: "gpt-6.1-terra" }, effort: { from: null, to: "high" } }),
     ],
   });
   assert.equal(storeWrites() - before, 1);
@@ -183,7 +183,7 @@ test("Teams batch Apply to channel: runtime alone, runtime with access in the sa
     channel: { engine: "claude", licensePool: "", model: "", effort: "", autoMode: true, access: "admins" },
     thread: {},
     events: [
-      metaChanged("teams_settings", { autoMode: { from: null, to: true }, engine: { from: "codex", to: "claude" }, model: { from: "gpt-6-sol", to: "" }, effort: { from: "high", to: "" }, access: { from: "approved", to: "admins" } }),
+      metaChanged("teams_settings", { autoMode: { from: null, to: true }, engine: { from: "codex", to: "claude" }, model: { from: "gpt-6.1-terra", to: "" }, effort: { from: "high", to: "" }, access: { from: "approved", to: "admins" } }),
     ],
   });
   assert.equal(storeWrites() - together, 1);
@@ -210,11 +210,11 @@ test("Teams batch Apply to thread: the session's rows, and access changes are re
   reset();
   const f = await conversation("msteams"), door = teamsDoor(f);
   await door.show();
-  assert.deepEqual(await f.record(() => door.act("settings.runtime.apply", { scope: "thread", thread_engine: "codex", thread_model: "gpt-6-sol", thread_effort: "high", ...door.access() })), {
+  assert.deepEqual(await f.record(() => door.act("settings.runtime.apply", { scope: "thread", thread_engine: "codex", thread_model: "gpt-6.1-terra", thread_effort: "high", ...door.access() })), {
     notice: "Thread overrides saved. Applies to the next turn.",
     channel: { engine: "claude" },
-    thread: { effort: "high", engine: "codex", model: "gpt-6-sol" },
-    events: [sessionChanged("teams_settings", ["harness", "", "codex"], ["license", [], ["codex"]], ["model", "", "gpt-6-sol"], ["effort", "", "high"])],
+    thread: { effort: "high", engine: "codex", model: "gpt-6.1-terra" },
+    events: [sessionChanged("teams_settings", ["harness", "", "codex"], ["license", [], ["codex"]], ["model", "", "gpt-6.1-terra"], ["effort", "", "high"])],
   });
 
   // The harness follows the conversation again; the model and effort chosen for it stay.
@@ -223,7 +223,7 @@ test("Teams batch Apply to thread: the session's rows, and access changes are re
     notice: "Thread overrides saved. Applies to the next turn.",
     channel: { engine: "claude" },
     thread: { effort: "low", model: "opus" },
-    events: [sessionChanged("teams_settings", ["harness", "codex", ""], ["license", ["codex"], []], ["model", "gpt-6-sol", "opus"], ["effort", "high", "low"])],
+    events: [sessionChanged("teams_settings", ["harness", "codex", ""], ["license", ["codex"], []], ["model", "gpt-6.1-terra", "opus"], ["effort", "high", "low"])],
   });
 
   // A changed access control beside Apply to thread: refused in words on the repainted card.
@@ -252,14 +252,14 @@ test("Teams batch Apply to thread: the session's rows, and access changes are re
 
 test("clearing a conversation's harness with a model of the harness it is handed to", async () => {
   reset();
-  const f = await conversation("msteams", { engine: "codex", model: "gpt-6-sol", effort: "ultra" }), door = teamsDoor(f);
+  const f = await conversation("msteams", { engine: "codex", model: "gpt-6.1-terra", effort: "ultra" }), door = teamsDoor(f);
   await door.show();
   assert.deepEqual(await f.record(() => door.act("settings.runtime.apply", { scope: "channel", channel_engine: "__default__", channel_model: "opus", channel_effort: "high", ...door.access() })), {
     notice: "Channel defaults saved. Applies to the next turn.",
     channel: { engine: "", licensePool: "", model: "opus", effort: "high" },
     thread: {},
     events: [
-      metaChanged("teams_settings", { engine: { from: "codex", to: "" }, model: { from: "gpt-6-sol", to: "opus" }, effort: { from: "ultra", to: "high" } }),
+      metaChanged("teams_settings", { engine: { from: "codex", to: "" }, model: { from: "gpt-6.1-terra", to: "opus" }, effort: { from: "ultra", to: "high" } }),
     ],
   });
 });
@@ -270,17 +270,17 @@ test("the combined Apply of a card without a batch: both scopes, under the card'
   reset();
   const f = await conversation("googlechat"), door = chatDoor(f);
   await door.show();
-  assert.deepEqual(await f.record(() => door.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6-sol", channel_effort: "high" })), {
+  assert.deepEqual(await f.record(() => door.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6.1-terra", channel_effort: "high" })), {
     notice: "Channel defaults updated. Applies to the next turn.",
-    channel: { engine: "codex", licensePool: "", model: "gpt-6-sol", effort: "high" },
+    channel: { engine: "codex", licensePool: "", model: "gpt-6.1-terra", effort: "high" },
     thread: {},
     events: [
-      metaChanged("googlechat_settings", { engine: { from: "claude", to: "codex" }, model: { from: null, to: "gpt-6-sol" }, effort: { from: null, to: "high" } }),
+      metaChanged("googlechat_settings", { engine: { from: "claude", to: "codex" }, model: { from: null, to: "gpt-6.1-terra" }, effort: { from: null, to: "high" } }),
     ],
   });
   assert.deepEqual(await f.record(() => door.act("settings.runtime.apply", { scope: "thread", thread_engine: "claude", thread_model: "opus", thread_effort: "__default__" })), {
     notice: "Thread overrides updated. Applies to the next turn.",
-    channel: { engine: "codex", licensePool: "", model: "gpt-6-sol", effort: "high" },
+    channel: { engine: "codex", licensePool: "", model: "gpt-6.1-terra", effort: "high" },
     thread: { engine: "claude", model: "opus" },
     events: [sessionChanged("googlechat_settings", ["harness", "", "claude"], ["license", [], ["claude"]], ["model", "", "opus"])],
   });
@@ -290,49 +290,49 @@ test("the combined Apply of a card without a batch: both scopes, under the card'
 
 test("the single-field action for harness, model and effort at both scopes", async () => {
   reset();
-  const f = await conversation("msteams", { engine: "codex", model: "gpt-6-sol", effort: "ultra" }), door = teamsDoor(f, { batch: false });
+  const f = await conversation("msteams", { engine: "codex", model: "gpt-6.1-terra", effort: "ultra" }), door = teamsDoor(f, { batch: false });
   const field = (scope: string, name: string, value: string) => f.record(() => door.act("settings.runtime", { scope, field: name, [`${scope}_${name}`]: value }));
 
   // The session: a harness, then a model and an effort of it.
   assert.deepEqual(await field("thread", "engine", "claude"), { notice: "Current session engine updated. Applies to the next turn.",
-    channel: { engine: "codex", model: "gpt-6-sol", effort: "ultra" }, thread: { engine: "claude" }, events: [sessionChanged("teams_settings", ["harness", "", "claude"], ["license", [], ["claude"]])] });
+    channel: { engine: "codex", model: "gpt-6.1-terra", effort: "ultra" }, thread: { engine: "claude" }, events: [sessionChanged("teams_settings", ["harness", "", "claude"], ["license", [], ["claude"]])] });
   assert.deepEqual(await field("thread", "model", "opus"), { notice: "Current session model updated. Applies to the next turn.",
-    channel: { engine: "codex", model: "gpt-6-sol", effort: "ultra" }, thread: { engine: "claude", model: "opus" }, events: [sessionChanged("teams_settings", ["model", "", "opus"])] });
+    channel: { engine: "codex", model: "gpt-6.1-terra", effort: "ultra" }, thread: { engine: "claude", model: "opus" }, events: [sessionChanged("teams_settings", ["model", "", "opus"])] });
   assert.deepEqual(await field("thread", "effort", "high"), { notice: "Current session effort updated. Applies to the next turn.",
-    channel: { engine: "codex", model: "gpt-6-sol", effort: "ultra" }, thread: { effort: "high", engine: "claude", model: "opus" }, events: [sessionChanged("teams_settings", ["effort", "", "high"])] });
+    channel: { engine: "codex", model: "gpt-6.1-terra", effort: "ultra" }, thread: { effort: "high", engine: "claude", model: "opus" }, events: [sessionChanged("teams_settings", ["effort", "", "high"])] });
   // Another harness drops the model that does not belong to it and keeps the effort that fits.
   assert.deepEqual(await field("thread", "engine", "codex"), { notice: "Current session engine updated. Applies to the next turn.",
-    channel: { engine: "codex", model: "gpt-6-sol", effort: "ultra" }, thread: { effort: "high", engine: "codex" }, events: [sessionChanged("teams_settings", ["harness", "claude", "codex"], ["license", ["claude"], ["codex"]], ["model", "opus", ""])] });
+    channel: { engine: "codex", model: "gpt-6.1-terra", effort: "ultra" }, thread: { effort: "high", engine: "codex" }, events: [sessionChanged("teams_settings", ["harness", "claude", "codex"], ["license", ["claude"], ["codex"]], ["model", "opus", ""])] });
   // A model or an effort alone never pins a session that follows the conversation.
   setThreadRuntimeOverrides(f.slug, SESSION, {});
   assert.deepEqual(await field("thread", "model", "gpt-6.2-sol"), { notice: "Current session model updated. Applies to the next turn.",
-    channel: { engine: "codex", model: "gpt-6-sol", effort: "ultra" }, thread: { model: "gpt-6.2-sol" }, events: [sessionChanged("teams_settings", ["model", "", "gpt-6.2-sol"])] });
+    channel: { engine: "codex", model: "gpt-6.1-terra", effort: "ultra" }, thread: { model: "gpt-6.2-sol" }, events: [sessionChanged("teams_settings", ["model", "", "gpt-6.2-sol"])] });
   assert.deepEqual(await field("thread", "effort", "max"), { notice: "Current session effort updated. Applies to the next turn.",
-    channel: { engine: "codex", model: "gpt-6-sol", effort: "ultra" }, thread: { effort: "max", model: "gpt-6.2-sol" }, events: [sessionChanged("teams_settings", ["effort", "", "max"])] });
+    channel: { engine: "codex", model: "gpt-6.1-terra", effort: "ultra" }, thread: { effort: "max", model: "gpt-6.2-sol" }, events: [sessionChanged("teams_settings", ["effort", "", "max"])] });
   assert.deepEqual(await field("thread", "model", "__default__"), { notice: "Current session model updated. Applies to the next turn.",
-    channel: { engine: "codex", model: "gpt-6-sol", effort: "ultra" }, thread: { effort: "max" }, events: [sessionChanged("teams_settings", ["model", "gpt-6.2-sol", ""])] });
+    channel: { engine: "codex", model: "gpt-6.1-terra", effort: "ultra" }, thread: { effort: "max" }, events: [sessionChanged("teams_settings", ["model", "gpt-6.2-sol", ""])] });
   // Refused in the door's words, nothing stored.
   assert.deepEqual(await field("thread", "model", "opus"), { error: "That model does not belong to the selected engine.", notice: "",
-    channel: { engine: "codex", model: "gpt-6-sol", effort: "ultra" }, thread: { effort: "max" }, events: [] });
+    channel: { engine: "codex", model: "gpt-6.1-terra", effort: "ultra" }, thread: { effort: "max" }, events: [] });
   assert.deepEqual(await field("thread", "effort", "bogus"), { error: "That effort is not supported by the selected model.", notice: "",
-    channel: { engine: "codex", model: "gpt-6-sol", effort: "ultra" }, thread: { effort: "max" }, events: [] });
+    channel: { engine: "codex", model: "gpt-6.1-terra", effort: "ultra" }, thread: { effort: "max" }, events: [] });
 
   // The conversation: the same three fields, each one audited write.
   const changed = (changes: Json) => metaChanged("teams_settings", changes);
   assert.deepEqual(await field("channel", "effort", "high"), { notice: "Channel default effort updated. Applies to the next turn.",
-    channel: { engine: "codex", model: "gpt-6-sol", effort: "high" }, thread: { effort: "max" }, events: [changed({ effort: { from: "ultra", to: "high" } })] });
+    channel: { engine: "codex", model: "gpt-6.1-terra", effort: "high" }, thread: { effort: "max" }, events: [changed({ effort: { from: "ultra", to: "high" } })] });
   assert.deepEqual(await field("channel", "model", "gpt-6.2-sol"), { notice: "Channel default model updated. Applies to the next turn.",
-    channel: { engine: "codex", model: "gpt-6.2-sol", effort: "high" }, thread: { effort: "max" }, events: [changed({ model: { from: "gpt-6-sol", to: "gpt-6.2-sol" } })] });
+    channel: { engine: "codex", model: "gpt-6.2-sol", effort: "high" }, thread: { effort: "max" }, events: [changed({ model: { from: "gpt-6.1-terra", to: "gpt-6.2-sol" } })] });
   assert.deepEqual(await field("channel", "engine", "claude"), { notice: "Channel default engine updated. Applies to the next turn.",
     channel: { engine: "claude", licensePool: "", model: "", effort: "high" }, thread: { effort: "max" }, events: [changed({ engine: { from: "codex", to: "claude" }, model: { from: "gpt-6.2-sol", to: "" } })] });
   assert.deepEqual(await field("channel", "engine", "__default__"), { notice: "Channel default engine updated. Applies to the next turn.",
     channel: { engine: "", licensePool: "", model: "", effort: "high" }, thread: { effort: "max" }, events: [changed({ engine: { from: "claude", to: "" } })] });
-  assert.deepEqual(await field("channel", "model", "gpt-6-sol"), { error: "That model does not belong to the selected engine.", notice: "",
+  assert.deepEqual(await field("channel", "model", "gpt-6.1-terra"), { error: "That model does not belong to the selected engine.", notice: "",
     channel: { engine: "", licensePool: "", model: "", effort: "high" }, thread: { effort: "max" }, events: [] });
 });
 
 test("what survives a switch: the effort is judged on the next model or the license's default, never on the conversation's model", async () => {
-  // gpt-6.2-sol has no effort `none`; gpt-6-sol, the license's default here, has it.
+  // gpt-6.2-sol has no effort `none`; gpt-6.1-terra, the license's default here, has it.
   reset();
   const kept = await conversation("msteams", { engine: "codex", model: "gpt-6.2-sol" }), keptDoor = teamsDoor(kept, { batch: false });
   setThreadRuntimeOverrides(kept.slug, SESSION, { effort: "none" });
@@ -340,7 +340,7 @@ test("what survives a switch: the effort is judged on the next model or the lice
 
   // The other way round: the conversation's model has it, the license's default has not.
   reset({ defaultCodexModel: "gpt-6.2-sol" });
-  const dropped = await conversation("msteams", { engine: "codex", model: "gpt-6-sol" }), droppedDoor = teamsDoor(dropped, { batch: false });
+  const dropped = await conversation("msteams", { engine: "codex", model: "gpt-6.1-terra" }), droppedDoor = teamsDoor(dropped, { batch: false });
   setThreadRuntimeOverrides(dropped.slug, SESSION, { effort: "none" });
   assert.deepEqual((await dropped.record(() => droppedDoor.act("settings.runtime", { scope: "thread", field: "engine", thread_engine: "codex" }))).thread, { engine: "codex" });
   reset();
@@ -381,12 +381,12 @@ test("Google Chat /settings [thread|channel] harness|license|model|effort <value
   assert.deepEqual(await typed("/settings channel license spare, work"), { notice: "", channel: { engine: "<spare>", licensePool: ["<work>"], model: "", effort: "" }, thread: { effort: "high" },
     events: channelEvents("license", { engine: { from: "codex", to: "<spare>" }, licensePool: { from: null, to: ["<work>"] }, model: { from: null, to: "" }, effort: { from: null, to: "" } }) });
   assert.equal(said(), "Channel default license updated. Applies to the next turn.");
-  assert.deepEqual(await typed("/settings channel model gpt-6-sol"), { notice: "", channel: { engine: "<spare>", licensePool: ["<work>"], model: "gpt-6-sol", effort: "" }, thread: { effort: "high" },
-    events: channelEvents("model", { model: { from: "", to: "gpt-6-sol" } }) });
-  assert.deepEqual(await typed("/settings channel effort ultra"), { notice: "", channel: { engine: "<spare>", licensePool: ["<work>"], model: "gpt-6-sol", effort: "ultra" }, thread: { effort: "high" },
+  assert.deepEqual(await typed("/settings channel model gpt-6.1-terra"), { notice: "", channel: { engine: "<spare>", licensePool: ["<work>"], model: "gpt-6.1-terra", effort: "" }, thread: { effort: "high" },
+    events: channelEvents("model", { model: { from: "", to: "gpt-6.1-terra" } }) });
+  assert.deepEqual(await typed("/settings channel effort ultra"), { notice: "", channel: { engine: "<spare>", licensePool: ["<work>"], model: "gpt-6.1-terra", effort: "ultra" }, thread: { effort: "high" },
     events: channelEvents("effort", { effort: { from: "", to: "ultra" } }) });
   assert.deepEqual(await typed("/settings channel harness claude"), { notice: "", channel: { engine: "claude", licensePool: "", model: "", effort: "" }, thread: { effort: "high" },
-    events: channelEvents("engine", { engine: { from: "<spare>", to: "claude" }, licensePool: { from: ["<work>"], to: null }, model: { from: "gpt-6-sol", to: "" }, effort: { from: "ultra", to: "" } }) });
+    events: channelEvents("engine", { engine: { from: "<spare>", to: "claude" }, licensePool: { from: ["<work>"], to: null }, model: { from: "gpt-6.1-terra", to: "" }, effort: { from: "ultra", to: "" } }) });
   // A harness the conversation left: its own license, with no licenses beside it.
   assert.deepEqual(await typed("/settings channel harness codex"), { notice: "", channel: { engine: "codex", licensePool: "", model: "", effort: "" }, thread: { effort: "high" },
     events: channelEvents("engine", { engine: { from: "claude", to: "codex" } }) });
@@ -404,14 +404,14 @@ test("Google Chat /settings [thread|channel] harness|license|model|effort <value
 test("settings.thread.reset drops the session's harness, licenses, model and effort after a confirmation", async () => {
   const { work, spare } = severalLicenses();
   const f = await conversation("msteams", { engine: "codex" }), door = teamsDoor(f);
-  setThreadRuntimeOverrides(f.slug, SESSION, { engine: work.id, licensePool: [spare.id], model: "gpt-6-sol", effort: "high" });
+  setThreadRuntimeOverrides(f.slug, SESSION, { engine: work.id, licensePool: [spare.id], model: "gpt-6.1-terra", effort: "high" });
   await door.show();
   // The first click only asks.
   const asked = await f.record(async () => { await door.act("settings.thread.reset"); });
-  assert.deepEqual(asked, { notice: "", channel: { engine: "codex" }, thread: { effort: "high", engine: "<work>", license_pool: '["<spare>"]', model: "gpt-6-sol" }, events: [] });
+  assert.deepEqual(asked, { notice: "", channel: { engine: "codex" }, thread: { effort: "high", engine: "<work>", license_pool: '["<spare>"]', model: "gpt-6.1-terra" }, events: [] });
   assert.deepEqual(await f.record(() => door.act("settings.confirm", { token: f.state.confirmation.token })), {
     notice: "Session overrides cleared. Its model and effort follow channel defaults; an existing session retains its engine until you explicitly switch it.",
-    channel: { engine: "codex" }, thread: {}, events: [sessionChanged("teams_settings", ["harness", "codex", ""], ["license", ["<work>", "<spare>"], []], ["model", "gpt-6-sol", ""], ["effort", "high", ""])],
+    channel: { engine: "codex" }, thread: {}, events: [sessionChanged("teams_settings", ["harness", "codex", ""], ["license", ["<work>", "<spare>"], []], ["model", "gpt-6.1-terra", ""], ["effort", "high", ""])],
   });
   // Nothing to clear: the same answer, nothing logged.
   assert.deepEqual(await f.record(() => handleGeneral("settings.thread.reset", {}, door.context())), {
@@ -425,7 +425,7 @@ test("settings.thread.reset drops the session's harness, licenses, model and eff
 
 test("the card's baseline: a conversation or a session changed after the card showed it is refused, field by field", async () => {
   const { work, spare } = severalLicenses();
-  const apply = { scope: "channel", channel_engine: "codex", channel_license: work.id, channel_also: "", channel_model: "gpt-6-sol", channel_effort: "high" };
+  const apply = { scope: "channel", channel_engine: "codex", channel_license: work.id, channel_also: "", channel_model: "gpt-6.1-terra", channel_effort: "high" };
   for (const moved of [{ engine: spare.id }, { model: "gpt-6.2-sol" }, { effort: "low" }, { licensePool: [spare.id] }]) {
     const f = await conversation("googlechat", { engine: work.id }), door = chatDoor(f);
     await door.show();
@@ -433,7 +433,7 @@ test("the card's baseline: a conversation or a session changed after the card sh
     const after = runtimeOf(await getChannelMeta(f.slug));
     assert.deepEqual(await f.record(() => door.act("settings.runtime.apply", apply)), { error: BASELINE_STALE, notice: "", channel: anonymous(after), thread: {}, events: [] }, JSON.stringify(Object.keys(moved)));
   }
-  const threadApply = { scope: "thread", thread_engine: "codex", thread_license: work.id, thread_also: "", thread_model: "gpt-6-sol", thread_effort: "high" };
+  const threadApply = { scope: "thread", thread_engine: "codex", thread_license: work.id, thread_also: "", thread_model: "gpt-6.1-terra", thread_effort: "high" };
   for (const moved of [{ engine: spare.id }, { model: "gpt-6.2-sol" }, { effort: "low" }, { engine: work.id, licensePool: [spare.id] }]) {
     const f = await conversation("googlechat", { engine: "codex" }), door = chatDoor(f);
     setThreadRuntimeOverrides(f.slug, SESSION, { engine: work.id });
@@ -454,7 +454,7 @@ test("the card's baseline: a conversation or a session changed after the card sh
   const f = await conversation("msteams", { engine: "claude" }), door = teamsDoor(f);
   await door.show();
   await patchChannelMeta(f.slug, { model: "opus" });
-  assert.deepEqual(await f.record(() => door.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6-sol", channel_effort: "high", ...door.access() })), {
+  assert.deepEqual(await f.record(() => door.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6.1-terra", channel_effort: "high", ...door.access() })), {
     notice: `Not saved: ${BASELINE_STALE} Nothing was written.`, channel: { engine: "claude", model: "opus" }, thread: {}, events: [] });
   reset();
 });
@@ -467,7 +467,7 @@ test("the store's own check: a session changed between the door's fresh read and
   await door.show();
   // The rows are read between the door's first and second roster check; this lands after them.
   f.onAuthorize = (call) => { if (call === 2) setThreadRuntimeOverrides(f.slug, SESSION, { model: "sonnet" }); };
-  assert.deepEqual(await f.record(() => handleGeneral("settings.runtime.apply", { scope: "thread", thread_engine: "codex", thread_model: "gpt-6-sol", thread_effort: "high" }, ctx)), {
+  assert.deepEqual(await f.record(() => handleGeneral("settings.runtime.apply", { scope: "thread", thread_engine: "codex", thread_model: "gpt-6.1-terra", thread_effort: "high" }, ctx)), {
     error: STORE_STALE, notice: "", channel: { engine: "claude" }, thread: { model: "sonnet" }, events: [] });
 });
 
@@ -485,16 +485,16 @@ test("the Google Chat model dialog: apply to the thread, apply to the conversati
     await view.handle("model.pick", { model }, state, "dialog");
     await view.handle("model.effort", { effort }, state, "dialog");
   };
-  await pick("codex", "gpt-6-sol", "high");
+  await pick("codex", "gpt-6.1-terra", "high");
   let card: Json = {};
   assert.deepEqual(await f.record(async () => { card = await view.handle("model.apply", { scope: "thread" }, state, "dialog"); }), {
-    notice: "", channel: { engine: "claude" }, thread: { effort: "high", engine: "codex", model: "gpt-6-sol" },
-    events: [sessionChanged("googlechat_settings_dialog", ["harness", "", "codex"], ["license", [], ["codex"]], ["model", "", "gpt-6-sol"], ["effort", "", "high"])],
+    notice: "", channel: { engine: "claude" }, thread: { effort: "high", engine: "codex", model: "gpt-6.1-terra" },
+    events: [sessionChanged("googlechat_settings_dialog", ["harness", "", "codex"], ["license", [], ["codex"]], ["model", "", "gpt-6.1-terra"], ["effort", "", "high"])],
   });
   assert.match(words(card), /Thread overrides updated\. Applies to the next turn\./);
   await pick("codex", "gpt-6.2-sol", "");
   assert.deepEqual(await f.record(async () => { card = await view.handle("model.apply", { scope: "channel" }, state, "dialog"); }), {
-    notice: "", channel: { engine: "codex", licensePool: "", model: "gpt-6.2-sol", effort: "" }, thread: { effort: "high", engine: "codex", model: "gpt-6-sol" },
+    notice: "", channel: { engine: "codex", licensePool: "", model: "gpt-6.2-sol", effort: "" }, thread: { effort: "high", engine: "codex", model: "gpt-6.1-terra" },
     events: [
       metaChanged("googlechat_settings_dialog", { engine: { from: "claude", to: "codex" }, model: { from: null, to: "gpt-6.2-sol" }, effort: { from: null, to: "" } }),
     ],
@@ -502,7 +502,7 @@ test("the Google Chat model dialog: apply to the thread, apply to the conversati
   assert.match(words(card), /Channel defaults updated\. Applies to the next turn\./);
   await view.open(state, "dialog");
   assert.deepEqual(await f.record(async () => { card = await view.handle("model.reset", {}, state, "dialog"); }), {
-    notice: "", channel: { engine: "codex", licensePool: "", model: "gpt-6.2-sol", effort: "" }, thread: {}, events: [sessionChanged("googlechat_settings_dialog", ["harness", "codex", ""], ["license", ["codex"], []], ["model", "gpt-6-sol", ""], ["effort", "high", ""])],
+    notice: "", channel: { engine: "codex", licensePool: "", model: "gpt-6.2-sol", effort: "" }, thread: {}, events: [sessionChanged("googlechat_settings_dialog", ["harness", "codex", ""], ["license", ["codex"], []], ["model", "gpt-6.1-terra", ""], ["effort", "high", ""])],
   });
   assert.match(words(card), /Session overrides cleared\./);
 });
@@ -537,9 +537,9 @@ test("the Teams /model card: a save, and the repaint that says nothing was saved
   assert.deepEqual(rows(slug), {});
 
   const mark = lastEvent();
-  await submit("model.save", { engine: "codex", license: work.id, also: spare.id, model: "gpt-6-sol", effort: "high" });
-  assert.deepEqual(texts(), ["Session settings", "Session harness: Codex · Work, then Spare; model: gpt-6-sol.", "Session effort: high."]);
-  assert.deepEqual(anonymous(rows(slug)), { effort: "high", engine: "<work>", license_pool: '["<spare>"]', model: "gpt-6-sol" });
+  await submit("model.save", { engine: "codex", license: work.id, also: spare.id, model: "gpt-6.1-terra", effort: "high" });
+  assert.deepEqual(texts(), ["Session settings", "Session harness: Codex · Work, then Spare; model: gpt-6.1-terra.", "Session effort: high."]);
+  assert.deepEqual(anonymous(rows(slug)), { effort: "high", engine: "<work>", license_pool: '["<spare>"]', model: "gpt-6.1-terra" });
   // The card saves by replaying /model and /effort, which were behind the settings layer already.
   assert.deepEqual(eventNames(mark), ["thread_setting_changed", "thread_setting_changed"]);
   reset();
@@ -557,14 +557,14 @@ test("the license step: a pick, a selection kept as stored, and a harness withou
   assert.deepEqual(await apply({ scope: "thread", thread_engine: "codex", thread_model: "__default__", thread_effort: "__default__" }),
     { notice: "Thread overrides saved. Applies to the next turn.", channel: { engine: "claude" }, thread: { engine: "codex" }, events: [sessionChanged("teams_settings", ["harness", "", "codex"], ["license", [], ["codex"]])] });
   // The license step, as Teams submits it.
-  assert.deepEqual(await apply({ scope: "channel", channel_engine: "codex", channel_license: work.id, channel_also: `${spare.id},codex`, channel_model: "gpt-6-sol", channel_effort: "__default__" }), {
-    notice: "Channel defaults saved. Applies to the next turn.", channel: { engine: "<work>", licensePool: ["<spare>", "codex"], model: "gpt-6-sol", effort: "" }, thread: { engine: "codex" },
-    events: [metaChanged("teams_settings", { engine: { from: "claude", to: "<work>" }, licensePool: { from: null, to: ["codex", "<spare>"] }, model: { from: null, to: "gpt-6-sol" }, effort: { from: null, to: "" } })],
+  assert.deepEqual(await apply({ scope: "channel", channel_engine: "codex", channel_license: work.id, channel_also: `${spare.id},codex`, channel_model: "gpt-6.1-terra", channel_effort: "__default__" }), {
+    notice: "Channel defaults saved. Applies to the next turn.", channel: { engine: "<work>", licensePool: ["<spare>", "codex"], model: "gpt-6.1-terra", effort: "" }, thread: { engine: "codex" },
+    events: [metaChanged("teams_settings", { engine: { from: "claude", to: "<work>" }, licensePool: { from: null, to: ["codex", "<spare>"] }, model: { from: null, to: "gpt-6.1-terra" }, effort: { from: null, to: "" } })],
   });
   // A model change on a card whose license step is unchanged keeps the selection as stored.
   assert.deepEqual(await apply({ scope: "channel", channel_engine: "codex", channel_license: work.id, channel_also: `${spare.id},codex`, channel_model: "gpt-6.2-sol", channel_effort: "__default__" }), {
     notice: "Channel defaults saved. Applies to the next turn.", channel: { engine: "<work>", licensePool: ["<spare>", "codex"], model: "gpt-6.2-sol", effort: "" }, thread: { engine: "codex" },
-    events: [metaChanged("teams_settings", { model: { from: "gpt-6-sol", to: "gpt-6.2-sol" } })],
+    events: [metaChanged("teams_settings", { model: { from: "gpt-6.1-terra", to: "gpt-6.2-sol" } })],
   });
   // "Any license" for the session, then one license with another to move to.
   assert.deepEqual(await apply({ scope: "thread", thread_engine: "codex", thread_license: "any", thread_also: "", thread_model: "__default__", thread_effort: "high" }),
@@ -605,9 +605,9 @@ test("a harness named with no license step takes the selection of the level abov
   const state = { ...dialogue.state, dialog: true } as any;
   await view.open(state, "dialog");
   await view.handle("model.harness", { harness: "codex" }, state, "dialog");
-  await view.handle("model.pick", { model: "gpt-6-sol" }, state, "dialog");
+  await view.handle("model.pick", { model: "gpt-6.1-terra" }, state, "dialog");
   await view.handle("model.effort", { effort: "" }, state, "dialog");
-  assert.deepEqual(stored(await dialogue.record(async () => { await view.handle("model.apply", { scope: "channel" }, state, "dialog"); })), { channel: { ...taken, model: "gpt-6-sol" }, thread: {} });
+  assert.deepEqual(stored(await dialogue.record(async () => { await view.handle("model.apply", { scope: "channel" }, state, "dialog"); })), { channel: { ...taken, model: "gpt-6.1-terra" }, thread: {} });
   // A session of a conversation on the other harness: the level above it is that conversation,
   // which has no selection for the harness, so the harness's own license and nothing beside it.
   const session = await conversation("msteams", { engine: "claude" });

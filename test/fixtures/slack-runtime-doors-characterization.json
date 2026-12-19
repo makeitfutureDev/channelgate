@@ -42,7 +42,7 @@
       "says": [
        "*Choose a Codex model* — for this whole channel\nCurrent: `default`"
       ],
-      "blocks": "502d49af8ee93c90"
+      "blocks": "e6c234c9df0b4fd9"
      }
     ],
     "ephemerals": [],
@@ -222,7 +222,7 @@
       "says": [
        "*Choose a Claude model* — for this whole channel\nCurrent: `default`"
       ],
-      "blocks": "7fec8407e0ba1684"
+      "blocks": "b75bfc4f846a769a"
      }
     ],
     "ephemerals": [],
@@ -335,7 +335,7 @@
       "says": [
        "*Choose a Codex model* — for just this thread\nCurrent: `default`"
       ],
-      "blocks": "34c758019fa2aa07"
+      "blocks": "6954f7e595feeaed"
      }
     ],
     "ephemerals": [],
@@ -532,7 +532,7 @@
       "says": [
        "*Choose a Codex model* — for just this thread\nCurrent: `default`"
       ],
-      "blocks": "34c758019fa2aa07"
+      "blocks": "6954f7e595feeaed"
      }
     ],
     "ephemerals": [],
@@ -788,7 +788,7 @@
       "says": [
        "*Choose a Codex model* — for this whole channel\nCurrent: `default`"
       ],
-      "blocks": "ac9773fc0ecc5cc7"
+      "blocks": "e770129045440c26"
      }
     ],
     "ephemerals": [],
@@ -1071,7 +1071,7 @@
       "says": [
        "*Choose a Claude model* — for this whole channel\nCurrent: `sonnet`"
       ],
-      "blocks": "2c4790b3820cc38c"
+      "blocks": "bb457483643730df"
      }
     ],
     "ephemerals": [],
@@ -1471,7 +1471,7 @@
       "says": [
        "*Choose a Claude model* — for just this thread\nCurrent: `default`"
       ],
-      "blocks": "5c3bd1d3d0d08704"
+      "blocks": "3be71165517f346a"
      }
     ],
     "ephemerals": [],
@@ -1707,7 +1707,7 @@
       "says": [
        "*Choose a Work seat model* — for this whole channel\nCurrent: `default`"
       ],
-      "blocks": "f6fd9102e6c8e8df"
+      "blocks": "bf8e59e6a40f0c78"
      }
     ],
     "ephemerals": [],
@@ -1757,7 +1757,7 @@
       "says": [
        "*Choose a Codex model* — for this whole channel\nCurrent: `default`"
       ],
-      "blocks": "27fad7cdb0082260"
+      "blocks": "eee98190b649f415"
      }
     ],
     "ephemerals": [],
@@ -2113,7 +2113,7 @@
       "says": [
        "*Choose a Codex model* — for just this thread\nCurrent: `default`"
       ],
-      "blocks": "e1d8760ec1090822"
+      "blocks": "f4f12046d77ac191"
      }
     ],
     "ephemerals": [],
@@ -2170,7 +2170,7 @@
       "says": [
        "*Choose a Claude model* — for just this thread\nCurrent: `default`"
       ],
-      "blocks": "0731bce9856ca573"
+      "blocks": "1d053f34520a5102"
      }
     ],
     "ephemerals": [],
@@ -3482,7 +3482,7 @@
    "thread": [
     "effort=low",
     "engine=codex",
-    "model=gpt-6.1-sol"
+    "model=gpt-6.1-terra"
    ],
    "events": [
     {
@@ -3510,7 +3510,7 @@
        {
         "key": "runtime.model",
         "from": "",
-        "to": "gpt-6.1-sol"
+        "to": "gpt-6.1-terra"
        },
        {
         "key": "runtime.effort",
@@ -3525,7 +3525,7 @@
     "updates": [],
     "ephemerals": [],
     "posted": [
-     "✅ This thread now uses *Codex* · `gpt-6.1-sol` · `low`."
+     "✅ This thread now uses *Codex* · `gpt-6.1-terra` · `low`."
     ],
     "threadReplays": 1
    }
@@ -3541,7 +3541,7 @@
    "thread": [
     "effort=high",
     "engine=codex",
-    "model=gpt-6.1-sol"
+    "model=gpt-6.1-terra"
    ],
    "events": [
     {
@@ -3572,7 +3572,7 @@
    "spawns": [
     {
      "cli": "codex",
-     "model": "gpt-6.1-sol",
+     "model": "gpt-6.1-terra",
      "effort": "model_reasoning_effort=\"high\""
     }
    ]
@@ -3588,7 +3588,7 @@
    "thread": [
     "effort=medium",
     "engine=codex",
-    "model=gpt-6.1-sol"
+    "model=gpt-6.1-terra"
    ],
    "events": [
     {
@@ -3619,7 +3619,7 @@
    "spawns": [
     {
      "cli": "codex",
-     "model": "gpt-6.1-sol",
+     "model": "gpt-6.1-terra",
      "effort": "model_reasoning_effort=\"medium\""
     }
    ]
@@ -3635,7 +3635,7 @@
    "thread": [
     "effort=high",
     "engine=codex",
-    "model=gpt-6.1-sol"
+    "model=gpt-6.1-terra"
    ],
    "events": [
     {
@@ -3661,7 +3661,7 @@
     "updates": [],
     "ephemerals": [],
     "posted": [
-     "✅ This thread now uses effort `high` with `gpt-6.1-sol`."
+     "✅ This thread now uses effort `high` with `gpt-6.1-terra`."
     ],
     "threadReplays": 1
    }
@@ -3705,7 +3705,7 @@
        },
        {
         "key": "runtime.model",
-        "from": "gpt-6.1-sol",
+        "from": "gpt-6.1-terra",
         "to": "claude-opus-5-5"
        },
        {
@@ -3797,7 +3797,7 @@
     "updates": [],
     "ephemerals": [],
     "posted": [
-     "Invalid effort `:bogus` for `gpt-6.1-sol`. Choose `:none`, `:low`, `:medium`, `:high`, `:xhigh`, `:max`, `:ultra`."
+     "Invalid effort `:bogus` for `gpt-6.1-terra`. Choose `:none`, `:low`, `:medium`, `:high`, `:xhigh`, `:max`, `:ultra`."
     ],
     "threadReplays": 1
    }
@@ -4863,7 +4863,7 @@
       "says": [
        "*Choose a Claude model* — for this whole channel\nCurrent: `default`"
       ],
-      "blocks": "7fec8407e0ba1684"
+      "blocks": "b75bfc4f846a769a"
      }
     ],
     "ephemerals": [],
@@ -5951,7 +5951,7 @@
    "thread": [
     "engine=codex",
     "license_pool=any",
-    "model=gpt-6.1-sol"
+    "model=gpt-6.1-terra"
    ],
    "events": [
     {
@@ -5979,7 +5979,7 @@
        {
         "key": "runtime.model",
         "from": "",
-        "to": "gpt-6.1-sol"
+        "to": "gpt-6.1-terra"
        }
       ]
      }
@@ -5989,7 +5989,7 @@
     "updates": [],
     "ephemerals": [],
     "posted": [
-     "✅ This thread now uses *Codex* · `gpt-6.1-sol`."
+     "✅ This thread now uses *Codex* · `gpt-6.1-terra`."
     ],
     "threadReplays": 1
    }
@@ -6040,7 +6040,7 @@
       "says": [
        "*Choose a Codex model* — for just this thread\nCurrent: `default`"
       ],
-      "blocks": "06af721f703b0915"
+      "blocks": "1290f6bf65636b91"
      }
     ],
     "ephemerals": [],
@@ -6065,7 +6065,7 @@
       "says": [
        "*Choose a Codex model* — for this DM\nCurrent: `default`"
       ],
-      "blocks": "722ccc9c474caf76"
+      "blocks": "3bd5cc91c5596be2"
      }
     ],
     "ephemerals": [],
@@ -6826,7 +6826,7 @@
       "says": [
        "*Choose a Claude model* — for this whole channel\nCurrent: `default`"
       ],
-      "blocks": "8812b1c3996ae82c"
+      "blocks": "847f3e124a9ed7a5"
      }
     ],
     "ephemerals": [],
@@ -7481,11 +7481,11 @@
    }
   },
   {
-   "step": "wizard: model gpt-6.2-astra at conversation scope",
+   "step": "wizard: model gpt-6.2-sol at conversation scope",
    "conversation": {
     "engine": "",
     "licensePool": null,
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.2-sol",
     "effort": "high"
    },
    "thread": [],
@@ -7504,7 +7504,7 @@
       "changes": {
        "model": {
         "from": "",
-        "to": "gpt-6.2-astra"
+        "to": "gpt-6.2-sol"
        }
       }
      }
@@ -7515,9 +7515,9 @@
      {
       "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
       "says": [
-       "*Choose reasoning effort* — for this DM\nModel: `gpt-6.2-astra` · Current effort: `high`"
+       "*Choose reasoning effort* — for this DM\nModel: `gpt-6.2-sol` · Current effort: `high`"
       ],
-      "blocks": "fb9da9518d2c1d12"
+      "blocks": "d2b4a99eb6ad6878"
      }
     ],
     "ephemerals": [],
@@ -7530,11 +7530,11 @@
    "conversation": {
     "engine": "",
     "licensePool": null,
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.2-sol",
     "effort": "high"
    },
    "thread": [
-    "model=gpt-6.2-astra"
+    "model=gpt-6.2-sol"
    ],
    "events": [
     {
@@ -7550,7 +7550,7 @@
        {
         "key": "runtime.model",
         "from": "",
-        "to": "gpt-6.2-astra"
+        "to": "gpt-6.2-sol"
        }
       ]
      }
@@ -7561,9 +7561,9 @@
      {
       "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
       "says": [
-       "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.2-astra` · Current effort: `default`"
+       "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.2-sol` · Current effort: `default`"
       ],
-      "blocks": "42824d276bbcbfb2"
+      "blocks": "d6be2251e7166c10"
      }
     ],
     "ephemerals": [],
@@ -7576,12 +7576,12 @@
    "conversation": {
     "engine": "",
     "licensePool": null,
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.2-sol",
     "effort": "high"
    },
    "thread": [
     "effort=low",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.2-sol"
    ],
    "events": [
     {
@@ -7606,11 +7606,11 @@
    "slack": {
     "updates": [
      {
-      "text": "Runtime updated for just this thread. Harness: Codex. Model: gpt-6.2-astra. Effort: low.",
+      "text": "Runtime updated for just this thread. Harness: Codex. Model: gpt-6.2-sol. Effort: low.",
       "says": [
-       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `gpt-6.2-astra` · Effort: `low`"
+       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `gpt-6.2-sol` · Effort: `low`"
       ],
-      "blocks": "9f8352477490ad21"
+      "blocks": "3e6d459b4b34e661"
      }
     ],
     "ephemerals": [],
@@ -7628,7 +7628,7 @@
    },
    "thread": [
     "effort=low",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.2-sol"
    ],
    "events": [
     {
@@ -7649,7 +7649,7 @@
         "to": "claude"
        },
        "model": {
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.2-sol",
         "to": ""
        }
       }
@@ -7663,7 +7663,7 @@
       "says": [
        "*Choose a Claude model* — for this DM\nCurrent: `default`"
       ],
-      "blocks": "8858443ab9e91609"
+      "blocks": "b710c4fcee3ebd2c"
      }
     ],
     "ephemerals": [],
@@ -7681,7 +7681,7 @@
    },
    "thread": [
     "effort=low",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.2-sol"
    ],
    "events": [
     {
@@ -7711,7 +7711,7 @@
       "says": [
        "*Choose a Codex model* — for this DM\nCurrent: `default`"
       ],
-      "blocks": "722ccc9c474caf76"
+      "blocks": "3bd5cc91c5596be2"
      }
     ],
     "ephemerals": [],
@@ -7729,7 +7729,7 @@
    },
    "thread": [
     "effort=low",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.2-sol"
    ],
    "events": [
     {
@@ -7775,7 +7775,7 @@
  ],
  "/resume": [
   {
-   "step": "a claude session into a thread pinned {\"engine\":\"codex\",\"model\":\"gpt-6.1-sol\",\"effort\":\"low\"}",
+   "step": "a claude session into a thread pinned {\"engine\":\"codex\",\"model\":\"gpt-6.1-terra\",\"effort\":\"low\"}",
    "adopted": true,
    "thread": [
     "effort=low",
@@ -7808,7 +7808,7 @@
        },
        {
         "key": "runtime.model",
-        "from": "gpt-6.1-sol",
+        "from": "gpt-6.1-terra",
         "to": ""
        }
       ]
@@ -7903,13 +7903,13 @@
    ]
   },
   {
-   "step": "a codex session of <work> into a thread pinned {\"engine\":\"<work>\",\"licensePool\":\"any\",\"model\":\"gpt-6.1-sol\",\"effort\":\"low\"}",
+   "step": "a codex session of <work> into a thread pinned {\"engine\":\"<work>\",\"licensePool\":\"any\",\"model\":\"gpt-6.1-terra\",\"effort\":\"low\"}",
    "adopted": true,
    "thread": [
     "effort=low",
     "engine=<work>",
     "license_pool=any",
-    "model=gpt-6.1-sol"
+    "model=gpt-6.1-terra"
    ],
    "events": []
   },
@@ -7932,11 +7932,11 @@
    "events": []
   },
   {
-   "step": "a codex session of <work> into a thread pinned {\"engine\":\"codex\",\"licensePool\":[\"<work>\",\"<second>\"],\"model\":\"gpt-6.1-sol\",\"effort\":\"\"}",
+   "step": "a codex session of <work> into a thread pinned {\"engine\":\"codex\",\"licensePool\":[\"<work>\",\"<second>\"],\"model\":\"gpt-6.1-terra\",\"effort\":\"\"}",
    "adopted": true,
    "thread": [
     "engine=<work>",
-    "model=gpt-6.1-sol"
+    "model=gpt-6.1-terra"
    ],
    "events": [
     {

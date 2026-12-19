@@ -15,6 +15,7 @@ import { getDb } from "../db/index.js";
 import { assertChannelEngineApproved } from "./channel-engines.js";
 import { isEngineId } from "../engines/registry.js";
 import { readLicensePool, storeLicensePool } from "../engines/license-state.js";
+import { currentModel } from "../engines/retired-models.ts";
 import { getSessionEngine } from "./sessions.js";
 import { getEngine } from "../config/settings.js";
 
@@ -22,11 +23,20 @@ import { getEngine } from "../config/settings.js";
 // and a pin naming a removed one must read as "no pin" on the very next turn.
 const VALID = Object.freeze({ has: (value) => isEngineId(value) });
 
-function getOverride(slug, threadKey, kind) {
+function storedOverride(slug, threadKey, kind) {
   const row = getDb()
     .prepare("SELECT value FROM thread_overrides WHERE slug = ? AND thread_key = ? AND kind = ?")
     .get(slug, threadKey, kind);
   return row ? row.value : "";
+}
+
+// A thread's model or skill model naming a model the gateway retired reads as its successor
+// (engines/retired-models.ts) everywhere — the run, the pickers, list_settings and the compare
+// a writer makes before saving — so a thread pinned to an old model moves on its next message.
+function getOverride(slug, threadKey, kind) {
+  const value = storedOverride(slug, threadKey, kind);
+  if (!value || (kind !== "model" && kind !== "skill_model")) return value;
+  return currentModel(value, storedOverride(slug, threadKey, "engine"));
 }
 
 // An empty value clears the override (absence of a row = no override), mirroring the old writers
@@ -105,6 +115,16 @@ export async function resolveThreadEngine(slug, threadKey, meta = {}) {
 // Same shape as the engine override. An empty value clears the override. Run-time precedence:
 // thread override > channel meta > gateway default. A stored value is engine-specific (it becomes
 // the CLI's --model / effort flag), so writers must clear it on a harness switch.
+
+// The thread's model rows exactly as stored, before retired ids are read as their successors, and
+// the retired model this thread was last told about (one notice per thread and retired model).
+export function storedThreadModels(slug, threadKey) {
+  return { model: storedOverride(slug, threadKey, "model"), skillModel: storedOverride(slug, threadKey, "skill_model"), noted: storedOverride(slug, threadKey, "retired_model_noted") };
+}
+
+export function markRetiredModelNoted(slug, threadKey, model) {
+  setOverride(slug, threadKey, "retired_model_noted", String(model || "").trim());
+}
 
 export async function getThreadModel(slug, threadKey) {
   return getOverride(slug, threadKey, "model");

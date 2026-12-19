@@ -67,7 +67,7 @@ export async function prepareGrantArtifacts(ctx: AfterPosture): Promise<GrantsFa
   // The orchestrator appends what bringing the runtime up had to do about a full container
   // (process-limit.js). A skill written straight into the workspace and moved aside before this
   // turn is said once, here (skills/displaced.ts).
-  const runWarning = licenseWarning + skippedGrantWarning + skillWarning + displacedSkillWarning(displacedSkills);
+  const runWarning = (ctx.retiredModelNote || "") + licenseWarning + skippedGrantWarning + skillWarning + displacedSkillWarning(displacedSkills);
   const grantFingerprint = JSON.stringify({
     allowedMcps: clean ? [] : runGrants.effective.allowedMcps,
     userSkills,

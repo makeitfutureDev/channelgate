@@ -298,12 +298,12 @@ test("a clean thread gets no fallback-context replay", () => {
 test("the per-thread override API round-trips and clears each kind independently", async () => {
   const slug = "integrity-overrides";
   await setThreadEngine(slug, "t1", "codex");
-  await setThreadModel(slug, "t1", "gpt-5.6");
+  await setThreadModel(slug, "t1", "gpt-6.9-sol");
   await setThreadEffort(slug, "t1", "high");
   await setThreadClean(slug, "t1", true);
 
   assert.equal(await getThreadEngine(slug, "t1"), "codex");
-  assert.equal(await getThreadModel(slug, "t1"), "gpt-5.6");
+  assert.equal(await getThreadModel(slug, "t1"), "gpt-6.9-sol");
   assert.equal(await getThreadEffort(slug, "t1"), "high");
   assert.equal(await getThreadClean(slug, "t1"), true);
 
@@ -352,12 +352,12 @@ test("concurrent override writes across threads and kinds lose nothing", async (
   const other = "integrity-concurrent-same-thread";
   await Promise.all([
     setThreadEngine(other, "t", "codex"),
-    setThreadModel(other, "t", "gpt-5.6"),
+    setThreadModel(other, "t", "gpt-6.9-sol"),
     setThreadEffort(other, "t", "high"),
     setThreadClean(other, "t", true),
   ]);
   assert.equal(await getThreadEngine(other, "t"), "codex");
-  assert.equal(await getThreadModel(other, "t"), "gpt-5.6");
+  assert.equal(await getThreadModel(other, "t"), "gpt-6.9-sol");
   assert.equal(await getThreadEffort(other, "t"), "high");
   assert.equal(await getThreadClean(other, "t"), true);
 });
@@ -400,7 +400,7 @@ test("the legacy per-thread JSON files are imported once and left on disk as bac
   mkdirSync(dir, { recursive: true });
   const files = {
     "thread-engines.json": { "100.1": "codex", "100.2": "" },
-    "thread-models.json": { "100.1": "gpt-5.6" },
+    "thread-models.json": { "100.1": "gpt-6.9-sol" },
     "thread-efforts.json": { "100.1": "high" },
     "thread-clean.json": { "100.1": true, "100.3": false },
   };
@@ -419,7 +419,7 @@ test("the legacy per-thread JSON files are imported once and left on disk as bac
       { kind: "clean", value: "1" },
       { kind: "effort", value: "high" },
       { kind: "engine", value: "codex" },
-      { kind: "model", value: "gpt-5.6" },
+      { kind: "model", value: "gpt-6.9-sol" },
     ]);
     // Falsy legacy values meant "no override" (the old writers deleted the key) — no row for them.
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM thread_overrides WHERE thread_key IN ('100.2', '100.3')").get().n, 0);

@@ -55,10 +55,10 @@ const codexSeat = (label: string) => {
 const codexDeployment = (label: string) => createLicense({ kind: "codex-azure", label, type: "enterprise", baseUrl: "https://acme.openai.azure.com/openai/v1", apiKey: KEY, authScheme: "api-key", apiVersion: "2025-04-01-preview", models: ["gpt-deploy"] });
 const claudeServer = (label: string) => createLicense({ kind: "claude-api", label, type: "api", baseUrl: "https://llm.example.com/v1", apiKey: KEY, authScheme: "bearer", models: ["team-large"] });
 
-const PINNED: Record<Engine, string> = { codex: "gpt-5.6", claude: "opus" };
+const PINNED: Record<Engine, string> = { codex: "gpt-6.9-sol", claude: "opus" };
 const fresh = (engine: Engine, extra: Record<string, unknown> = {}) => {
   resetEngineCooldowns();
-  saveSettings({ engineLicenses: [], engine, enginePool: "", engineFallback: true, engineFallbackMode: "auto", engineEnabled: { claude: true, codex: true }, defaultCodexModel: "gpt-5.6-sol", defaultClaudeModel: "sonnet", composioMode: "personal", ...extra });
+  saveSettings({ engineLicenses: [], engine, enginePool: "", engineFallback: true, engineFallbackMode: "auto", engineEnabled: { claude: true, codex: true }, defaultCodexModel: "gpt-6-luna", defaultClaudeModel: "sonnet", composioMode: "personal", ...extra });
 };
 const channel = async (id: string, engine: Engine, meta: Record<string, unknown> = {}) => {
   await setUser(`U_${id}`, { name: id, approved: true, isAdmin: false });
@@ -135,7 +135,7 @@ test("codex: when every license that serves the pinned model fails too, the turn
     assert.deepEqual(error.details?.alsoFailed, [seat.id], "the license that cannot serve the model was not tried");
     assert.equal(error.details?.runtimePinned, true, "the walk was the pinned selection's own, so the error says it was pinned (post-run.ts)");
     assert.equal(error.details?.pinnedModel, PINNED.codex);
-    assert.match(engineSwitchHint(error), /This thread is pinned to .*`gpt-5\.6`/);
+    assert.match(engineSwitchHint(error), /This thread is pinned to .*`gpt-6\.9-sol`/);
     return true;
   });
   assert.deepEqual(models, [PINNED.codex, PINNED.codex]);
@@ -153,12 +153,12 @@ test("a conversation default is not a pin: the selection's other license still a
 });
 
 test("codex: a capacity continuation keeps a model named for one run", async () => {
-  fresh("codex", { defaultCodexModel: "gpt-6-sol" });
+  fresh("codex", { defaultCodexModel: "gpt-6.1-terra" });
   const at = await channel("PIN_CAPACITY_RUN", "codex");
-  const result = await turn(at, "CODEX_STUB_CAPACITY_AFTER_TOOL", "3100.050", { overrides: { model: "gpt-6-sol" } });
-  assert.equal(result.model, "gpt-6-sol");
+  const result = await turn(at, "CODEX_STUB_CAPACITY_AFTER_TOOL", "3100.050", { overrides: { model: "gpt-6.1-terra" } });
+  assert.equal(result.model, "gpt-6.1-terra");
   assert.match(result.content, /continuing the same session\._/);
-  assert.match(result.content, /resume=yes.*model=gpt-6-sol/);
+  assert.match(result.content, /resume=yes.*model=gpt-6.1-terra/);
 });
 
 for (const engine of ["codex", "claude"] as const) {
@@ -223,7 +223,7 @@ async function saidOn(adapter: Untyped, platform: string, error: unknown): Promi
 }
 
 test("a pinned turn's failure says it was pinned and how to move it on Slack, Teams and Google Chat", async () => {
-  const hint = "This session is pinned to Codex · `gpt-5.6`, so it was not switched automatically — say `claude` to move it, or /model to repin it.";
+  const hint = "This session is pinned to Codex · `gpt-6.9-sol`, so it was not switched automatically — say `claude` to move it, or /model to repin it.";
   assert.equal(runtimeSwitchHint(pinnedFailure()), hint);
   assert.equal(engineSwitchHint(pinnedFailure()), `\n_${hint.replace("This session", "This thread")}_`, "Slack's words: its sessions are threads");
   for (const [adapter, platform] of [[teamsAdapter, "msteams"], [googleChatAdapter, "googlechat"]] as const) {

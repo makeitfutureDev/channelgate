@@ -32,7 +32,7 @@ const { threadSettingsBrowser, THREAD_SETTINGS_CSS, THREAD_SETTINGS_HTML } = awa
 const fx = await import("./fixtures/settings-fixture.ts");
 
 type Loose = Record<string, any>;
-saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6-sol" });
+saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra" });
 
 const SLACK = "U0PANEL", TEAMS = "29:panel", TEAMS_OTHER = "29:other";
 const SLACK_CHANNEL = "CPANEL1", SLACK_THREAD = "100.000001", TEAMS_CHANNEL = "teams:19:panel@thread.tacv2";
@@ -135,7 +135,7 @@ test("a person reads and changes a thread on another chat system as the account 
   assert.deepEqual([conversation["posture.network"].accepts, conversation["posture.network"].editable], [[], false]);
   const options = await web.get(TEAMS_CHANNEL, THREAD, "/options", { scope: "thread", key: RUNTIME_MODEL, draft: JSON.stringify({ [RUNTIME_HARNESS]: "codex" }) });
   assert.equal(options.status, 200);
-  assert.ok(options.body.options.some((option: Loose) => option.value === "gpt-6-sol"), JSON.stringify(options.body));
+  assert.ok(options.body.options.some((option: Loose) => option.value === "gpt-6.1-terra"), JSON.stringify(options.body));
   assert.deepEqual([changed().length, posted.length], [0, 0], "a read writes and posts nothing");
 
   const saved = await web.post(TEAMS_CHANNEL, THREAD, { scope: "thread", changes: [{ key: RUNTIME_EFFORT, value: "high" }], expected: NO_ROWS });
@@ -168,9 +168,9 @@ test("the signed-in account's own chat system: a Slack thread is changed as that
   const { slack } = await fixture();
   const web = await dashboard(t);
   assert.deepEqual((await web.get(SLACK_CHANNEL, SLACK_THREAD, "/shown")).body, { expected: NO_ROWS });
-  const saved = await web.post(SLACK_CHANNEL, SLACK_THREAD, { scope: "thread", changes: [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_MODEL, value: "gpt-6-sol" }], expected: NO_ROWS });
+  const saved = await web.post(SLACK_CHANNEL, SLACK_THREAD, { scope: "thread", changes: [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_MODEL, value: "gpt-6.1-terra" }], expected: NO_ROWS });
   assert.deepEqual([saved.status, saved.body.ok], [200, true], JSON.stringify(saved.body));
-  assert.deepEqual(fx.threadRows(slack.slug, SLACK_THREAD), { engine: "codex", model: "gpt-6-sol" });
+  assert.deepEqual(fx.threadRows(slack.slug, SLACK_THREAD), { engine: "codex", model: "gpt-6.1-terra" });
   const rows = changed();
   assert.deepEqual([rows.length, rows[0].author, rows[0].data.door, rows[0].data.thread], [1, SLACK, "activity", SLACK_THREAD]);
 });
@@ -360,7 +360,7 @@ class Node {
 const settle = async () => { for (let turn = 0; turn < 12; turn++) await new Promise((resolve) => setImmediate(resolve)); };
 const view = (key: string, label: string, value: unknown, effective: unknown, options: Loose[] | null, extra: Loose = {}) =>
   ({ key, scope: "thread", label, value, effective, inheritedFrom: (Array.isArray(value) ? value.length : value) ? null : "channel", options, editable: true, reason: "", ...extra });
-const CLAUDE_MODELS = [{ value: "sonnet", label: "Sonnet" }, { value: "opus", label: "Opus" }], CODEX_MODELS = [{ value: "gpt-6-sol", label: "GPT-6 Sol" }];
+const CLAUDE_MODELS = [{ value: "sonnet", label: "Sonnet" }, { value: "opus", label: "Opus" }], CODEX_MODELS = [{ value: "gpt-6.1-terra", label: "GPT-6 Sol" }];
 const HARNESSES = [{ value: "claude", label: "Claude Code" }, { value: "codex", label: "Codex" }];
 const LEVELS = ["low", "medium", "high"].map((value) => ({ value, label: value }));
 
@@ -454,7 +454,7 @@ test("choosing another harness loads the license, model and effort choices again
     [`${BASE}/options`, key, "thread", THREAD, { [RUNTIME_HARNESS]: "codex", [RUNTIME_MODEL]: "opus", [RUNTIME_EFFORT]: "high" }]).sort());
   assert.deepEqual(p.rows().map((item) => item.label), ["Harness", "License", "Model", "Effort"]);
   assert.deepEqual(p.row("License").options, [["", "The harness's usual license"], ...licenses.map((item) => [item.value, item.label])]);
-  assert.deepEqual(p.row("Model").options.slice(1), [["gpt-6-sol", "GPT-6 Sol"]]);
+  assert.deepEqual(p.row("Model").options.slice(1), [["gpt-6.1-terra", "GPT-6 Sol"]]);
   // The Claude model and an effort the new list does not offer went back to the default.
   assert.deepEqual([p.row("Model").select.value, p.row("Effort").select.value, p.save.disabled], ["", "", false]);
 
@@ -482,14 +482,14 @@ test("back on the thread's own harness its own license is selected again, and an
   const own = ["codex-lic-00000001", "codex-lic-00000002"];
   const sent: Loose[] = [];
   const p = panel(({ method, path, query, body }) => {
-    if (path.endsWith("/shown")) return { data: { expected: { engine: own[0], licensePool: own.join(","), model: "gpt-6-sol", effort: "" } } };
+    if (path.endsWith("/shown")) return { data: { expected: { engine: own[0], licensePool: own.join(","), model: "gpt-6.1-terra", effort: "" } } };
     if (path.endsWith("/options")) {
       const codex = JSON.parse(query.draft)[RUNTIME_HARNESS] === "codex";
       return { data: { options: query.key === RUNTIME_LICENSE ? (codex ? licenses : []) : query.key === RUNTIME_MODEL ? (codex ? CODEX_MODELS : CLAUDE_MODELS) : LEVELS } };
     }
     if (method === "POST") { sent.push(body!); return { data: { ok: true, changed: [{ said: "Model: default" }], notes: [] } }; }
     return { data: { settings: [view(RUNTIME_HARNESS, "Harness", "codex", "codex", HARNESSES), view(RUNTIME_LICENSE, "License", own, own, licenses),
-      view(RUNTIME_MODEL, "Model", "gpt-6-sol", "gpt-6-sol", CODEX_MODELS), view(RUNTIME_EFFORT, "Effort", "", "high", LEVELS)] } };
+      view(RUNTIME_MODEL, "Model", "gpt-6.1-terra", "gpt-6.1-terra", CODEX_MODELS), view(RUNTIME_EFFORT, "Effort", "", "high", LEVELS)] } };
   });
   /** Every select shows one of its own options: none is left showing nothing. */
   const allShown = () => p.rows().every((item) => item.options.some(([value]) => value === item.select.value));
@@ -522,10 +522,10 @@ test("back on the thread's own harness its own license is selected again, and an
 test("a thread taken off its own harness sends no license and locks what depends on the harness", async () => {
   const sent: Loose[] = [];
   const p = panel(({ method, path, body }) => {
-    if (path.endsWith("/shown")) return { data: { expected: { engine: "codex", licensePool: "", model: "gpt-6-sol", effort: "" } } };
+    if (path.endsWith("/shown")) return { data: { expected: { engine: "codex", licensePool: "", model: "gpt-6.1-terra", effort: "" } } };
     if (method === "POST") { sent.push(body!); return { data: { ok: true, changed: [{ said: "Harness: default" }], notes: [] } }; }
     return { data: { settings: [view(RUNTIME_HARNESS, "Harness", "codex", "codex", HARNESSES), view(RUNTIME_LICENSE, "License", ["codex"], ["codex"], []),
-      view(RUNTIME_MODEL, "Model", "gpt-6-sol", "gpt-6-sol", CODEX_MODELS), view(RUNTIME_EFFORT, "Effort", "", "", LEVELS)] } };
+      view(RUNTIME_MODEL, "Model", "gpt-6.1-terra", "gpt-6.1-terra", CODEX_MODELS), view(RUNTIME_EFFORT, "Effort", "", "", LEVELS)] } };
   });
   await p.ui.open({ channelId: TEAMS_CHANNEL, threadTs: THREAD });
   p.requests.length = 0;

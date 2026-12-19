@@ -240,6 +240,8 @@ export interface ModelFacts {
   effortForModel: (selectedModel: string) => string;
   /** Where the turn's engine, model and effort come from (../runtime-provenance.ts), for each attempt's runtime note. */
   runtimeFacts: TurnRuntimeFacts;
+  /** The once-per-thread sentence saying the model this turn would have run on was retired, or "". */
+  retiredModelNote: string;
 }
 export type AfterModel = Then<AfterSession, ModelFacts>;
 

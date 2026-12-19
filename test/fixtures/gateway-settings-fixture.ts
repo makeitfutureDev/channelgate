@@ -175,7 +175,7 @@ const BASE_SEED = Object.freeze({
   defaultClaudeEffort: "high",
   defaultCodexModel: "gpt-6.2-sol",
   defaultCodexEffort: "max",
-  defaultCodexEuModel: "gpt-6.2-astra",
+  defaultCodexEuModel: "gpt-6.3-astra",
   defaultCodexEuEffort: "medium",
   defaultBedrockModel: "sonnet",
   defaultBedrockEffort: "low",
@@ -214,7 +214,7 @@ const BASE_SEED = Object.freeze({
   agentMemory: false,
   memoryReviewEvery: 9,
   memoryReviewModel: "golden-review-model",
-  memoryReviewCodexModel: "gpt-6-sol",
+  memoryReviewCodexModel: "gpt-6.1-terra",
   memoryReviewAgyModel: "gemini-3.8-flash-medium",
   memoryReviewNotify: false,
   emailAccountsEnabled: true,
@@ -231,7 +231,7 @@ const BASE_SEED = Object.freeze({
   codexRatePer1MTokens: 3.25,
   codexModelRates: { "gpt-6.2-sol": { input: 1.11, cachedInput: 0.22, output: 3.33 } },
   claudeModelRates: { "claude-golden-9": { input: 1, cacheWrite5m: 2, cacheWrite1h: 3, cacheRead: 4, output: 5 } },
-  assumedModels: { codex: "gpt-6-sol", golden: "golden-assumed" },
+  assumedModels: { codex: "gpt-6.1-terra", golden: "golden-assumed" },
   // ── Templates ──
   dmTemplates: {
     user: { skills: [], skillTemplate: "", allowedMcps: [], model: "", effort: "low", adminMode: false, allowBash: true, allowNetwork: false, autoMode: true, cleanMode: false, engine: "codex" },
