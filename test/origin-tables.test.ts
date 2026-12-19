@@ -18,7 +18,7 @@ const sorted = (values: Iterable<string>) => [...values].sort();
 test("the run origins, in the order the refusal message lists them", () => {
   assert.deepEqual([...contract.RUN_ORIGINS], [
     "slack_foreground", "googlechat_foreground", "msteams_foreground", "msteams_meeting_transcript",
-    "api_foreground", "voice_call", "dm_request", "ssh_session", "schedule", "background_agent",
+    "api_foreground", "voice_call", "dm_request", "ssh_session", "side_question", "schedule", "background_agent",
     "agent_message", "continuation", "approved_continuation", "recovery", "diagnosis", "memory_review",
   ]);
   assert.ok(Object.isFrozen(contract.RUN_ORIGINS));
@@ -28,7 +28,7 @@ test("the run origins, in the order the refusal message lists them", () => {
 test("the principal kind each origin is audited as", () => {
   assert.deepEqual({ ...contract.PRINCIPAL_KIND_BY_ORIGIN }, {
     slack_foreground: "user", googlechat_foreground: "user", msteams_foreground: "user",
-    api_foreground: "user", voice_call: "user", dm_request: "user", ssh_session: "user",
+    api_foreground: "user", voice_call: "user", dm_request: "user", ssh_session: "user", side_question: "user",
     schedule: "daemon", background_agent: "daemon", agent_message: "daemon",
     msteams_meeting_transcript: "daemon", continuation: "daemon", approved_continuation: "daemon", recovery: "daemon",
     memory_review: "daemon", diagnosis: "daemon",
@@ -40,7 +40,7 @@ test("the principal kind each origin is audited as", () => {
 test("the origins that queue in the interactive lane", () => {
   assert.ok(run.INTERACTIVE_RUN_ORIGINS instanceof Set);
   assert.deepEqual(sorted(run.INTERACTIVE_RUN_ORIGINS),
-    ["api_foreground", "dm_request", "googlechat_foreground", "msteams_foreground", "slack_foreground", "voice_call"]);
+    ["api_foreground", "dm_request", "googlechat_foreground", "msteams_foreground", "side_question", "slack_foreground", "voice_call"]);
 });
 
 test("the origins that may escalate", () => {
@@ -94,6 +94,16 @@ test("the origins a department's manager may read its people's connected account
     assert.equal(origins.isDepartmentReadOrigin(refused), false, String(refused));
   }
   for (const origin of origins.RUN_ORIGINS) assert.equal(typeof origins.ORIGIN_TABLE[origin].departmentReads, "boolean", origin);
+});
+
+test("only a side question reads only, and it reaches no setting", async () => {
+  const origins = await import("../src/gateway/origins.ts");
+  assert.deepEqual(origins.RUN_ORIGINS.filter((origin) => origins.originFacts(origin)?.readsOnly), ["side_question"]);
+  assert.equal(origins.isInteractiveOrigin("side_question"), true);
+  assert.equal(origins.reachesSettings("side_question"), false);
+  assert.equal(origins.reachesSettings("slack_foreground"), true);
+  assert.equal(origins.reachesSettings("schedule"), false);
+  assert.equal(origins.reachesSettings("nope"), false);
 });
 
 test("the origins a person's own message started (only these may send into their other conversations)", async () => {

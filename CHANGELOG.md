@@ -2,6 +2,10 @@
 
 ## 0.7.3 — in development
 
+- Added typed chat commands for one-off goals, persistent effort on GPT-6.3 Astra, read-only
+  planning and instruction audits, usage and context diagnostics, isolated side questions and
+  text-only conversation rewind. Send `@agent /help` for the shared command list.
+
 - Added: personal direct Gmail connections in Activity Settings, with Google OAuth sign-in,
   account aliases, read or manage access, automatic token refresh, reconnect/disconnect, and
   owner-only Google approval forms. Uses the official Google MCP server through the daemon

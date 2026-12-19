@@ -1,5 +1,6 @@
 // Stages 20 and 21 of a turn: how much the run may do (escalation, the admin unattended tier, the
 // home guard, the harness's compiled confinement), and the `run_config` record of all of it.
+import { workIntent } from "../chat-work.ts";
 import { unservedModelReason, requireAdapter } from "../../engines/registry.js";
 import { DEFAULT_SILENCE_WINDOWS } from "../../engines/watchdog.js";
 import { networkEnforcedFor } from "../../engines/network-policy.js";
@@ -10,8 +11,11 @@ import { mayEscalate, adminUnattendedTier, homeGuardRequired } from "./escalatio
 import type { AfterIntegrations, AfterPosture, Meta, PostureFacts, RunTarget } from "./types.ts";
 
 export async function resolvePosture(ctx: AfterIntegrations): Promise<PostureFacts> {
-  const { origin, channelId, overrides, engine, target, authorIsAdmin, rankUntrusted, sudoSchedule, clean, userSkills, settingsFile, adminSettingsFile } = ctx;
+  const { origin, channelId, overrides, engine, target, authorIsAdmin, rankUntrusted, sudoSchedule, clean, userSkills, settingsFile, adminSettingsFile, sideQuestion } = ctx;
   let meta: Meta = ctx.meta;
+  // A side question only reads: whatever the conversation's mode, it gets no write tier, no
+  // auto-approval and no bypass (its origin never escalates, ./escalation.ts).
+  if (sideQuestion || workIntent(ctx.chatInput)?.review) meta = { ...meta, adminMode: false, allowBash: false, autoMode: false };
   // `authorIsAdmin` is this author id's own store record, read for this spawn (the integrations
   // stage). The origin and the conversation's chat system decide whether the run may escalate at
   // all (./escalation.ts originMayEscalate).

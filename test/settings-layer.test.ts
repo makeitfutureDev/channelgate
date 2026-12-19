@@ -16,7 +16,7 @@ const { SettingsReadRefused, createSettingsService, settingOutcome } = await imp
 const { SettingProblem } = await import("../src/gateway/settings/refusal.ts");
 const { setThreadRuntimeOverrides } = await import("../src/gateway/thread-engine.js");
 const { changedNotice } = await import("../src/gateway/settings/wording.ts");
-const { DELEGATED_ORIGINS, INTERACTIVE_ORIGINS, RUN_ORIGINS } = await import("../src/gateway/origins.ts");
+const { DELEGATED_ORIGINS, RUN_ORIGINS, reachesSettings } = await import("../src/gateway/origins.ts");
 const { getChannelMeta, getUser, patchChannelMeta, setUser } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const fx = await import("./fixtures/settings-fixture.ts");
@@ -200,7 +200,9 @@ test("`participant` reads nobody's record: the acting account needs none", async
 // ── The tool door ─────────────────────────────────────────────────────────────────────────────
 test("the tool door refuses every origin that is not a turn a person is watching", async () => {
   const named: Origin[] = ["schedule", "background_agent", "memory_review", "msteams_meeting_transcript", "continuation", "recovery", "diagnosis", "agent_message"];
-  const notInteractive = RUN_ORIGINS.filter((origin) => !(INTERACTIVE_ORIGINS as readonly Origin[]).includes(origin));
+  // A side question waits in the interactive lane but only reads (origins.ts readsOnly): refused too.
+  const notInteractive = RUN_ORIGINS.filter((origin) => !reachesSettings(origin));
+  assert.ok(notInteractive.includes("side_question"));
   for (const origin of named) assert.ok(notInteractive.includes(origin), origin);
   for (const origin of notInteractive) {
     const at = session(), door = doorOf("tool", person(PEOPLE.admin, { origin }));
@@ -212,7 +214,7 @@ test("the tool door refuses every origin that is not a turn a person is watching
     assert.deepEqual(await layer.settingOptions(RUNTIME_EFFORT, "thread", at, door), [], origin);
     assert.ok("excluded" in (await layer.doorRuleFor(RUNTIME_EFFORT, "thread", at, door) as { excluded: string }), origin);
   }
-  for (const origin of (INTERACTIVE_ORIGINS as readonly Origin[]).filter((item) => !(DELEGATED_ORIGINS as readonly Origin[]).includes(item))) {
+  for (const origin of RUN_ORIGINS.filter(reachesSettings).filter((item) => !(DELEGATED_ORIGINS as readonly Origin[]).includes(item))) {
     const at = session();
     assert.equal((await layer.changeSettings({ scope: "thread", target: at, changes: effortHigh }, doorOf("tool", person(PEOPLE.member, { origin })))).ok, true, origin);
   }

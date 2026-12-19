@@ -48,6 +48,8 @@ export interface TurnRequest {
   origin: Origin;
   /** The turn's own text, before the orchestrator's preambles. */
   text: string;
+  /** The admitted chat message alone, without replay, provenance, files or form answers. */
+  chatInput?: string;
   /** The thread whose harness session this turn continues or starts. */
   threadKey: string;
   /** The author's workspace, for resolving their connections. Default "". */
@@ -191,6 +193,10 @@ export interface RunAttemptRuntime {
    * that failed cannot be opened by another one.
    */
   forkSourceSessionId: string;
+  /** A side question (gateway/side-question.ts): its fork is written nowhere and may only read. */
+  sideQuestion: boolean;
+  /** A read-only proposal turn. Harnesses which have a tool allow-list receive only readers. */
+  reviewOnly: boolean;
   /** The environment secrets of this turn (values, or placeholders behind the egress proxy). */
   channelEnv: Record<string, string>;
   channelEnvFingerprint: string;

@@ -5,8 +5,11 @@ import { isApiPrincipal } from "../modes.js";
 import { getChannelEntry } from "../../config/store.js";
 import type { AfterOriginGate, ChannelEntry, OriginGateFacts, PrincipalFacts, TurnStart } from "./types.ts";
 
+/** The session key a side question runs under: its own, beside the thread it asks about (gateway/side-question.ts). */
+export const SIDE_QUESTION_KEY_MARK = "::btw-";
+
 export async function originGate(ctx: TurnStart): Promise<OriginGateFacts> {
-  const { origin, settingsThreadKey, threadKey } = ctx;
+  const { origin, settingsThreadKey, threadKey, forkSourceSessionId } = ctx;
   // Fail closed before anything else: a run with no declared origin is a programming error, not a
   // default-to-interactive.
   if (!(RUN_ORIGINS as readonly string[]).includes(origin)) throw new Error(`runMessage requires a valid origin (got ${JSON.stringify(origin)}); one of: ${RUN_ORIGINS.join(", ")}`);
@@ -17,7 +20,13 @@ export async function originGate(ctx: TurnStart): Promise<OriginGateFacts> {
   if (settingsThreadKey && settingsThreadKey !== threadKey && !String(threadKey || "").startsWith(`${settingsThreadKey}::`)) {
     throw new Error("A run's settings thread must be its own thread or the thread that launched it.");
   }
-  return { origin: origin as Origin, settingsKey };
+  // A side question only ever forks the session of the thread it was asked in, under a key of its
+  // own beside that thread: it never runs in, or writes, the thread's own session.
+  const sideQuestion = origin === "side_question";
+  if (sideQuestion && (!forkSourceSessionId || !settingsThreadKey || !String(threadKey || "").startsWith(`${settingsThreadKey}${SIDE_QUESTION_KEY_MARK}`))) {
+    throw new Error("A side question forks the session of the thread it was asked in, under its own key beside that thread.");
+  }
+  return { origin: origin as Origin, settingsKey, sideQuestion };
 }
 
 export async function resolvePrincipal(ctx: AfterOriginGate): Promise<PrincipalFacts> {

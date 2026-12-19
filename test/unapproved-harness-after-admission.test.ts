@@ -92,7 +92,7 @@ test("the approval check's error is a named refusal: never diagnosed, never retr
   assert.equal(error?.code, "channel_engine_not_approved");
   assert.equal(isDiagnosableRunError(error), false, "no root-cause thread");
   const decision = decideFailureAction(error, {
-    engine: "claude", model: "sonnet", gatewayDefaultModel: "sonnet", nativeCompact: false, aborted: false, fresh: false, forking: false,
+    engine: "claude", model: "sonnet", gatewayDefaultModel: "sonnet", nativeCompact: false, sideQuestion: false, aborted: false, fresh: false, forking: false,
     modelPinnedByUser: false, runtimePinned: false, hasPool: true, plan: { fallbackOn: true } as any,
   }, {
     capacityContinuation: () => true, gatewayDefaultModel: () => "opus", forkUnavailable: () => true,

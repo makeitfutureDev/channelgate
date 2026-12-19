@@ -210,6 +210,7 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
     fallbackPolicy: getEngineFallbackMode(),
 
     text: textForRun,
+    ...(!compactPassthrough && !questionSubmissionId ? { chatInput: prompt } : {}),
     overrides: shortcutRuntimeOverrides,
     threadKey,
     ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),

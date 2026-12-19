@@ -2,6 +2,7 @@
 //
 // Both resolve credentials before any engine exists, so every value handed to the turn's own
 // attempt or to a takeover is in the redaction list from the first byte it streams.
+import { workIntent } from "../chat-work.ts";
 import { skillGrantLists } from "../skill-grant-lists.ts";
 import { resolveEgressRunEnv } from "../egress/grants.js";
 import { channelEnvFingerprint, safeSpawnEnv } from "../../config/channel-env.js";
@@ -17,11 +18,14 @@ import { progressReportIsVisible } from "../run-attempts/turn-events.ts";
 import type { AfterCarry, AfterEnvironment, EnvironmentFacts, IntegrationsFacts, Untyped } from "./types.ts";
 
 export async function resolveRunEnvironment(ctx: AfterCarry): Promise<EnvironmentFacts> {
-  const { channelId, authorId, untrustedPrincipal, entry, meta, runGrants, target, settingsKey, threadSettings } = ctx;
+  const { channelId, authorId, untrustedPrincipal, entry, meta, runGrants, target, settingsKey, threadSettings, sideQuestion } = ctx;
   // Clean mode: run bare — inject NO MCP servers (not even the gateway control server), no
   // personal/shared Composio and Skills tokens, and strip the skills-favorites block. The goal is to load
   // as close to the model's base prompt as possible (no MCP tool schemas, no skills catalog).
-  const clean = Boolean(meta.cleanMode);
+  // A side question always runs bare: it answers from the conversation and the files it may
+  // read, and acts on nothing. Only the run is bare; the folder it runs in stays the thread's,
+  // because the session it forks lives there.
+  const clean = Boolean(meta.cleanMode) || sideQuestion || Boolean(workIntent(ctx.chatInput)?.review);
   const { userSkills } = skillGrantLists(runGrants, { clean });
 
   // The environment secrets this turn runs with, across all three scopes (config/scoped-env.js):

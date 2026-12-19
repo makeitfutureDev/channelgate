@@ -21,7 +21,7 @@ const { setUser } = await load("../src/config/store.js");
 const { agentPrincipal, API_PRINCIPAL } = await load("../src/config/api-principal.js");
 const { GATEWAY_TOOL_NAMES } = await load("../src/gateway/mcp-catalog.js");
 const { AGENT_MESSAGE_TOOLSET, SSH_TOOLSET, buildControlPlane, ctxFromClaims, createGatewayMcpServer, gateAuthz, gateCardTier } = await load("../src/mcp/gateway-server.js");
-const { RUN_ORIGINS, INTERACTIVE_ORIGINS } = await import("../src/gateway/origins.ts");
+const { RUN_ORIGINS, INTERACTIVE_ORIGINS, reachesSettings } = await import("../src/gateway/origins.ts");
 const { settingsToolActor, settingsToolDoor, settingsToolTarget, settingsToolScope, conversationToolDoor } = await import("../src/mcp/tools/settings.ts");
 const { getChannelMeta, patchChannelMeta } = await load("../src/config/store.js");
 const { decisionKey, decisionNow, readGateBase } = await import("./fixtures/gate-decision-matrix.ts");
@@ -154,13 +154,15 @@ test("a reset that leaves the thread on the harness its session started on leads
 // ── 3. Who may ───────────────────────────────────────────────────────────────────────────────
 
 test("the origin decides: only a turn a person started and is watching changes or reads a setting", async () => {
-  assert.deepEqual([...INTERACTIVE_ORIGINS].sort(), ["api_foreground", "dm_request", "googlechat_foreground", "msteams_foreground", "slack_foreground", "voice_call"]);
+  assert.deepEqual([...INTERACTIVE_ORIGINS].sort(), ["api_foreground", "dm_request", "googlechat_foreground", "msteams_foreground", "side_question", "slack_foreground", "voice_call"]);
+  // A side question (0.7.3) waits in the interactive lane but only reads: it reaches no setting.
+  assert.deepEqual(RUN_ORIGINS.filter(reachesSettings).sort(), ["api_foreground", "dm_request", "googlechat_foreground", "msteams_foreground", "slack_foreground", "voice_call"]);
   for (const origin of RUN_ORIGINS) {
     // The same trusted person and the full surface for every origin: the origin alone differs.
     const claims = thread(slack, { origin });
     const changed = await call(claims, "change_setting", { key: "runtime.effort", value: "high" }, { toolset: "full" });
     const shown = await call(claims, "list_settings", {}, { toolset: "full" });
-    if ((INTERACTIVE_ORIGINS as readonly string[]).includes(origin)) {
+    if (reachesSettings(origin)) {
       assert.equal(changed.error, false, `${origin}: ${changed.text}`);
       assert.deepEqual(fx.threadRows(claims.slug, claims.threadKey), { effort: "high" }, origin);
       assert.match(shown.text, /`runtime\.effort` — Effort: high\./, origin);
@@ -304,7 +306,7 @@ test("no setting this door offers needs an approval card, and one that did is re
   const ctx = ctxFromClaims(claims);
   // Every setting of this build, on the door and at the scope the tools use.
   for (const definition of SETTINGS.all().filter((item: { scopes: readonly string[] }) => item.scopes.includes("thread"))) {
-    for (const origin of INTERACTIVE_ORIGINS) {
+    for (const origin of RUN_ORIGINS.filter(reachesSettings)) {
       const rule = await doorRuleFor(definition.key, "thread", settingsToolTarget(ctx), settingsToolDoor({ ...ctx, origin }), { value: "x" });
       assert.equal(rule, "open", `${definition.key} from ${origin}`);
     }

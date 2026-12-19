@@ -121,6 +121,8 @@ export interface FailureSituation {
   gatewayDefaultModel: string;
   /** The turn is the harness's own `/compact`: it is never retried, moved or healed. */
   nativeCompact: boolean;
+  /** A side question (gateway/side-question.ts): its fork is the whole point, so it is never retried, moved or healed either. */
+  sideQuestion: boolean;
   aborted: boolean;
   /** The failed attempt started a fresh session. */
   fresh: boolean;
@@ -160,7 +162,7 @@ export function decideFailureAction(error: TurnError, situation: FailureSituatio
   // `endsTurn`: a named refusal (the Antigravity workspace check) is the answer itself, never retried.
   // So is the approved-harness refusal (`channelEngineRefused`, channel-engines.js): the turn's own
   // license is no longer approved here — no retry, no cooldown, no other harness.
-  if (situation.nativeCompact || error.code === "channel_spending_limit" || error?.details?.endsTurn === true
+  if (situation.nativeCompact || situation.sideQuestion || error.code === "channel_spending_limit" || error?.details?.endsTurn === true
     || error?.details?.channelEngineRefused === true) return { action: "fail", markPinned: false };
   if (classify.capacityContinuation(error) && !situation.aborted) return { action: "retry-same", how: "continue-session", markPinned: false };
   // A thread or per-run model is an explicit choice: its provider error is kept, never substituted.

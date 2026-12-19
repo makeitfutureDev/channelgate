@@ -50,6 +50,8 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/harnesses [all|entry, …]` — What this conversation may run on; an admin changes it.',
         '`/mode`, `/auto`, `/lean`, `/network` — Show or set mode and options; `/workdir /folders /drive` the folders, `/agent-description /agent-examples /agent-hidden` the directory entry; `/vpn [on|off]` a prepared VPN.',
         '`/effort [channel] [level|default]` — Show or change this session’s reasoning effort, or with `channel` first the conversation’s default.',
+        '`/goal <task>` · `/persistent [on|off|status]` · `/btw <question>` · `/plan <task>` · `/learn`',
+        '`/doctor [instructions|prompt-audit|fix|context|skills]` · `/context all` · `/memory` · `/usage` · `/mcp` · `/skills` · `/rewind [N]`',
         '`/tasks`, `/context`, `/loop [stop]` — This session’s running and queued requests and loop; the context window the last turn used; stop the loop.',
         '`/compact` — Compact this session on Claude Code; on Codex use `/clear`.',
         '`/stop` or `/cancel` — Stop this session’s work and its loop; `stop active` keeps queued requests.',

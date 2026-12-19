@@ -329,7 +329,7 @@ export interface AgyHookRun {
   channelId: string;
   slug: string;
   /** "reviewer": the memory reviewer's row set (agyReviewerDecision) replaces the posture rows. */
-  role?: "turn" | "reviewer";
+  role?: "turn" | "reviewer" | "read-only";
   posture: ToolPosture;
   allowRefs: readonly string[];
   paths: AgyPolicyPaths;
@@ -451,7 +451,12 @@ export async function decideAgyToolPermission(
     if (!run || run.channelId !== channelId || run.slug !== slug) return { decision: "deny", reason: "this request belongs to no live Antigravity run" };
     const meta = (await deps.loadMeta()) || {};
     const args = (call.args && typeof call.args === "object" && !Array.isArray(call.args) ? call.args : {}) as Record<string, unknown>;
-    if (run.role === "reviewer") {
+    if (run.role === "read-only" || run.role === "reviewer") {
+      // Chat reviews and side answers share the reviewer's private-path checks, never its
+      // exception for saving memory. This precedes every channel permission, including Auto.
+      if (run.role === "read-only" && !REVIEWER_READ_TOOLS.has(str(call.tool))) {
+        return { decision: "deny", reason: "this request can only read project files" };
+      }
       const decided = agyReviewerDecision({ tool: call.tool, args, paths: run.paths });
       return { decision: decided.decision === "auto_approve" ? "auto_approve" : "deny", reason: decided.reason };
     }
@@ -498,6 +503,8 @@ export interface ArmAgyApprovalHookInput {
   autoApprove: boolean;
   /** The memory reviewer's utility turn: armed with the reviewer row set. */
   reviewer?: boolean;
+  /** A side question or a request for a plan, lessons or an instruction audit. */
+  readOnly?: boolean;
 }
 
 // The run capability's own claims that make a run the memory reviewer's (gateway/memory-review.js
@@ -536,7 +543,7 @@ export async function armAgyApprovalHook(input: ArmAgyApprovalHookInput): Promis
   const allowRefs = clean ? [] : await lockdownMcpToolRefs({ ...meta, cleanMode: clean }, { target: input.target });
   const capabilityFile = installAgyApprovalHook({ artifactDir: input.artifactDir, home: input.runHome, helper: input.helper, capability: minted.token });
   const release = registerAgyHookRun(minted.jti, {
-    channelId: claims.channelId, slug: claims.slug, role: reviewer ? "reviewer" : "turn", posture, allowRefs,
+    channelId: claims.channelId, slug: claims.slug, role: input.readOnly || claims.origin === "side_question" ? "read-only" : reviewer ? "reviewer" : "turn", posture, allowRefs,
     paths: { cwd: input.cwd, runHome: input.runHome, hookCapFile: capabilityFile },
   });
   return { capabilityId: minted.jti, capabilityFile, posture, onToolStep: (step) => noteAgyToolStep(minted.jti, step), release };

@@ -10,7 +10,7 @@
 // `intakes` records where a command is served TODAY. Adding an intake to a command makes it
 // available to more people: that is a product decision, not a refactor.
 //
-// Declared here: /help, /status, /tasks, /context, /compact, /loop [status|stop], /stop (and
+// Declared here: /help, /status, /tasks, /context, /compact, /loop [status|stop], /btw, /stop (and
 // /cancel), /clear, /model, /license, /effort, /harnesses, /resume, /menu, /delete and /clean (read
 // from the request, after its directives: a message-stage command), and the settings
 // definitions' own /mode, /auto, /lean, /network, /workdir, /folders, /drive, /agent-description,
@@ -21,6 +21,8 @@
 // commands (gateway/chat-home.ts); and each chat system's own settings, files and jobs commands.
 // Slack's native slash commands /model, /license and /effort reach the same declarations
 // (src/slack/runtime-slash.ts): a native command may arrive outside any session.
+import { getDefaultEffort } from "../config/settings.js";
+import { effortBelongsToModel, fallbackEffortFor } from "../engines/registry.js";
 import { CONTROL_COMMANDS, CONTROL_COMMAND_NAMES, SLACK_PIPELINE_COMMAND_NAMES } from "./command-names.ts";
 import { dispatchChatFeature } from "./chat-feature.ts";
 import { runRuntimeCommand, type LicenseOption, type PickedLicense, type RuntimeCommand } from "./runtime-commands.ts";
@@ -33,6 +35,10 @@ import { cleanArgument, runCleanCommand, runResumeCommand } from "./session-comm
 import { runDeleteCommand, type DeletionTarget } from "./delete-command.ts";
 import { harnessListText, harnessesSupporting } from "./settings/runtime.ts";
 import { settingCommands } from "./settings/setting-commands.ts";
+import { diagnostics } from "./chat-diagnostics.ts";
+import { goalStatus } from "./chat-work.ts";
+import { forgetCheckpoints, rewind } from "./chat-checkpoints.ts";
+import { SIDE_QUESTION_NO_SESSION, SIDE_QUESTION_STARTED, askSideQuestion } from "./side-question.ts";
 
 export type CommandIntake = "slack-pipeline" | "platform-ingest";
 export type CommandInvocation = { name: string; arg: string };
@@ -334,6 +340,7 @@ async function stopSession(context: CommandContext, emit: CommandEmit, clear: bo
     await emit({ kind: "clearing" });
     await lane.reset();
     forgetSessionContext(context.channelId, context.sessionKey);
+    forgetCheckpoints(context.channelId, context.sessionKey);
     await emit({ kind: "cleared", stoppedWork: halted.work, loops, questionsCancelled: halted.questions });
   } finally {
     if (clear) lane.endClear();
@@ -397,9 +404,12 @@ const context = defineCommand({
   control: true,
   may: "participant",
   intakes: BOTH,
-  help: { "slack-pipeline": "• `/context` — token usage of the last turn", "platform-ingest": "/context" },
-  parse: noArguments,
-  run: async (ctx, _args, emit) => { await emit({ kind: "context", figure: readSessionContext(ctx.channelId, ctx.sessionKey) }); },
+  help: { "slack-pipeline": "• `/context [all]` — last input tokens and optional prompt breakdown", "platform-ingest": "/context" },
+  parse: rest,
+  run: async (ctx, arg, emit) => {
+    if (arg.toLowerCase() === "all") await emit({ kind: "said", text: await diagnostics(ctx, "context") });
+    else await emit({ kind: "context", figure: readSessionContext(ctx.channelId, ctx.sessionKey) });
+  },
 });
 
 // Not a control: on a harness that compacts natively the text IS the turn. Only the refusal on
@@ -440,6 +450,64 @@ const loop = defineCommand({
   parse: (arg) => arg.toLowerCase() === "stop",
   run: (ctx, stop, emit) => runLoopCommand(ctx, laneOf(ctx), stop, emit),
 });
+
+// `/btw <question>`: a side question about this session's work, answered from a fork of the
+// session while its own work keeps running (side-question.ts). A control, so it never waits
+// behind that work; the answer is posted into the session through the same reply as the command's.
+const btw = defineCommand({
+  name: "btw",
+  summary: "Ask a side question about this session's work without interrupting it or adding to it.",
+  control: true,
+  may: "participant",
+  intakes: BOTH,
+  help: { "slack-pipeline": "• `/btw <question>` — a side question about this thread's work, answered while it keeps running and not added to the conversation", "platform-ingest": "/btw <question>" },
+  parse: rest,
+  async run(ctx, question, emit) {
+    if (!ctx.sessionKey) { await emit({ kind: "said", text: SIDE_QUESTION_NO_SESSION }); return; }
+    const started = await askSideQuestion({ channelId: ctx.channelId, slug: ctx.slug, sessionKey: ctx.sessionKey, authorId: ctx.actor, question,
+      post: (text) => emit({ kind: "said", text }) });
+    await emit({ kind: "said", text: "refused" in started ? started.refused : SIDE_QUESTION_STARTED });
+  },
+});
+
+// A command with an objective is an ordinary queued turn (chat-work.ts). Only inspections
+// and setting changes jump the queue. The control argument list enforces this on every intake.
+const workCommands = Object.entries({
+  goal: "Give a task with completion criteria, check /goal status or use /goal stop.",
+  persistent: "Use persistent effort on Astra 6.3 (on, off or status), or give a one-off goal.",
+  doctor: "Check setup, context or skills. Use /doctor prompt-audit, instructions or fix to review changes.",
+  memory: "Inspect instruction sources and channel memory counts.",
+  usage: "Show this channel’s monthly spend and the selected license’s quota.",
+  mcp: "Show shared server selections and compatibility warnings.",
+  skills: "List shared skills offered on the last turn.",
+  rewind: "List available checkpoints or drop N recent exchanges from context.",
+  plan: "Draft an implementation plan for review.",
+  learn: "Propose reusable rules or skills from this conversation.",
+}).map(([name, summary]) => defineCommand({
+  name, summary, control: name !== "plan" && name !== "learn", may: "participant", intakes: BOTH,
+  help: { "slack-pipeline": "• `/" + name + "` — " + summary, "platform-ingest": "/" + name },
+  parse: rest,
+  async run(ctx, arg, emit) {
+    if (name === "plan" || name === "learn") return "pass";
+    const option = arg.toLowerCase();
+    if (name === "persistent") {
+      const current = await sessionSelection(ctx.slug, ctx.sessionKey, ctx.meta);
+      const inherited = ctx.meta.effort || getDefaultEffort(current.engine);
+      const enabled = (current.effort || inherited) === "persistent"
+        && effortBelongsToModel("persistent", current.engine, current.model);
+      if (option === "status" || (option === "off" && !enabled && current.rawEffort !== "persistent")) {
+        await emit({ kind: "said", text: "Persistent effort is " + (enabled ? "on" : "off") + " for this thread." });
+        return;
+      }
+      const reset = inherited === "persistent" ? fallbackEffortFor(current.engine, current.model) || "default" : "default";
+      return runRuntimeCommand("effort", ctx, ctx.lane ?? null, option === "off" ? reset : "persistent", emit);
+    }
+    const text = name === "goal" ? goalStatus(ctx.channelId, ctx.sessionKey, option === "stop" || option === "clear")
+      : name === "rewind" ? await rewind(ctx, arg)
+      : await diagnostics(ctx, name === "doctor" && option ? "doctor " + option : name);
+    await emit({ kind: "said", text });
+  },
+}));
 
 // Slack's stop is the bare word `stop`, the 🛑 reaction and its native `/stop` (a channel-wide
 // sweep): those are Slack conventions with their own notices and stay in src/slack.
@@ -609,7 +677,7 @@ const clean = defineCommand({
 // Declaration order is the order /help lists them in.
 // The settings definitions' typed commands (/mode, /auto, /lean, /network, /workdir, /folders,
 // /drive, the three /agent-… commands and /vpn) follow, generated once.
-export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses, resume, menu, deleteThread, clean, ...settingCommands()]);
+export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, btw, ...workCommands, stop, clear, model, license, effort, harnesses, resume, menu, deleteThread, clean, ...settingCommands()]);
 
 // Slack recognizes a typed command by its name from SLACK_PIPELINE_COMMAND_NAMES
 // (command-names.ts), without loading this file. The two must say the same, or a command served

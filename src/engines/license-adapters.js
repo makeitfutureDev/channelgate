@@ -175,7 +175,7 @@ const claudeRunArgs = (ctx, target, id, label) => {
     timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, signal: r.signal, onSessionResolved: r.onSessionResolved,
     permissionPromptTool: r.permissionPromptTool, pluginDirs: r.claudePluginDirs, instructionFile: r.instructionFile,
     disallowedTools: r.disallowedTools, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, target,
-    engineId: id, harnessLabel: label,
+    engineId: id, harnessLabel: label, sideQuestion: r.sideQuestion === true, reviewOnly: r.reviewOnly === true,
     // No login of the gateway's own reaches this child: buildClaudeEnv strips the family before the
     // license's provider environment is applied.
     claudeOauthToken: "",

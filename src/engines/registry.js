@@ -1,3 +1,4 @@
+import { supportsPersistentEffort } from "./persistent-effort.ts";
 import { BUILTIN_ENGINE_ADAPTERS, licenseAdaptersFor } from "./adapters.js";
 import { createAdapterRegistry } from "./contract.js";
 import { NON_TEXT_RE, QWEN_MODEL_RE } from "./qwen.js";
@@ -394,7 +395,9 @@ export function createEngineModelCatalog(registry, {
     effortsFor(engine, model = "") {
       const current = snapshot(engine);
       const selected = current.models.find((entry) => entry.value === String(model || "").trim());
-      return Object.freeze([...(selected?.efforts?.length ? selected.efforts : registry.require(engine).efforts)]);
+      const values = [...(selected?.efforts?.length ? selected.efforts : registry.require(engine).efforts)];
+      if (supportsPersistentEffort(registry.require(engine).cli, model) && !values.includes("persistent")) values.push("persistent");
+      return Object.freeze(values);
     },
   });
 }

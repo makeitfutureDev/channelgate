@@ -565,6 +565,7 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
         workspaceId: teamId,
         // A delegated request keeps what the engine was to receive beside what the thread shows.
         text: context.text + (rec.engineText || rec.text),
+        ...(!rec.engineText && rec.request && !rec.questionSubmissionId ? { chatInput: rec.request } : {}),
         ...(context.fallback ? { getFallbackContext: context.fallback } : {}),
         threadKey: rec.threadKey,
         forkSourceSessionId: await recoveryForkSessionId(rec),

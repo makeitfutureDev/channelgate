@@ -1044,7 +1044,8 @@ function argvMatrix() {
   cases["prompt that looks like a flag"] = { prompt: "--help me" };
   cases["unknown network mode"] = { networkMode: "approved" };
   cases["ephemeral resume refused"] = { ephemeral: true, isNewSession: false };
-  cases["ephemeral fork refused"] = { ephemeral: true, forkSourceSessionId: "parent-1" };
+  // A side question (gateway/side-question.ts) forks the thread's session and writes nothing back.
+  cases["ephemeral fork (side question)"] = { ephemeral: true, forkSourceSessionId: "parent-1" };
   cases["enabled server with an unaddressable name"] = { codexMcpPolicy: { apps: [], servers: [{ name: "bad name", enabled: true, definition: { transport: "http", url: "https://x.example" } }] } };
   cases["enabled server without a definition"] = { codexMcpPolicy: { apps: [], servers: [{ name: "nodef", enabled: true }] } };
   cases["enabled server with an unsupported transport"] = { codexMcpPolicy: { apps: [], servers: [{ name: "sse", enabled: true, definition: { transport: "sse", url: "https://x.example" } }] } };
