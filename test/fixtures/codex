@@ -294,7 +294,7 @@ if [ "$limit_after_tool" = "yes" ]; then
   printf '%s\n' '{"type":"error","error":{"type":"usage_limit_reached","message":"You'"'"'ve hit your usage limit. Visit https://chatgpt.com/codex/settings/usage to purchase more credits."}}'
   exit 1
 fi
-if [ "$reject_model_native" = "yes" ] && [ "$model" = "gpt-5.6" ]; then
+if [ "$reject_model_native" = "yes" ] && [ "$model" = "gpt-6.9-sol" ]; then
   if [ "$reject_native_after_tool" = "yes" ]; then
     printf '%s\n' '{"type":"item.started","item":{"id":"tool-before-native-rejection","type":"command_execution","command":"already-ran"}}'
   fi
@@ -309,7 +309,7 @@ if [ "$reject_after_tool" = "yes" ]; then
   printf '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The '\''%s'\'' model is not supported for this account."}}\n' "$model"
   exit 1
 fi
-if [ "$reject_all_models" = "yes" ] || { [ "$reject_model" = "yes" ] && [ "$model" = "gpt-5.6" ]; }; then
+if [ "$reject_all_models" = "yes" ] || { [ "$reject_model" = "yes" ] && [ "$model" = "gpt-6.9-sol" ]; }; then
   printf '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The '\''%s'\'' model is not supported for this account."}}\n' "$model"
   exit 1
 fi
@@ -317,7 +317,7 @@ fi
 # body arrives as the MESSAGE of a turn.failed event, so the status and the error type sit inside
 # that document instead of on the event. Unwrapping it is what keeps this a classified model
 # rejection (and keeps a JSON document out of the thread).
-if [ "$reject_all_models_body" = "yes" ] || { [ "$reject_model_body" = "yes" ] && [ "$model" = "gpt-5.6" ]; }; then
+if [ "$reject_all_models_body" = "yes" ] || { [ "$reject_model_body" = "yes" ] && [ "$model" = "gpt-6.9-sol" ]; }; then
   printf '{"type":"turn.failed","error":{"message":"{\\"type\\":\\"error\\",\\"status\\":400,\\"error\\":{\\"type\\":\\"invalid_request_error\\",\\"message\\":\\"The '\''%s'\'' model is not supported when using Codex with a ChatGPT account.\\"}}"}}\n' "$model"
   exit 1
 fi

@@ -395,7 +395,7 @@ test("a fork turn left queued by a restart still runs once from its saved source
 
 // ── /fork :shortcut onto another license or harness ─────────────────────────────
 
-const CODEX_MODEL = "gpt-6-astra", CLAUDE_MODEL = "claude-opus-5-5";
+const CODEX_MODEL = "gpt-6-luna", CLAUDE_MODEL = "claude-opus-5-5";
 function shortcuts(t) {
   saveSettings({ engineEnabled: { claude: true, codex: true }, modelShortcuts: { other: { engine: "codex", model: CODEX_MODEL }, same: { engine: "claude", model: CLAUDE_MODEL } } });
   t.after(() => saveSettings({ modelShortcuts: {} }));

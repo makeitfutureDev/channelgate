@@ -31,13 +31,13 @@ function context(meta = {}, options = {}) {
 }
 
 test('runtime forms show only each scope engine models with one Apply at the end', async () => {
-  saveSettings({ engine: 'claude', defaultCodexModel: 'gpt-6-sol', defaultClaudeModel: 'opus', engineEnabled: {} });
+  saveSettings({ engine: 'claude', defaultCodexModel: 'gpt-6.1-terra', defaultClaudeModel: 'opus', engineEnabled: {} });
   const ctx = context({ engine: 'claude', model: 'opus' });
   await saveSession(ctx.entry.slug, ctx.sessionKey, 'codex-session', 'codex');
   const scopes = await generalRuntimeScopes(ctx);
   assert.equal(scopes.thread.engine, 'codex');
   assert.match(scopes.thread.inherited.engine, /Session default \(Codex\)/);
-  assert.equal(scopes.thread.model, 'gpt-6-sol');
+  assert.equal(scopes.thread.model, 'gpt-6.1-terra');
   const { body } = await renderGeneral(ctx, ui);
   const channelModels = body.find(row => row.id === 'channel_model').choices;
   const sessionModels = body.find(row => row.id === 'thread_model').choices;
@@ -144,8 +144,8 @@ test('one channel Apply saves the full valid triple and ignores other-scope inpu
   const ctx = context({ engine: 'claude', model: 'opus', cleanMode: true });
   await setThreadEngine(ctx.entry.slug, ctx.sessionKey, 'claude');
   await renderGeneral(ctx, ui);
-  await handleGeneral('settings.runtime.apply', { scope: 'channel', channel_engine: 'codex', channel_model: 'gpt-6-sol', channel_effort: 'high', thread_engine: 'codex', access_cleanMode: 'off' }, ctx, ui);
-  assert.equal(ctx.meta.engine, 'codex'); assert.equal(ctx.meta.model, 'gpt-6-sol'); assert.equal(ctx.meta.effort, 'high');
+  await handleGeneral('settings.runtime.apply', { scope: 'channel', channel_engine: 'codex', channel_model: 'gpt-6.1-terra', channel_effort: 'high', thread_engine: 'codex', access_cleanMode: 'off' }, ctx, ui);
+  assert.equal(ctx.meta.engine, 'codex'); assert.equal(ctx.meta.model, 'gpt-6.1-terra'); assert.equal(ctx.meta.effort, 'high');
   assert.equal(ctx.meta.cleanMode, true); assert.equal(await getThreadEngine(ctx.entry.slug, ctx.sessionKey), 'claude');
 });
 
@@ -153,9 +153,9 @@ test('one thread Apply saves its triple while channel and thread posture remain 
   const ctx = context({ engine: 'claude', model: 'opus' });
   await setThreadClean(ctx.entry.slug, ctx.sessionKey, true); await setThreadSudo(ctx.entry.slug, ctx.sessionKey, true);
   await renderGeneral(ctx, ui);
-  await handleGeneral('settings.runtime.apply', { scope: 'thread', thread_engine: 'codex', thread_model: 'gpt-6-sol', thread_effort: 'high', channel_engine: 'codex' }, ctx, ui);
+  await handleGeneral('settings.runtime.apply', { scope: 'thread', thread_engine: 'codex', thread_model: 'gpt-6.1-terra', thread_effort: 'high', channel_engine: 'codex' }, ctx, ui);
   assert.equal(await getThreadEngine(ctx.entry.slug, ctx.sessionKey), 'codex');
-  assert.equal(await getThreadModel(ctx.entry.slug, ctx.sessionKey), 'gpt-6-sol');
+  assert.equal(await getThreadModel(ctx.entry.slug, ctx.sessionKey), 'gpt-6.1-terra');
   assert.equal(await getThreadEffort(ctx.entry.slug, ctx.sessionKey), 'high');
   assert.equal(ctx.meta.engine, 'claude'); assert.equal(await getThreadClean(ctx.entry.slug, ctx.sessionKey), true); assert.equal(await getThreadSudo(ctx.entry.slug, ctx.sessionKey), true);
 });
@@ -167,13 +167,13 @@ test('combined Apply rejects incomplete/incompatible/disabled selections before 
   for (const form of [
     { channel_engine: 'codex', channel_model: 'opus', channel_effort: 'high' },
     { channel_engine: 'claude', channel_model: 'opus', channel_effort: 'ultra' },
-    { channel_engine: 'codex', channel_model: 'gpt-6-sol' },
+    { channel_engine: 'codex', channel_model: 'gpt-6.1-terra' },
   ]) {
     await assert.rejects(handleGeneral('settings.runtime.apply', { scope: 'channel', ...form }, ctx, ui));
     assert.deepEqual(ctx.meta, before);
   }
   saveSettings({ engineEnabled: { codex: false } });
-  await assert.rejects(handleGeneral('settings.runtime.apply', { scope: 'channel', channel_engine: 'codex', channel_model: 'gpt-6-sol', channel_effort: 'high' }, ctx, ui), /disabled|no longer enabled/);
+  await assert.rejects(handleGeneral('settings.runtime.apply', { scope: 'channel', channel_engine: 'codex', channel_model: 'gpt-6.1-terra', channel_effort: 'high' }, ctx, ui), /disabled|no longer enabled/);
   assert.deepEqual(ctx.meta, before); saveSettings({ engineEnabled: {} });
 });
 
@@ -181,10 +181,10 @@ test('combined Apply refuses stale channel/thread forms without overwriting newe
   const ctx = context({ engine: 'claude', model: 'opus' });
   await renderGeneral(ctx, ui);
   ctx.meta.model = 'sonnet';
-  await assert.rejects(handleGeneral('settings.runtime.apply', { scope: 'channel', channel_engine: 'codex', channel_model: 'gpt-6-sol', channel_effort: 'high' }, ctx, ui), /settings changed/);
+  await assert.rejects(handleGeneral('settings.runtime.apply', { scope: 'channel', channel_engine: 'codex', channel_model: 'gpt-6.1-terra', channel_effort: 'high' }, ctx, ui), /settings changed/);
   assert.equal(ctx.meta.model, 'sonnet'); assert.equal(ctx.meta.engine, 'claude');
   await setThreadModel(ctx.entry.slug, ctx.sessionKey, 'sonnet');
-  await assert.rejects(handleGeneral('settings.runtime.apply', { scope: 'thread', thread_engine: 'codex', thread_model: 'gpt-6-sol', thread_effort: 'high' }, ctx, ui), /settings changed/);
+  await assert.rejects(handleGeneral('settings.runtime.apply', { scope: 'thread', thread_engine: 'codex', thread_model: 'gpt-6.1-terra', thread_effort: 'high' }, ctx, ui), /settings changed/);
   assert.equal(await getThreadModel(ctx.entry.slug, ctx.sessionKey), 'sonnet'); assert.equal(await getThreadEngine(ctx.entry.slug, ctx.sessionKey), '');
 });
 test('combined Apply rechecks revoked authority before any scope write', async () => {
@@ -192,7 +192,7 @@ test('combined Apply rechecks revoked authority before any scope write', async (
     const ctx = context({ engine: 'claude', model: 'opus' });
     await renderGeneral(ctx, ui);
     ctx.authorize = async () => ({ ...ctx, userIsAdmin: false, userIsApproved: false });
-    await assert.rejects(handleGeneral('settings.runtime.apply', { scope, [`${scope}_engine`]: 'codex', [`${scope}_model`]: 'gpt-6-sol', [`${scope}_effort`]: 'high' }, ctx, ui), /no longer authorized/);
+    await assert.rejects(handleGeneral('settings.runtime.apply', { scope, [`${scope}_engine`]: 'codex', [`${scope}_model`]: 'gpt-6.1-terra', [`${scope}_effort`]: 'high' }, ctx, ui), /no longer authorized/);
     assert.equal(ctx.meta.engine, 'claude'); assert.equal(await getThreadEngine(ctx.entry.slug, ctx.sessionKey), '');
   }
 });
@@ -201,9 +201,9 @@ test('combined defaults use retained session engine and dedicated channel login 
   const ctx = context({ engine: 'claude', model: 'opus' });
   await saveSession(ctx.entry.slug, ctx.sessionKey, 'retained-codex', 'codex');
   await renderGeneral(ctx, ui);
-  await handleGeneral('settings.runtime.apply', { scope: 'thread', thread_engine: '__default__', thread_model: 'gpt-6-sol', thread_effort: 'high' }, ctx, ui);
+  await handleGeneral('settings.runtime.apply', { scope: 'thread', thread_engine: '__default__', thread_model: 'gpt-6.1-terra', thread_effort: 'high' }, ctx, ui);
   assert.equal(await getThreadEngine(ctx.entry.slug, ctx.sessionKey), '');
-  assert.equal(await getThreadModel(ctx.entry.slug, ctx.sessionKey), 'gpt-6-sol');
+  assert.equal(await getThreadModel(ctx.entry.slug, ctx.sessionKey), 'gpt-6.1-terra');
   const locked = context({ codexAuthSource: 'channel', engine: 'codex' });
   await renderGeneral(locked, ui);
   await handleGeneral('settings.runtime.apply', { scope: 'channel', channel_engine: 'claude', channel_model: 'opus', channel_effort: 'high' }, locked, ui);
@@ -218,9 +218,9 @@ test('default-engine Apply re-resolves a session minted during the final members
     if (++checks === 2) await saveSession(ctx.entry.slug, ctx.sessionKey, 'during-check', 'codex');
     return ctx;
   };
-  await handleGeneral('settings.runtime.apply', { scope: 'thread', thread_engine: '__default__', thread_model: 'gpt-6-sol', thread_effort: 'high' }, ctx, ui);
+  await handleGeneral('settings.runtime.apply', { scope: 'thread', thread_engine: '__default__', thread_model: 'gpt-6.1-terra', thread_effort: 'high' }, ctx, ui);
   assert.equal(await getThreadEngine(ctx.entry.slug, ctx.sessionKey), '');
-  assert.equal(await getThreadModel(ctx.entry.slug, ctx.sessionKey), 'gpt-6-sol');
+  assert.equal(await getThreadModel(ctx.entry.slug, ctx.sessionKey), 'gpt-6.1-terra');
 });
 
 test('thread triple storage rolls back all fields on failure and checks its expected snapshot', async () => {
@@ -228,7 +228,7 @@ test('thread triple storage rolls back all fields on failure and checks its expe
   setThreadRuntimeOverrides(ctx.entry.slug, ctx.sessionKey, { engine: 'claude', model: 'opus', effort: 'high' });
   db.exec("CREATE TEMP TRIGGER reject_runtime_effort BEFORE INSERT ON thread_overrides WHEN NEW.kind = 'effort' BEGIN SELECT RAISE(ABORT, 'test failure'); END");
   try {
-    assert.throws(() => setThreadRuntimeOverrides(ctx.entry.slug, ctx.sessionKey, { engine: 'codex', model: 'gpt-6-sol', effort: 'low' }), /test failure/);
+    assert.throws(() => setThreadRuntimeOverrides(ctx.entry.slug, ctx.sessionKey, { engine: 'codex', model: 'gpt-6.1-terra', effort: 'low' }), /test failure/);
   } finally { db.exec('DROP TRIGGER reject_runtime_effort'); }
   assert.equal(await getThreadEngine(ctx.entry.slug, ctx.sessionKey), 'claude'); assert.equal(await getThreadModel(ctx.entry.slug, ctx.sessionKey), 'opus'); assert.equal(await getThreadEffort(ctx.entry.slug, ctx.sessionKey), 'high');
   assert.throws(() => setThreadRuntimeOverrides(ctx.entry.slug, ctx.sessionKey, { engine: 'codex' }, { expected: { engine: '', model: '', effort: '' } }), /Thread settings changed/);
@@ -247,7 +247,7 @@ test('authorized user can edit Settings runtime independently of text model comm
 
 test('disabled engines and forged incompatible model/effort fields are rejected without effects', async () => {
   const ctx = context({ engine: 'claude', model: 'opus' });
-  await assert.rejects(handleGeneral('settings.runtime', { scope: 'channel', field: 'model', channel_model: 'gpt-6-sol' }, ctx, ui), /model does not belong/);
+  await assert.rejects(handleGeneral('settings.runtime', { scope: 'channel', field: 'model', channel_model: 'gpt-6.1-terra' }, ctx, ui), /model does not belong/);
   assert.equal(ctx.meta.model, 'opus');
   await assert.rejects(handleGeneral('settings.runtime', { scope: 'channel', field: 'effort', channel_effort: 'ultra' }, ctx, ui), /effort is not supported/);
   saveSettings({ engineEnabled: { codex: false } });
@@ -257,8 +257,8 @@ test('disabled engines and forged incompatible model/effort fields are rejected 
 });
 
 test('thread engine change removes incompatible dependents and reset never changes channel', async () => {
-  const ctx = context({ engine: 'codex', model: 'gpt-6-sol' });
-  await Promise.all([setThreadEngine(ctx.entry.slug, ctx.sessionKey, 'codex'), setThreadModel(ctx.entry.slug, ctx.sessionKey, 'gpt-6-sol'), setThreadEffort(ctx.entry.slug, ctx.sessionKey, 'ultra')]);
+  const ctx = context({ engine: 'codex', model: 'gpt-6.1-terra' });
+  await Promise.all([setThreadEngine(ctx.entry.slug, ctx.sessionKey, 'codex'), setThreadModel(ctx.entry.slug, ctx.sessionKey, 'gpt-6.1-terra'), setThreadEffort(ctx.entry.slug, ctx.sessionKey, 'ultra')]);
   await handleGeneral('settings.runtime', { scope: 'thread', field: 'engine', thread_engine: 'claude' }, ctx, ui);
   assert.equal(await getThreadEngine(ctx.entry.slug, ctx.sessionKey), 'claude');
   assert.equal(await getThreadModel(ctx.entry.slug, ctx.sessionKey), '');
@@ -271,7 +271,7 @@ test('thread engine change removes incompatible dependents and reset never chang
 
 test('clearing a thread engine validates dependents against its unpinned fallback', async () => {
   const ctx = context({ engine: 'claude' });
-  await Promise.all([setThreadEngine(ctx.entry.slug, ctx.sessionKey, 'codex'), setThreadModel(ctx.entry.slug, ctx.sessionKey, 'gpt-6-sol')]);
+  await Promise.all([setThreadEngine(ctx.entry.slug, ctx.sessionKey, 'codex'), setThreadModel(ctx.entry.slug, ctx.sessionKey, 'gpt-6.1-terra')]);
   const scopes = await generalRuntimeScopes(ctx);
   assert.match(scopes.thread.inherited.engine, /Follow channel \(Claude Code\)/);
   await handleGeneral('settings.runtime', { scope: 'thread', field: 'engine', thread_engine: '__default__' }, ctx, ui);
@@ -357,7 +357,7 @@ test('worst-case native member IDs and selected names fit Teams attachment budge
 });
 
 test('shared helpers validate runtime triples while clearing only incompatible dependencies', () => {
-  assert.deepEqual(nextRuntimeTriple({ engine: 'codex', model: 'gpt-6-sol', effort: 'ultra' }, 'engine', 'claude', 'claude'), { engine: 'claude', model: '', effort: '' });
+  assert.deepEqual(nextRuntimeTriple({ engine: 'codex', model: 'gpt-6.1-terra', effort: 'ultra' }, 'engine', 'claude', 'claude'), { engine: 'claude', model: '', effort: '' });
   assert.throws(() => runtimeSettingsPatch({ engine: 'unknown' }), /disabled|no longer enabled/);
   assert.throws(() => nextRuntimeTriple({}, 'unknown', '', 'claude'), /Unknown runtime/);
 });

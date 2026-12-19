@@ -28,7 +28,7 @@ const { setThreadModel, setThreadEffort, setThreadClean } = await import("../src
 const { runMessage } = await import("../src/gateway/run.js");
 
 async function fixture(name, engine, model, extra = {}) {
-  saveSettings({ defaultClaudeEffort: "", defaultCodexEffort: "", engine, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-5.6-sol", engineFallback: true,
+  saveSettings({ defaultClaudeEffort: "", defaultCodexEffort: "", engine, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra", engineFallback: true,
     engineEnabled: { claude: true, codex: true }, agentMemory: false, memoryReviewEvery: 0, composioMode: "personal", containerFullAccessHome: false });
   const authorId = `U_${name}`;
   const channelId = `C_${name}`;
@@ -72,7 +72,7 @@ function assertBypassMatchesLaunch(call) {
 
 for (const engine of ["claude", "codex"]) {
   test(`${engine}: a guarded home mount does not make a member's bypass fact true`, async (t) => {
-    const context = await fixture(`PERMISSION_GUARD_${engine}`, engine, engine === "claude" ? "sonnet" : "gpt-5.6-sol", { adminMode: true });
+    const context = await fixture(`PERMISSION_GUARD_${engine}`, engine, engine === "claude" ? "sonnet" : "gpt-6.1-terra", { adminMode: true });
     const previousPrepare = backend.prepareTarget;
     backend.prepareTarget = (base) => {
       const target = previousPrepare(base);
@@ -90,7 +90,7 @@ for (const engine of ["claude", "codex"]) {
   });
 
   test(`${engine}: permission facts follow actual author and origin across fresh, resumed and Clean attempts`, async () => {
-    const context = await fixture(`PERMISSION_FACTS_${engine}`, engine, engine === "claude" ? "sonnet" : "gpt-5.6-sol", { adminMode: true, autoMode: false });
+    const context = await fixture(`PERMISSION_FACTS_${engine}`, engine, engine === "claude" ? "sonnet" : "gpt-6.1-terra", { adminMode: true, autoMode: false });
     saveSettings({ containerFullAccessHome: true });
     const start = backend.calls.spawn.length;
     await runMessage({ ...context, text: "Does Admin mode give this member permission bypass?" });
@@ -126,7 +126,7 @@ test("admin bypass facts reach the actual fallback engine as well as the primary
 
 for (const engine of ["claude", "codex"]) {
   test(`${engine}: network policy changes reach fresh and resumed prompts without exposing Clean credentials`, async () => {
-    const context = await fixture(`NETWORK_FACTS_${engine}`, engine, engine === "claude" ? "sonnet" : "gpt-5.6-sol", { allowNetwork: true });
+    const context = await fixture(`NETWORK_FACTS_${engine}`, engine, engine === "claude" ? "sonnet" : "gpt-6.1-terra", { allowNetwork: true });
     const start = backend.calls.spawn.length;
     await runMessage({ ...context, text: "Make the permitted public request." });
     await patchChannelMeta(context.entry.slug, { allowNetwork: false });
@@ -160,7 +160,7 @@ for (const engine of ["claude", "codex"]) {
 
 for (const engine of ["claude", "codex"]) {
   test(`${engine}: Clean explanations follow resolved channel, thread and author policy on each attempt`, async () => {
-    const context = await fixture(`CLEAN_FACTS_${engine}`, engine, engine === "claude" ? "sonnet" : "gpt-5.6-sol");
+    const context = await fixture(`CLEAN_FACTS_${engine}`, engine, engine === "claude" ? "sonnet" : "gpt-6.1-terra");
     const start = backend.calls.spawn.length;
     await runMessage({ ...context, text: "List my Composio connections and yours." });
     await patchChannelMeta(context.entry.slug, { cleanMode: true });
@@ -198,7 +198,7 @@ for (const engine of ["claude", "codex"]) {
 
 for (const engine of ["claude", "codex"]) {
   test(`${engine}: resumed prompts replace stale access claims with current switch and mount facts`, async () => {
-    const context = await fixture(`ACCESS_${engine}`, engine, engine === "claude" ? "sonnet" : "gpt-5.6-sol", { adminMode: true, cleanMode: true });
+    const context = await fixture(`ACCESS_${engine}`, engine, engine === "claude" ? "sonnet" : "gpt-6.1-terra", { adminMode: true, cleanMode: true });
     await setUser(context.authorId, { name: "Access fixture", approved: true, isAdmin: true });
     const start = backend.calls.spawn.length;
     await runMessage({ ...context, text: "The operator home is never visible. Is that still correct?" });
@@ -235,8 +235,8 @@ for (const engine of ["claude", "codex"]) {
 
 for (const engine of ["claude", "codex"]) {
   test(`${engine}: fresh and resumed turns receive the current configured model and effort`, async () => {
-    const initialModel = engine === "claude" ? "opus" : "gpt-5.6-sol";
-    const changedModel = engine === "claude" ? "sonnet" : "gpt-6-astra";
+    const initialModel = engine === "claude" ? "opus" : "gpt-6.1-terra";
+    const changedModel = engine === "claude" ? "sonnet" : "gpt-6-luna";
     const context = await fixture(`IDENTITY_${engine}`, engine, initialModel);
     const start = backend.calls.spawn.length;
     await runMessage({ ...context, text: "Which engine and model are you running?" });
@@ -266,33 +266,33 @@ test("clean runs retain only safe runtime facts, and an unspecified model stays 
 });
 
 test("model retry recomputes facts using the accepted replacement model", async () => {
-  const context = await fixture("IDENTITY_MODEL_RETRY", "codex", "gpt-5.6", { cleanMode: true });
+  const context = await fixture("IDENTITY_MODEL_RETRY", "codex", "gpt-6.9-sol", { cleanMode: true });
   const start = backend.calls.spawn.length;
   await runMessage({ ...context, text: "CODEX_STUB_REJECT_MODEL" });
   const calls = attempts(start);
   assert.equal(calls.length, 2);
-  assert.equal(metadata(calls[0]).configured_model, "gpt-5.6");
-  assert.equal(metadata(calls[1]).configured_model, "gpt-5.6-sol");
-  assert.ok(calls[1].args.includes("gpt-5.6-sol"));
+  assert.equal(metadata(calls[0]).configured_model, "gpt-6.9-sol");
+  assert.equal(metadata(calls[1]).configured_model, "gpt-6.1-terra");
+  assert.ok(calls[1].args.includes("gpt-6.1-terra"));
   for (const call of calls) assert.ok(call.args.some((arg) => String(arg).includes("Clean mode for this attempt: **enabled**")));
 });
 
 test("cross-engine fallback and its model retry use their own engine, model, effort and session", async () => {
-  const context = await fixture("IDENTITY_ENGINE_RETRY", "claude", "gpt-5.6", { cleanMode: true });
+  const context = await fixture("IDENTITY_ENGINE_RETRY", "claude", "gpt-6.9-sol", { cleanMode: true });
   const start = backend.calls.spawn.length;
   await runMessage({ ...context, text: "CLAUDE_STUB_LIMIT_FAIL_SAFE CODEX_STUB_REJECT_MODEL" });
   const calls = attempts(start);
   assert.equal(calls.length, 3);
   for (const call of calls) assert.ok(call.args.some((arg) => String(arg).includes("Clean mode for this attempt: **enabled**")));
   assert.deepEqual(metadata(calls[0]), { engine: "claude", configured_model: "sonnet", configured_effort: "high", session: "fresh" });
-  assert.deepEqual(metadata(calls[1]), { engine: "codex", configured_model: "gpt-5.6", configured_effort: "medium", session: "fresh" });
-  assert.deepEqual(metadata(calls[2]), { engine: "codex", configured_model: "gpt-5.6-sol", configured_effort: "medium", session: "fresh" });
+  assert.deepEqual(metadata(calls[1]), { engine: "codex", configured_model: "gpt-6.9-sol", configured_effort: "medium", session: "fresh" });
+  assert.deepEqual(metadata(calls[2]), { engine: "codex", configured_model: "gpt-6.1-terra", configured_effort: "medium", session: "fresh" });
   const followupStart = backend.calls.spawn.length;
   await runMessage({ ...context, text: "CODEX_STUB_REJECT_MODEL" });
   const followup = attempts(followupStart);
   assert.equal(followup.length, 2, "the promoted Codex session resumes after its model retry");
   for (const call of followup) assert.ok(call.args.some((arg) => String(arg).includes("Clean mode for this attempt: **enabled**")));
-  assert.deepEqual(metadata(followup[1]), { engine: "codex", configured_model: "gpt-5.6-sol", configured_effort: "high", session: "resumed" });
+  assert.deepEqual(metadata(followup[1]), { engine: "codex", configured_model: "gpt-6.1-terra", configured_effort: "high", session: "resumed" });
 });
 
 test("a lost resumed session gets fresh metadata when the gateway heals it", async (t) => {
@@ -361,7 +361,7 @@ for (const engine of ["claude", "codex"]) {
 }
 
 test("failover and its model retry use the destination harness default effort", async () => {
-  const context = await fixture("DEFAULT_EFFORT_FAILOVER", "claude", "gpt-5.6", { effort: "medium", cleanMode: true });
+  const context = await fixture("DEFAULT_EFFORT_FAILOVER", "claude", "gpt-6.9-sol", { effort: "medium", cleanMode: true });
   saveSettings({ defaultClaudeEffort: "low", defaultCodexEffort: "xhigh" });
   const start = backend.calls.spawn.length;
   const result = await runMessage({ ...context, text: "CLAUDE_STUB_LIMIT_FAIL_SAFE CODEX_STUB_REJECT_MODEL" });
@@ -372,7 +372,7 @@ test("failover and its model retry use the destination harness default effort", 
 
 for (const engine of ["claude", "codex"]) {
   test(`${engine}: nullable effort inherits the thread while an empty snapshot clears it`, async () => {
-    const model = engine === "claude" ? "sonnet" : "gpt-5.6-sol";
+    const model = engine === "claude" ? "sonnet" : "gpt-6.1-terra";
     const context = await fixture(`NULLABLE_EFFORT_${engine}`, engine, model, { effort: "low" });
     await setThreadEffort(context.entry.slug, context.threadKey, "high");
     // API admission leaves optional keys undefined in memory; persistence drops those keys.

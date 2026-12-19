@@ -35,7 +35,7 @@ for (const engine of ["claude", "codex"]) {
   test(`${engine}: a proxy-mode turn gets placeholders, the prompt names them, and the run_config says enforced`, async () => {
     // An install that predates the strict default (pinned off at boot): an unruled secret is raw
     // and flagged. The strict default is the next test.
-    saveSettings({ engine, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-5.6-sol", engineFallback: false,
+    saveSettings({ engine, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra", engineFallback: false,
       engineEnabled: { claude: true, codex: true }, agentMemory: false, memoryReviewEvery: 0, composioMode: "personal",
       containerClaudeOauthToken: SETUP_TOKEN, containerEgressSecretsStrict: false });
     const channelId = `C_EGRUN_${engine}`;
@@ -105,7 +105,7 @@ test("strict (the new-install default): an unruled secret is withheld from the c
 
 for (const engine of ["claude", "codex"]) {
   test(`${engine}: readable URLs survive runMessage streaming and final output`, async () => {
-    saveSettings({ engine, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-5.6-sol", engineFallback: false,
+    saveSettings({ engine, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra", engineFallback: false,
       engineEnabled: { claude: true, codex: true }, agentMemory: false, memoryReviewEvery: 0,
       composioMode: "personal", containerClaudeOauthToken: SETUP_TOKEN, containerEgressSecretsStrict: false });
     const channelId = `C_VISIBLE_${engine}`;
@@ -147,7 +147,7 @@ for (const engine of ["claude", "codex"]) {
 // itself still receives the placeholder unchanged, so the proxy can swap it on its declared host.
 for (const engine of ["claude", "codex"]) {
   test(`${engine}: a hidden secret's placeholder is redacted from the stream, events and final reply, and still injected`, async () => {
-    saveSettings({ engine, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-5.6-sol", engineFallback: false,
+    saveSettings({ engine, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6.1-terra", engineFallback: false,
       engineEnabled: { claude: true, codex: true }, agentMemory: false, memoryReviewEvery: 0,
       composioMode: "personal", containerClaudeOauthToken: SETUP_TOKEN, containerEgressSecretsStrict: true });
     const channelId = `C_PLACEHOLDER_${engine}`;

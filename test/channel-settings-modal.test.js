@@ -71,16 +71,16 @@ const snapshot = {
     effectiveEngine: "Claude",
     gatewayEngineId: "claude",
     gatewayEngineLabel: "Claude",
-    configuredModel: "claude-opus-4-8",
-    gatewayModel: "claude-sonnet-4-6",
+    configuredModel: "claude-opus-5-5",
+    gatewayModel: "claude-sonnet-5-5",
     configuredEffort: "high",
     scopes: {
       channel: {
-        values: { engine: "", model: "claude-opus-4-8", effort: "high" },
-        inherited: { engine: "Inherited default (Claude)", model: "Inherited default (claude-sonnet-4-6)", effort: "Engine default" },
+        values: { engine: "", model: "claude-opus-5-5", effort: "high" },
+        inherited: { engine: "Inherited default (Claude)", model: "Inherited default (claude-sonnet-5-5)", effort: "Engine default" },
         options: {
           engines: [{ label: "Claude", value: "claude" }, { label: "Codex", value: "codex" }],
-          models: [{ label: "Opus 4.8", value: "claude-opus-4-8" }],
+          models: [{ label: "Opus 4.8", value: "claude-opus-5-5" }],
           efforts: [{ label: "High", value: "high" }],
         },
       },
@@ -88,10 +88,10 @@ const snapshot = {
         values: { engine: "codex", model: "", effort: "" },
         pinned: true,
         sessionEngineLabel: "",
-        inherited: { engine: "Follow channel (Claude)", model: "Follow channel (gpt-5.6-sol)", effort: "Follow channel (engine default)" },
+        inherited: { engine: "Follow channel (Claude)", model: "Follow channel (gpt-6.3-astra)", effort: "Follow channel (engine default)" },
         options: {
           engines: [{ label: "Claude", value: "claude" }, { label: "Codex", value: "codex" }],
-          models: [{ label: "GPT-5.6", value: "gpt-5.6-sol" }],
+          models: [{ label: "GPT-5.6", value: "gpt-6.3-astra" }],
           efforts: [{ label: "High", value: "high" }],
         },
       },
@@ -192,7 +192,7 @@ test("a settings control's command is read from a button value or from the picke
   // A tab button from a view opened before the dropdown came back routes through the same command.
   assert.deepEqual(settingsCommand({ value: actionValue("tab", { c: state.channelId, u: state.ownerId, p: "skills" }) }), { o: "tab", c: state.channelId, u: state.ownerId, p: "skills" });
   // A runtime dropdown's bare model id is not a command, and neither is a missing control.
-  assert.deepEqual(settingsCommand({ selected_option: { value: "claude-opus-4-8" } }), {});
+  assert.deepEqual(settingsCommand({ selected_option: { value: "claude-opus-5-5" } }), {});
   assert.deepEqual(settingsCommand({}), {});
   assert.deepEqual(settingsCommand(undefined), {});
 });
@@ -299,12 +299,12 @@ test("Agent edits the channel default and the thread pin in place, one row of dr
   assert.deepEqual(row("thread").map((element) => element.action_id), [CHANNEL_SETTINGS_THREAD_ENGINE_ACTION_ID, CHANNEL_SETTINGS_THREAD_MODEL_ACTION_ID, CHANNEL_SETTINGS_THREAD_EFFORT_ACTION_ID, CHANNEL_SETTINGS_THREAD_RESET_ACTION_ID]);
   const byAction = Object.fromEntries([...row("channel"), ...row("thread")].map((element) => [element.action_id, element]));
   // Stored values preselect themselves; an unset field preselects what it inherits.
-  assert.equal(byAction[CHANNEL_SETTINGS_RUNTIME_MODEL_ACTION_ID].initial_option.value, "claude-opus-4-8");
+  assert.equal(byAction[CHANNEL_SETTINGS_RUNTIME_MODEL_ACTION_ID].initial_option.value, "claude-opus-5-5");
   assert.equal(byAction[CHANNEL_SETTINGS_RUNTIME_ENGINE_ACTION_ID].initial_option.value, SETTINGS_DEFAULT_VALUE);
   assert.equal(byAction[CHANNEL_SETTINGS_RUNTIME_ENGINE_ACTION_ID].initial_option.text.text, "Inherited default (Claude) (default)");
   assert.equal(byAction[CHANNEL_SETTINGS_THREAD_ENGINE_ACTION_ID].initial_option.value, "codex");
   // The thread's model catalog follows the harness the THREAD runs, not the channel's.
-  assert.deepEqual(byAction[CHANNEL_SETTINGS_THREAD_MODEL_ACTION_ID].options.map((item) => item.value), [SETTINGS_DEFAULT_VALUE, "gpt-5.6-sol"]);
+  assert.deepEqual(byAction[CHANNEL_SETTINGS_THREAD_MODEL_ACTION_ID].options.map((item) => item.value), [SETTINGS_DEFAULT_VALUE, "gpt-6.3-astra"]);
   for (const [actionId, expected] of [
     [CHANNEL_SETTINGS_RUNTIME_ENGINE_ACTION_ID, { scope: "channel", field: "engine" }],
     [RUNTIME_EFFORT_ACTION_ID, { scope: "channel", field: "effort" }],
@@ -339,18 +339,18 @@ test("one runtime dropdown at a time, dropping only the dependents its new value
   // A model names one specific harness, so a harness change always drops it; an effort survives
   // only while the harness the thread moved to still offers it for the model it now runs.
   assert.deepEqual(
-    nextRuntimeTriple({ engine: "codex", model: "gpt-5.6-sol", effort: "ultra" }, "engine", "claude", "claude"),
+    nextRuntimeTriple({ engine: "codex", model: "gpt-6.3-astra", effort: "ultra" }, "engine", "claude", "claude"),
     { engine: "claude", model: "", effort: "" },
   );
   assert.deepEqual(
-    nextRuntimeTriple({ engine: "claude", model: "claude-opus-4-8", effort: "high" }, "engine", "codex", "claude"),
+    nextRuntimeTriple({ engine: "claude", model: "claude-opus-5-5", effort: "high" }, "engine", "codex", "claude"),
     { engine: "codex", model: "", effort: "high" },
   );
   // Choosing a model on the same harness keeps the engine untouched.
-  assert.equal(nextRuntimeTriple({ engine: "codex", model: "", effort: "" }, "model", "gpt-5.6-sol", "claude").engine, "codex");
+  assert.equal(nextRuntimeTriple({ engine: "codex", model: "", effort: "" }, "model", "gpt-6.3-astra", "claude").engine, "codex");
   // The inherit sentinel clears the field, and an empty engine falls back to the scope's parent.
   assert.deepEqual(
-    nextRuntimeTriple({ engine: "", model: "claude-opus-4-8", effort: "" }, "engine", SETTINGS_DEFAULT_VALUE, "codex"),
+    nextRuntimeTriple({ engine: "", model: "claude-opus-5-5", effort: "" }, "engine", SETTINGS_DEFAULT_VALUE, "codex"),
     { engine: "", model: "", effort: "" },
   );
 });
@@ -662,8 +662,8 @@ test("the runtime tab's thread scope reports the pins in force and the catalogs 
   const { saveSession } = await import("../src/gateway/sessions.js");
   const slug = "runtime-scope-channel";
   const thread = "1700000000.000900";
-  const meta = { engine: "claude", model: "claude-opus-4-8", effort: "high" };
-  const base = { runtime: { ...snapshot.runtime, configuredEngineId: "claude", configuredModel: "claude-opus-4-8", configuredEffort: "high", effectiveEngineId: "claude" } };
+  const meta = { engine: "claude", model: "claude-opus-5-5", effort: "high" };
+  const base = { runtime: { ...snapshot.runtime, configuredEngineId: "claude", configuredModel: "claude-opus-5-5", configuredEffort: "high", effectiveEngineId: "claude" } };
 
   // No thread context at all: only the channel scope exists, so no control can widen a channel
   // default into a pin on a thread the view cannot name.
@@ -674,52 +674,52 @@ test("the runtime tab's thread scope reports the pins in force and the catalogs 
   assert.deepEqual(clean.thread.values, { engine: "", model: "", effort: "" });
   assert.equal(clean.thread.pinned, false);
   assert.equal(clean.thread.inherited.engine, "Follow channel (Claude Code)");
-  assert.equal(clean.thread.inherited.model, "Follow channel (claude-opus-4-8)");
+  assert.equal(clean.thread.inherited.model, "Follow channel (claude-opus-5-5)");
 
   // An unpinned thread whose live session was minted by the other harness keeps running there —
   // the tab names it instead of promising the channel's engine.
   await saveSession(slug, thread, "sess-codex-1", "codex");
   const minted = await runtimeScopes(slug, meta, base, thread);
   assert.equal(minted.thread.sessionEngineLabel, "Codex");
-  assert.ok(minted.thread.options.models.every((item) => item.value !== "claude-opus-4-8"));
+  assert.ok(minted.thread.options.models.every((item) => item.value !== "claude-opus-5-5"));
 
   // A pinned harness cannot inherit the channel's model: it is a flag for the other CLI.
   await setThreadEngine(slug, thread, "codex");
-  await setThreadModel(slug, thread, "gpt-5.6-sol");
+  await setThreadModel(slug, thread, "gpt-6.3-astra");
   await setThreadEffort(slug, thread, "low");
   const pinned = await runtimeScopes(slug, meta, base, thread);
-  assert.deepEqual(pinned.thread.values, { engine: "codex", model: "gpt-5.6-sol", effort: "low" });
+  assert.deepEqual(pinned.thread.values, { engine: "codex", model: "gpt-6.3-astra", effort: "low" });
   assert.equal(pinned.thread.pinned, true);
   assert.equal(pinned.thread.sessionEngineLabel, "", "an explicit pin needs no explanation");
-  assert.notEqual(pinned.thread.inherited.model, "Follow channel (claude-opus-4-8)");
+  assert.notEqual(pinned.thread.inherited.model, "Follow channel (claude-opus-5-5)");
   assert.equal(pinned.thread.inherited.engine, "Follow channel (Claude Code)", "the inherit option still names the CHANNEL's engine");
   // The channel scope is untouched by any of it.
-  assert.deepEqual(pinned.channel.values, { engine: "claude", model: "claude-opus-4-8", effort: "high" });
+  assert.deepEqual(pinned.channel.values, { engine: "claude", model: "claude-opus-5-5", effort: "high" });
 });
 
 test("dedicated Codex login shows status and retains harness selection in Slack", async () => {
-  const meta = { channelId: "C_OWN_CODEX", codexAuthSource: "channel", engine: "codex", model: "gpt-5.6-sol", effort: "low" };
+  const meta = { channelId: "C_OWN_CODEX", codexAuthSource: "channel", engine: "codex", model: "gpt-6.3-astra", effort: "low" };
   const data = { ...snapshot, runtime: { ...snapshot.runtime, channelLogin: true, channelLoginStatus: "Signed in with ChatGPT", configuredEngineId: "codex", configuredModel: meta.model, configuredEffort: meta.effort, effectiveEngineId: "codex" } };
   const scopes = await runtimeScopes("own-codex-channel", meta, data, state.threadTs);
   const view = buildChannelSettingsView({ ...data, runtime: { ...data.runtime, scopes } }, state, { tab: "agent", canEditRuntime: true });
   assert.match(rendered(view), /this channel's own login · Signed in with ChatGPT/);
   assert.equal(elements(view).some((element) => element.action_id === CHANNEL_SETTINGS_RUNTIME_ENGINE_ACTION_ID || element.action_id === CHANNEL_SETTINGS_THREAD_ENGINE_ACTION_ID), true);
-  assert.equal(scopes.channel.values.model, "gpt-5.6-sol");
-  assert.equal(scopes.channel.options.models.some((item) => item.value === "gpt-5.6-sol"), true);
+  assert.equal(scopes.channel.values.model, "gpt-6.3-astra");
+  assert.equal(scopes.channel.options.models.some((item) => item.value === "gpt-6.3-astra"), true);
 });
 
 test("a DM following an org template inherits that template's runtime, not the gateway's", async () => {
   const { saveSettings, getSettings, getEngine } = await import("../src/config/settings.js");
   const before = getSettings();
   try {
-    await saveSettings({ ...before, engine: "claude", dmTemplates: { ...(before.dmTemplates || {}), user: { engine: "codex", model: "gpt-5.6-sol", effort: "low" } } });
+    await saveSettings({ ...before, engine: "claude", dmTemplates: { ...(before.dmTemplates || {}), user: { engine: "codex", model: "gpt-6.3-astra", effort: "low" } } });
     assert.equal(getEngine(), "claude", "the gateway default is the OTHER harness");
     const meta = { isDM: true, template: "user", engine: "", model: "", effort: "" };
-    const scopes = await runtimeScopes("dm-template-channel", meta, { runtime: { ...snapshot.runtime, configuredEngineId: "codex", configuredModel: "gpt-5.6-sol", configuredEffort: "low", effectiveEngineId: "codex" } }, "");
+    const scopes = await runtimeScopes("dm-template-channel", meta, { runtime: { ...snapshot.runtime, configuredEngineId: "codex", configuredModel: "gpt-6.3-astra", configuredEffort: "low", effectiveEngineId: "codex" } }, "");
     // The empty-value label has to name what this DM actually falls back to. Saying "Claude" here
     // would also mean a Codex model pick got validated against Claude and refused.
     assert.equal(scopes.channel.inherited.engine, "Inherited default (Codex)");
-    assert.equal(scopes.channel.inherited.model, "Inherited default (gpt-5.6-sol)");
+    assert.equal(scopes.channel.inherited.model, "Inherited default (gpt-6.3-astra)");
     assert.equal(scopes.channel.inherited.effort, "Inherited default (low)");
   } finally {
     await saveSettings(before);
@@ -731,11 +731,11 @@ test("a channel pinned to the non-default harness names THAT harness's default m
   const before = getSettings();
   try {
     // Gateway default engine is Codex; this channel is pinned to Claude with no model of its own.
-    await saveSettings({ ...before, engine: "codex", defaultClaudeModel: "opus[1m]", defaultCodexModel: "gpt-6-sol" });
+    await saveSettings({ ...before, engine: "codex", defaultClaudeModel: "opus[1m]", defaultCodexModel: "gpt-6.1-terra" });
     const meta = { engine: "claude", model: "", effort: "" };
     const scopes = await runtimeScopes("pinned-claude-channel", meta, { runtime: { ...snapshot.runtime, configuredEngineId: "claude", configuredModel: "", configuredEffort: "", effectiveEngineId: "claude" } }, "");
     // What a run here actually uses is Claude's default; the Codex default must not be shown as
-    // the inherited value of a Claude channel (QA-0925: "Inherited default (gpt-6-sol)").
+    // the inherited value of a Claude channel (QA-0925: "Inherited default (gpt-6.1-terra)").
     assert.equal(scopes.channel.inherited.model, "Inherited default (opus[1m])");
     assert.equal(scopes.channel.inherited.engine, "Inherited default (Codex)", "the ENGINE row still names what an unset engine inherits");
     assert.ok(scopes.channel.options.models.every((option) => !/^gpt-/.test(option.value)), "and the catalog is Claude's");
@@ -751,12 +751,12 @@ test("a thread pick is validated against the harness the dropdown offered, not t
   const thread = "1700000000.000700";
   const entry = { slug, channelId: "C_OFFERED", name: "offered" };
   const state = { channelId: "C_OFFERED", slug, threadTs: thread, ownerId: "U_MANAGER" };
-  const meta = { engine: "claude", model: "claude-opus-4-8", effort: "" };
+  const meta = { engine: "claude", model: "claude-opus-5-5", effort: "" };
   // Unpinned thread, Claude channel, but the live session belongs to Codex — so the tab offers
   // Codex models. Picking one has to stick: validating it against the CHANNEL's Claude would have
   // dropped it as foreign and turned the click into a silent no-op.
   await saveSession(slug, thread, "sess-offered-1", "codex");
-  const offered = (await runtimeScopes(slug, meta, { runtime: { configuredEngineId: "claude", configuredModel: "claude-opus-4-8", configuredEffort: "", effectiveEngineId: "claude" } }, thread)).thread;
+  const offered = (await runtimeScopes(slug, meta, { runtime: { configuredEngineId: "claude", configuredModel: "claude-opus-5-5", configuredEffort: "", effectiveEngineId: "claude" } }, thread)).thread;
   assert.equal(offered.sessionEngineLabel, "Codex");
   const chosen = offered.options.models[0].value;
 
@@ -845,10 +845,10 @@ test("Slack settings reject an unconfigured provider before replacing thread pin
   saveSettings({ engineEnabled: { claude: true, codex: true, "qwen-eu": true }, qwenEuApiKey: "", qwenEuBaseUrl: "" });
   const entry = { slug: "provider-settings-pins" }, threadTs = "1800000000.345678";
   await setThreadEngine(entry.slug, threadTs, "codex");
-  await setThreadModel(entry.slug, threadTs, "gpt-6-sol");
+  await setThreadModel(entry.slug, threadTs, "gpt-6.1-terra");
   await setThreadEffort(entry.slug, threadTs, "high");
   await assert.rejects(applyThreadRuntimeSelection({ entry, meta: { engine: "claude" }, state: { channelId: "C_PROVIDER", threadTs }, actorId: "U_MANAGER", field: "engine", value: "qwen-eu" }), /not configured/);
-  assert.deepEqual([await getThreadEngine(entry.slug, threadTs), await getThreadModel(entry.slug, threadTs), await getThreadEffort(entry.slug, threadTs)], ["codex", "gpt-6-sol", "high"]);
+  assert.deepEqual([await getThreadEngine(entry.slug, threadTs), await getThreadModel(entry.slug, threadTs), await getThreadEffort(entry.slug, threadTs)], ["codex", "gpt-6.1-terra", "high"]);
 });
 
 test("Cloud MCP manager marks inadmissible definitions and offers only removal for existing selections", () => {
@@ -886,9 +886,9 @@ test("native You and MCP pages show the scoped account list beneath Composio and
 
 
 test("Skills page names each channel skill's preferred model", () => {
-  const view = buildChannelSettingsView({ ...snapshot, skills: { ...(snapshot.skills || {}), additional: ["triage", "plain"], channel: ["triage", "plain"], organization: [], templates: [], models: { triage: "gpt-6.1-sol" } } }, state, { tab: "skills" });
+  const view = buildChannelSettingsView({ ...snapshot, skills: { ...(snapshot.skills || {}), additional: ["triage", "plain"], channel: ["triage", "plain"], organization: [], templates: [], models: { triage: "gpt-6-luna" } } }, state, { tab: "skills" });
   const text = rendered(view);
-  assert.match(text, /Preferred models: `triage` _\(gpt-6\.1-sol\)_/);
+  assert.match(text, /Preferred models: `triage` _\(gpt-6-luna\)_/);
   assert.doesNotMatch(text, /`plain` _\(/);
 });
 

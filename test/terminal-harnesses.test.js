@@ -27,7 +27,7 @@ test("optional harnesses activate before terminal login and retain independent d
   saveSettings({ engine: "claude", engineEnabled: undefined });
   assert.equal(isEngineEnabled("codex-eu"), false);
   assert.equal(isEngineEnabled("claude-bedrock"), false);
-  const res = await put({ engineEnabled: { "codex-eu": true, "claude-bedrock": true }, defaultCodexEuModel: "gpt-6-sol", defaultCodexEuEffort: "high", defaultBedrockModel: "eu.anthropic.claude-sonnet-4-6-v1:0", defaultBedrockEffort: "medium" });
+  const res = await put({ engineEnabled: { "codex-eu": true, "claude-bedrock": true }, defaultCodexEuModel: "gpt-6.1-terra", defaultCodexEuEffort: "high", defaultBedrockModel: "eu.anthropic.claude-sonnet-4-6-v1:0", defaultBedrockEffort: "medium" });
   assert.equal(res.status, 200, JSON.stringify(res.body));
   for (const id of ["codex-eu", "claude-bedrock"]) {
     assert.equal(res.body.engineEnabled[id], true);
@@ -35,14 +35,14 @@ test("optional harnesses activate before terminal login and retain independent d
     assert.equal(adapterFor(id).supports.warmPool, false);
   }
   const reread = await (await fetch(`${base}/settings`)).json();
-  assert.equal(reread.defaultCodexEuModel, "gpt-6-sol");
+  assert.equal(reread.defaultCodexEuModel, "gpt-6.1-terra");
   assert.equal(reread.defaultCodexEuEffort, "high");
   assert.equal(reread.defaultBedrockModel, "eu.anthropic.claude-sonnet-4-6-v1:0");
   assert.equal(reread.defaultBedrockEffort, "medium");
   assert.equal((await put({ engine: "codex-eu" })).status, 400);
   assert.equal((await put({ engine: "claude-bedrock" })).status, 400);
   assert.equal((await put({ defaultCodexEuModel: "sonnet" })).status, 400);
-  assert.equal((await put({ defaultBedrockModel: "gpt-6-sol" })).status, 400);
+  assert.equal((await put({ defaultBedrockModel: "gpt-6.1-terra" })).status, 400);
   saveSettings({ engineEnabled: undefined });
 });
 
@@ -69,7 +69,7 @@ test("Bedrock model IDs are validated before reaching the provider", () => {
 
 test("Codex EU preserves Codex cache accounting and Bedrock never borrows prices", () => {
   const usage = { input_tokens: 100, cached_input_tokens: 60, output_tokens: 20 };
-  assert.deepEqual(normalizeUsage({ engine: "codex-eu", model: "gpt-6-sol", usage }), normalizeUsage({ engine: "codex", model: "gpt-6-sol", usage }));
+  assert.deepEqual(normalizeUsage({ engine: "codex-eu", model: "gpt-6.1-terra", usage }), normalizeUsage({ engine: "codex", model: "gpt-6.1-terra", usage }));
   const bedrock = normalizeUsage({ engine: "claude-bedrock", usage: { input_tokens: 10, cache_read_input_tokens: 4, output_tokens: 3 }, costUSD: null });
   assert.equal(bedrock.inTok, 14);
   assert.equal(bedrock.costUSD, null);
