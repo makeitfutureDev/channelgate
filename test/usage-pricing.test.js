@@ -10,7 +10,7 @@ const {
   CODEX_SOL_PRICE_CUTOVER,
   CODEX_TERRA_LUNA_PRICE_CUTOVER,
   CODEX_61_SOL_LAUNCH,
-  CODEX_62_LAUNCH,
+  CODEX_62_LAUNCH, CODEX_63_ASTRA_LAUNCH,
   CODEX_61_TERRA_LAUNCH,
   applyCodexPricingRefresh,
   autoRefreshCodexPricing,
@@ -267,5 +267,22 @@ test("GPT-6.2 launch prices respect the per-request long-context boundary and sn
     assert.ok(estimateCodexCost(longUsage, model).costUSD < long, "aggregate tokens never imply a single long request");
     assert.equal(estimateCodexCost(usage, `${model}-preview`).costUSD, null);
   }
+  db.close();
+});
+
+test("GPT-6.3 Astra launch price matches 6.2 Astra, with the per-request long-context uplift", () => {
+  const db = fixture();
+  const model = "gpt-6.3-astra";
+  const before = addPricingEvidence(db, "2026-12-10T23:59:59.999Z", model);
+  const launch = addPricingEvidence(db, CODEX_63_ASTRA_LAUNCH, model);
+  const plan = buildCodexPricingRefresh({ db });
+  assert.equal(plan.componentUpdates.find((row) => row.id === before).costUSD, null);
+  assert.ok(plan.componentUpdates.find((row) => row.id === launch).costUSD > 0);
+  const usage = { input_tokens: 272_000, cached_input_tokens: 20_000, cache_write_input_tokens: 10_000, output_tokens: 1_000 };
+  assert.equal(estimateCodexCost(usage, model, [{ usage }]).costUSD, 2.084);
+  const longUsage = { ...usage, input_tokens: 272_001 };
+  assert.equal(estimateCodexCost(longUsage, model, [{ usage: longUsage }]).costUSD, 4.148016);
+  assert.equal(estimateCodexCost(longUsage, `${model}-2026-12-11`, [{ usage: longUsage }]).costUSD, 4.148016);
+  assert.equal(estimateCodexCost(usage, `${model}-preview`).costUSD, null);
   db.close();
 });

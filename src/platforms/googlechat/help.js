@@ -1,3 +1,4 @@
+import { CHAT_HELP } from "../../gateway/chat-control-names.js";
 import { getEmailAccountsEnabled } from '../../config/settings.js';
 // Compact native Cards v2 help and its complete text fallback share the same content.
 // Sections expand in the Chat client and do not submit an action or start an engine.
@@ -23,7 +24,8 @@ const ALL_TOPICS = [
     '`/secrets` — Open Variables. Enter credential values only in the protected browser page; stored values are never shown or prefilled.',
     '`/files [folder]` — Browse, download, edit eligible text, or upload files with write access.',
     '`/sendfile <path>` — Open a workspace file for download.',
-    '`/status` — See the harness, model, effort and active/queued requests.',
+    CHAT_HELP,
+        '`/status` — See the harness, model, effort and active/queued requests.',
     '`/jobs` — List running background jobs.',
     '`/model` — Open the harness, model and effort picker. Choose a combination and Apply.',
     '`/model [harness] [model|default]` — Change the runtime directly, subject to policy.',

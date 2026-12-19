@@ -604,6 +604,7 @@ export async function recoverRuns(stale, {
         getForkFallbackContext: rec.forkFallback?.sourceThreadTs
           ? (await import("../slack/message-pipeline.js")).forkFallbackContextGetter(client, { channelId: rec.channelId, botUserId: rec.queuedFork?.botUserId || "", fallback: rec.forkFallback })
           : null,
+        ...(rec.chatInput && !rec.questionSubmissionId ? { chatInput: rec.chatInput } : {}),
         overrides: rec.runtimeOverrides || null,
         attachments: Array.isArray(rec.attachments) ? rec.attachments : [],
         ...(rec.questionSubmissionId ? { questionSubmissionId: rec.questionSubmissionId,

@@ -1,3 +1,4 @@
+import { CHAT_HELP } from "../gateway/chat-control-names.js";
 // Practical, user-facing operating guide returned by the typed `/help` command. Keep this separate
 // from app.js so its important workflows can be regression-tested without wiring a Slack app.
 export const HELP_TEXT =
@@ -26,6 +27,7 @@ export const HELP_TEXT =
   "• `/fork [:model-shortcut] <new message>` — branch from a completed Claude or Codex container session into a linked new Slack thread; same-engine shortcuts fork the session, other-engine shortcuts start a new session with Slack history (busy threads queue the fork automatically)\n" +
   "• `/delete` — delete this thread's messages (admin; irreversible—everyone's if an admin user token is set in Settings, otherwise mine only)\n" +
   "• `/secrets` — open Variables for this channel, your personal scope, and (admins) the organization. Listings show names and masked values; add/replace follows your permissions. Channel values override personal values, then organization values. Hidden secrets work only on approved servers; a new server can require an admin approval. Passwords and connection strings stay usable by programs. Stored values are never shown in this console\n" +
+  "• Goals and diagnostics: " + CHAT_HELP + "\n" +
   "• `/context` — token usage of the last turn\n" +
   "• `/resume` — terminal command to open this thread's session locally; `/resume <command or session id>` continues an existing session from this channel's folder in this thread\n" +
   "• `/pending` — threads where I'm waiting on your decision (alias `/followups`; bare `pending` / `my followups` work too)\n" +

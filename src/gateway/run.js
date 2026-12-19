@@ -1,3 +1,9 @@
+import { runChatWork, reviewDirective, workIntent } from "./chat-work.js";
+import { publicConnections, rememberFootprint } from "./chat-diagnostics.js";
+import { chatHistory } from "./chat-checkpoints.js";
+import { goalPrompt } from "../engines/goal-prompt.js";
+import { supportsPersistentEffort } from "../engines/persistent-effort.js";
+import { getSessionRuntime } from "./sessions.js";
 import { assertChannelBudget, budgetRefusal } from "./channel-budget.js";
 import { requireEnterpriseFeature } from "../ee/feature-entitlements.js";
 import { effectiveMeta } from "./effective-meta.js";
@@ -708,9 +714,9 @@ export async function runMessage(args) {
     : null;
   try {
     if (question?.sessionThreadKey) await args.verifyQuestionAccess?.();
-    return await runMessageImpl({ ...args, threadKey: sessionKey,
+    return await runChatWork(args, next => runMessageImpl({ ...next, threadKey: sessionKey,
       admissionThreadKey: question?.threadKey ?? args.admissionThreadKey ?? args.threadKey,
-      ...(question?.sessionThreadKey ? { questionThreadKey: question.threadKey, scheduledQuestion: question } : {}) });
+      ...(question?.sessionThreadKey ? { questionThreadKey: question.threadKey, scheduledQuestion: question } : {}) }));
   } catch (error) {
     if (error.code === "channel_spending_limit") {
       const entry = await getChannelEntry(args.channelId);
@@ -720,7 +726,7 @@ export async function runMessage(args) {
   } finally { release?.(); }
 }
 
-async function runMessageImpl({ channelId, authorId, workspaceId = "", text, threadKey, admissionThreadKey = threadKey, attachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }) {
+async function runMessageImpl({ chatInput = "", channelId, authorId, workspaceId = "", text, threadKey, admissionThreadKey = threadKey, attachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }) {
   // Fail closed before anything else: a run with no declared origin is a programming error, not a
   // default-to-interactive.
   if (!RUN_ORIGINS.includes(origin)) throw new Error(`runMessage requires a valid origin (got ${JSON.stringify(origin)}); one of: ${RUN_ORIGINS.join(", ")}`);
@@ -728,6 +734,14 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // background agent and its continuation, which run on a synthetic `<thread>::agent-<id>` key —
   // the source thread the daemon recorded. Never an unrelated thread.
   const settingsKey = String(settingsThreadKey || threadKey || "");
+  const intent = workIntent(chatInput);
+  const sideQuestion = origin === "side_question";
+  const reviewOnly = sideQuestion || Boolean(intent?.review);
+  if (sideQuestion && (!settingsThreadKey || !forkSourceSessionId || !String(threadKey).startsWith(settingsKey + "::btw-"))) {
+    throw new Error("A side question requires a separate key under its source thread.");
+  }
+  const frame = (license, prompt) => intent?.goal ? goalPrompt(license, prompt, intent.task)
+    : intent?.review ? reviewDirective(intent.name) + prompt : prompt;
   if (settingsThreadKey && settingsThreadKey !== threadKey && !String(threadKey || "").startsWith(`${settingsThreadKey}::`)) {
     throw new Error("A run's settings thread must be its own thread or the thread that launched it.");
   }
@@ -1068,6 +1082,16 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // tombstone — this run's late unwind (a subprocess that finished at the kill, a resume-heal
   // re-mint, the Codex-fallback save) is silently dropped instead of resurrecting the session.
   const sessionGen = sessionGeneration(entry.slug, threadKey);
+  if (sideQuestion) {
+    const source = await getSessionRuntime(entry.slug, settingsKey);
+    const shared = sharesChannelHistory(engine) && (source?.history === "channel-v1" || source?.scope === "project");
+    if (await getSession(entry.slug, settingsKey) !== forkSourceSessionId ||
+        await getSessionEngine(entry.slug, settingsKey) !== engine || source?.backend !== "container" ||
+        target.backend !== "container" || (!shared && (source.scope || "admin") !== target.runtimeScope)) {
+      throw Object.assign(new Error("This session changed or its history belongs to another runtime lane."), { code: "side_question_refused" });
+    }
+    if (!engineSupports(engine, "nativeFork")) forkSourceSessionId = "";
+  }
   // Adopt successful fallback sessions written by older gateway versions. Those versions kept
   // the answer under a suffixed key and retried the limited engine on the next message. A user's
   // explicit thread/runtime choice still wins, including a thread-scoped model selection.
@@ -1226,7 +1250,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // Clean mode: run bare — inject NO MCP servers (not even the gateway control server), no
   // personal/shared Composio and Skills tokens, and strip the skills-favorites block. The goal is to load
   // as close to the model's base prompt as possible (no MCP tool schemas, no skills catalog).
-  const clean = Boolean(meta.cleanMode);
+  // Narrow only this run. Keep the parent container and its managed workspace unchanged.
+  if (reviewOnly) meta = { ...meta, adminMode: false, autoMode: false, allowBash: false };
+  const clean = reviewOnly || Boolean(meta.cleanMode);
   const userSkills = clean ? [] : userOnlySkillGrants(runGrants);
 
   // The environment secrets this turn runs with, across all three scopes (config/scoped-env.js):
@@ -1384,7 +1410,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // of failing the run — an optional connector is never worth the turn, and refusing to relay the
   // credential is the property that actually matters. The drop is announced, not silent: it is
   // logged as an event for the admin and prefixed to the answer the author is already getting.
-  let mcpDropNote = "";
+  let mcpDropNote = "", rejectedMcpCount = 0;
   const reportRejectedMcps = async (rejected, forEngine) => {
     if (!Array.isArray(rejected) || !rejected.length) return "";
     await logEvent("run_mcp_dropped", {
@@ -1406,6 +1432,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     let relayJti = "";
     ({ mcpConfigJson, mcpConfigFingerprint, gatewayCapability, relayJti = "", pluginServers: pluginMcpServers = [], managedServers: managedMcpServers = [], rejectedMcps = [] } = await buildEngineMcpRuntime({ ...mcpRuntimeInput, pluginRuntime: grantArtifacts.pluginRuntime, engine, target, allowedMcps: meta[adapter.mcpMetaKey] || [] }));
     if (relayJti) relayJtis.push(relayJti);
+    rejectedMcpCount = rejectedMcps.length;
     mcpDropNote = await reportRejectedMcps(rejectedMcps, engine);
     // A remote MCP the container dials itself (a selected catalog server with no credential) stays
     // reachable through the egress proxy even with the network switch off.
@@ -1468,7 +1495,8 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     if (unserved) throw new Error(`${unserved} Name the license that serves it in \`harness\`, or omit \`model\`.`);
   }
   const gatewayDefaultEffort = getDefaultEffort(engine);
-  const effortForModel = (selectedModel) => [threadEffort, meta.effort, gatewayDefaultEffort]
+  const effortForModel = (selectedModel) => intent?.goal && supportsPersistentEffort(harnessOf(engine), selectedModel)
+    ? "persistent" : [threadEffort, meta.effort, gatewayDefaultEffort]
     .find((e) => e && effortBelongsToModel(e, engine, selectedModel)) || fallbackEffortFor(engine, selectedModel);
   // Dashboard-only lifecycle signal: by this point the exact spawn engine/model are known. Keep it
   // best-effort so a display-layer callback can never prevent an engine run.
@@ -1674,12 +1702,21 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     assertChannelEngineApproved((await getChannelMeta(entry.slug)) ?? channelMeta, engine);
     // The runtime facts belong to THIS attempt, including a model retry or session heal. Keep
     // them per-prompt even in clean mode: they expose no memory, optional skills or connectors.
-    const prompt = (fresh && !forkSourceSessionId ? memoryPrefix : "") + composioIdentityPrefix + (clean ? "" : await composioScriptPrefix()) + channelCredentialsPrefix + linkedGuidePrefix
+    const full = (fresh && !forkSourceSessionId ? memoryPrefix : "") + composioIdentityPrefix + (clean ? "" : await composioScriptPrefix()) + channelCredentialsPrefix + linkedGuidePrefix
       + runtimeIdentityPreamble({ engine, model: modelOverride, effort, fresh })
       + runtimeAccessPreamble(target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip })
       + perplexityResearchPreamble(target, { clean })
       + codeChannelPreamble(meta)
+      + (fresh && !forkSourceSessionId && chatInput ? chatHistory(channelId, threadKey, authorId, entry.slug, "", true) : "")
       + (promptOverride ?? turnText);
+    const prompt = frame(engine, full);
+    if (chatInput) rememberFootprint(entry.slug, threadKey, {
+      generation: sessionGen, request: Buffer.byteLength(promptOverride ?? turnText),
+      gateway: Buffer.byteLength(prompt) - Buffer.byteLength(promptOverride ?? turnText),
+      memory: fresh && !forkSourceSessionId ? Buffer.byteLength(memoryPrefix || "") : 0,
+      skills: clean ? [] : runGrants.shared?.skills || [], connections: clean ? [] : publicConnections(runGrants.shared, engine),
+      rejected: rejectedMcpCount, skipped: runGrants.skippedSkills?.length || 0, clean,
+    });
     await assertChannelBudget(channelId, entry.slug);
     engineStarted = true;
     // A death the container's process limit caused says so (process-limit.js): from outside, a
@@ -1693,7 +1730,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       target, claudeOauthToken, artifactDir: target.artifactDir,
       runtime: {
         target, claudeOauthToken, claudeTokenFingerprint: claudeTokenFp, artifactDir: target.artifactDir,
-        preferCold: preferCold || Boolean(forkSourceSessionId), keepAliveMs: keepAliveMs(), poolKey: `${entry.slug}::${threadKey}`,
+        sideQuestion, reviewOnly, preferCold: preferCold || Boolean(forkSourceSessionId) || reviewOnly || Boolean(intent), keepAliveMs: keepAliveMs(), poolKey: `${entry.slug}::${threadKey}`,
         mcpConfigFile, mcpConfigJson, mcpConfigFingerprint, strictMcp, dangerouslySkip, settingsFile: runSettingsFile,
         model: modelOverride, effort, permissionPromptTool, timeoutMs, maxSilenceMs, signal, onDelta: scopedOnDelta, onEvent: scopedOnEvent,
         onSessionResolved: sessionResolved(threadKey, engine),
@@ -1856,10 +1893,10 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   //   2. the other HARNESS (cross-engine failover) — only for an unpinned turn, and only when the
   //      gateway setting allows it.
   const pickedModel = [threadModel, overrides?.model, meta.model].find((m) => m && modelBelongsToEngine(m, engine)) || "";
-  const poolEngines = licensePoolCandidates({ engine, pool: harnessOf(engine) === selectionHarness ? licensePool : "", meta: channelMeta, model: pickedModel });
+  const poolEngines = sideQuestion ? [] : licensePoolCandidates({ engine, pool: harnessOf(engine) === selectionHarness ? licensePool : "", meta: channelMeta, model: pickedModel });
   // The other harness, license by license: its own default sign-in first, then every other license
   // of it this conversation may use, in registry order (the runner tries limited ones last).
-  const crossEngines = getEngineFallback() && !runtimePinned
+  const crossEngines = !sideQuestion && getEngineFallback() && !runtimePinned
     ? [...new Set(fallbackTargets(engine).flatMap((id) => {
       const usable = selectableLicenses(harnessOf(id), channelMeta);
       return usable.includes(id) ? [id, ...usable] : usable;
@@ -1997,7 +2034,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     if (note) announceAnswerNote(note);
     if (fbMcpDropNote) announceAnswerNote(fbMcpDropNote);
     const exec = async (fbSid, fbFresh, modelOverride = fallbackModel) => {
-      const effort = (fallbackDefaultEffort && effortBelongsToModel(fallbackDefaultEffort, fallbackEngine, modelOverride) ? fallbackDefaultEffort : fallbackEffortFor(fallbackEngine, modelOverride));
+      const effort = intent?.goal && supportsPersistentEffort(harnessOf(fallbackEngine), modelOverride) ? "persistent" : (fallbackDefaultEffort && effortBelongsToModel(fallbackDefaultEffort, fallbackEngine, modelOverride) ? fallbackDefaultEffort : fallbackEffortFor(fallbackEngine, modelOverride));
       assertRuntimeCanStart();
       await assertScheduledSudoAuthority();
       assertChannelEngineApproved((await getChannelMeta(entry.slug)) ?? channelMeta, fallbackEngine);
@@ -2006,15 +2043,15 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       attempt.spawned = true;
       const attemptResult = await fallbackAdapter.run(validateRunContext({
         principal: { kind: untrustedPrincipal ? "daemon" : PRINCIPAL_KIND_BY_ORIGIN[origin] || "daemon", id: authorId }, origin, cwd,
-        prompt: (fbFresh ? memoryPrefix : "") + composioIdentityPrefix + (clean ? "" : await composioScriptPrefix()) + channelCredentialsPrefix + linkedGuidePrefix
+        prompt: frame(fallbackEngine, (fbFresh ? memoryPrefix : "") + composioIdentityPrefix + (clean ? "" : await composioScriptPrefix()) + channelCredentialsPrefix + linkedGuidePrefix
           + runtimeIdentityPreamble({ engine: fallbackEngine, model: modelOverride, effort, fresh: fbFresh })
-          + runtimeAccessPreamble(target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip }) + perplexityResearchPreamble(target, { clean }) + codeChannelPreamble(meta) + fbPrompt,
+          + runtimeAccessPreamble(target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip }) + perplexityResearchPreamble(target, { clean }) + codeChannelPreamble(meta) + fbPrompt),
         session: { id: fbSid, fresh: fbFresh }, policy: fallbackConfinement,
         // The SAME machine boundary: failing over changes which CLI or which license runs, not
         // what the channel runs behind (targetForEngine re-points only the credential facts).
         target, claudeOauthToken: fallbackClaudeToken, artifactDir: target.artifactDir,
         runtime: { target, claudeOauthToken: fallbackClaudeToken, claudeTokenFingerprint: fallbackClaudeTokenFp, artifactDir: target.artifactDir,
-          preferCold: true, keepAliveMs: 0, poolKey: `${entry.slug}::${fbKey}`, dangerouslySkip,
+          reviewOnly, preferCold: true, keepAliveMs: 0, poolKey: `${entry.slug}::${fbKey}`, dangerouslySkip,
           // The same spawn contract the primary engine gets (see the primary runtime bag above).
           // Omitting these left the fallback harness with no MCP payload, no channel lockdown and
           // no approval route — it answered tool-less and silently denied everything it asked for.
@@ -2419,7 +2456,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
             err.details = { ...(err.details || {}), defaultModel, defaultModelError: defaultModelError.message };
             throw err;
           }
-        } else if (fresh && forkSourceSessionId && isForkUnavailable(err) && !(Number(err?.details?.toolUseCount) > 0)) {
+        } else if (!sideQuestion && fresh && forkSourceSessionId && isForkUnavailable(err) && !(Number(err?.details?.toolUseCount) > 0)) {
           // A native fork the engine refused before any tool ran. The prompt already carries the
           // source thread's Slack history (the pipeline builds every fork that way); drop the native
           // source and run the same turn as a fresh session on the SAME harness, saying so in the

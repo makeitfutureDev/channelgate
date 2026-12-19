@@ -1,3 +1,7 @@
+import { chatControl } from "../gateway/chat-controls.js";
+import { CHAT_CONTROL } from "../gateway/chat-control-names.js";
+import { forgetCheckpoints } from "../gateway/chat-checkpoints.js";
+import { forgetSessionContext } from "../gateway/session-context.js";
 import { userReplyMentionsEnabled } from "../config/user-preferences.js";
 import { resolveStreamRecipientTeam } from "./stream-recipient.js";
 import { shouldAutoStartVoice } from "./voice-auto-trigger.js";
@@ -775,7 +779,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
           const sudo = parseSudoCommand(text);
           if (sudo?.task && !sudo.invalid) return true;
         }
-        if (command || isStopCommand(text) || isPendingCommand(text)) return false;
+        if (CHAT_CONTROL.test(text.trim()) || command || isStopCommand(text) || isPendingCommand(text)) return false;
         // A queued task keeps its attachment context; bare /next needs the usage hint, not an
         // inferred old file masquerading as the missing task. Explicit current files still win.
         const next = parseNextCommand(text);
@@ -864,6 +868,18 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
     }
 
     // In-thread control commands (/clear, /model, /effort, /context, /pending, /help, /compact).
+    if (!syntheticFork && !sudo && !questionSubmissionId && !files.length && CHAT_CONTROL.test(prompt.trim()) && !/^\/context$/i.test(prompt.trim())) {
+      const reply = text => client.chat.postMessage({ channel: event.channel, ...threadOpts, text });
+      const lane = {
+        work: () => ({ active: runQueue.isActive(runKey) ? [runKey] : [] }),
+        waiting: () => ({ count: runQueue.count(runKey) }), isClearing: () => false,
+        beginClear: () => !runQueue.count(runKey), endClear() {},
+        stopLoops: () => stopThreadLoops(event.channel, threadKey),
+        reset: async () => { abortPooled(runKey); lastCtx.delete(runKey); await clearSession(entry.slug, threadKey); },
+      };
+      await chatControl({ channelId: event.channel, slug: entry.slug, sessionKey: threadKey, actor: event.user, isAdmin: authorIsAdmin, meta, lane }, prompt, reply);
+      return;
+    }
     const sc = !syntheticFork && !sudo && files.length === 0 ? parseSlashCommand(prompt) : null;
     // /compact is a real command only on engines that declare supports.compact — judged against
     // the THREAD's effective engine (override → session-born → channel → gateway default), never
@@ -1009,6 +1025,8 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         retireQuestionCards(client, halted.pendingQuestions);
         await clearSession(entry.slug, threadKey);
         clearStoppedTurn(entry.slug, threadKey);
+        forgetSessionContext(event.channel, threadKey);
+        forgetCheckpoints(event.channel, threadKey);
         abortPooled(`${entry.slug}::${threadKey}`); // evict an IDLE warm session too (no active run)
         lastCtx.delete(runKey);
         // A native loop resumes THIS thread's session on every tick, so a clear pulls the context
@@ -1046,6 +1064,8 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
           // The thread root is gone → the thread is dead; drop its session state like /clear.
           await clearSession(entry.slug, threadKey);
           clearStoppedTurn(entry.slug, threadKey);
+          forgetSessionContext(event.channel, threadKey);
+          forgetCheckpoints(event.channel, threadKey);
           abortPooled(runKey);
           lastCtx.delete(runKey);
         }
@@ -1118,6 +1138,8 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         if (!effortBelongsToEngine(await getThreadEffort(entry.slug, threadKey), plan.engine)) await setThreadEffort(entry.slug, threadKey, "");
         abortPooled(runKey);
         clearStoppedTurn(entry.slug, threadKey);
+        forgetSessionContext(event.channel, threadKey);
+        forgetCheckpoints(event.channel, threadKey);
         lastCtx.delete(runKey);
         await logEvent("session_adopted", { channel: event.channel, author: event.user, slug: entry.slug, engine: plan.engine, session: plan.sessionId, replaced: plan.replacing });
         await reply(plan.message);
@@ -1415,6 +1437,8 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
           if (targetClean === Boolean(await getThreadClean(entry.slug, threadKey))) return; // no boundary crossed
           await clearSession(entry.slug, threadKey);
           clearStoppedTurn(entry.slug, threadKey);
+          forgetSessionContext(event.channel, threadKey);
+          forgetCheckpoints(event.channel, threadKey);
           abortPooled(runKey);
           lastCtx.delete(runKey);
         };
@@ -1639,6 +1663,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       threadKey,
       isDM: Boolean(meta.isDM),
       ...(questionSubmissionId ? { questionSubmissionId } : {}),
+      ...(!syntheticFork && !questionSubmissionId && !compactPassthrough ? { chatInput: prompt } : {}),
       text: provenance + (syntheticFork?.threadContext || "") + promptForClaude,
       ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
       ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
@@ -1846,6 +1871,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         isDM: Boolean(meta.isDM),
         ...(continuationQuestionId ? { questionSubmissionId: continuationQuestionId } : {}),
         text: textForRun,
+        ...(!syntheticFork && !continuationQuestionId && !compactPassthrough ? { chatInput: prompt } : {}),
         ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
         ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
         ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
@@ -1870,6 +1896,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         fallbackPolicy: getEngineFallbackMode(),
 
         text: textForRun,
+        ...(!syntheticFork && !continuationQuestionId && !compactPassthrough ? { chatInput: prompt } : {}),
         overrides: shortcutRuntimeOverrides,
         threadKey,
         ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),

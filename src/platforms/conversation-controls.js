@@ -1,3 +1,9 @@
+import { CHAT_CONTROL, CHAT_HELP } from "../gateway/chat-control-names.js";
+import { chatControl } from "../gateway/chat-controls.js";
+import { forgetCheckpoints } from "../gateway/chat-checkpoints.js";
+import { forgetSessionContext } from "../gateway/session-context.js";
+import { stopThreadLoops } from "../gateway/loops.js";
+import { abortPooled } from "../engines/session-pool.js";
 import { assertEngineSelectable } from "../engines/selection.js";
 // Authorized text controls and a process-local lane per conversation/session. Engine/session
 // persistence stays in the existing gateway stores; the lane only owns live work and cancellation.
@@ -51,6 +57,27 @@ export function createConversationControls() {
       const reactionStop = message.trigger === 'reaction' && message.reactionAction === 'stop';
       if (message.trigger === 'reaction' && !reactionStop) return false;
       const match = reactionStop ? ['', 'stop', ''] : /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses)(?:\s+(.*))?$/is.exec(message.text.trim());
+      if (!reactionStop && CHAT_CONTROL.test(message.text.trim())) {
+        const key = keyFor(message, sessionKey);
+        const live = laneFor(key);
+        const channelId = message.conversationId;
+        const lane = {
+          work: () => ({ active: [...live.jobs] }), isClearing: () => live.clearing,
+          waiting: async () => await pendingForSession?.({ conversationId: channelId, sessionKey }) || { count: 0 },
+          beginClear() {
+            if (live.clearing || live.jobs.size || lanes.get(key) !== live) return false;
+            live.clearing = true;
+            return true;
+          },
+          endClear: () => { live.clearing = false; },
+          stopLoops: () => stopThreadLoops(channelId, sessionKey),
+          reset: async () => { abortPooled(slug + "::" + sessionKey); await clearSession(slug, sessionKey); },
+        };
+        try {
+          await chatControl({ channelId, sessionKey, slug, meta, actor: message.userId, isAdmin: authorIsAdmin, lane }, message.text, reply);
+          return true;
+        } finally { if (!live.jobs.size && !live.clearing && lanes.get(key) === live) lanes.delete(key); }
+      }
       if (!match) return false;
       const [, name, raw = ''] = match;
       const command = name.toLowerCase();
@@ -60,7 +87,7 @@ export function createConversationControls() {
       const pending = await pendingForSession?.({ conversationId: message.conversationId, sessionKey }) || { count: 0, authors: [] };
       const respond = async (text) => { await reply(text); return true; };
       try {
-        if (command === 'help') return await respond('Commands: /help, /status, /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.');
+        if (command === 'help') return await respond('Commands: /help, ' + CHAT_HELP + ', /status, /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.');
         if (command === 'harnesses') {
           // The conversation's Approved harnesses list: shown to anyone allowed here, set only by
           // an organization admin (authorIsAdmin is this message's author, checked now).
@@ -85,6 +112,8 @@ export function createConversationControls() {
             // Bump before waiting as well as after: a late engine result must not resurrect it.
             await clearSession(slug, sessionKey);
             await lane.tail;
+            forgetCheckpoints(message.conversationId, sessionKey);
+            forgetSessionContext(message.conversationId, sessionKey);
             await clearSession(slug, sessionKey);
             return await respond('Session cleared. Your next message in this session starts fresh.');
           } finally { lane.clearing = false; }

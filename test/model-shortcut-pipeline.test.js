@@ -241,3 +241,15 @@ test("effort-only selectors anywhere after the mention keep the model and pin ef
     assert.equal(await getThreadEffort(entry.slug, root), "high");
   }
 });
+
+test("Slack handles immediate chat controls before opening an engine turn", async () => {
+  await setUser(USER, { name: "Shortcut User", approved: true, isAdmin: false });
+  const entry = await upsertChannelEntry(CHANNEL, { name: "shortcut-dm", type: "im", isDM: true });
+  await saveChannelMeta(entry.slug, { channelId: CHANNEL, name: entry.name, type: "im", isDM: true, template: "custom", engine: "codex", model: "gpt-6.3-astra" });
+  const count = runtime.calls.spawn.length;
+  for (const [command, match] of [["/doctor", /Runtime/], ["/memory", /memory/i], ["/context all", /Runtime/], ["/btw", /Ask your question/], ["/rewind", /No recent/], ["/goal status", /No running/], ["/persistent on", /is on/], ["/persistent off", /is off/]]) {
+    await processMessageEvent({ type: "message", channel: CHANNEL, channel_type: "im", user: USER, text: command, thread_ts: "432.00", ts: "432." + messages.length }, client, { botUserId: BOT });
+    assert.match(messages.at(-1).text, match, command);
+  }
+  assert.equal(runtime.calls.spawn.length, count);
+});

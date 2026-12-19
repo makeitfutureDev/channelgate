@@ -1,5 +1,26 @@
 # ChannelGate — Test Plan
 
+## Goals, diagnostics and conversation tools (stable hotfix)
+
+Automated coverage in `chat-work.test.js`, `side-question.test.js`, `model-shortcut-pipeline.test.js`
+and `runtime-integration-run.test.js` exercises routing, settings, goal boundaries, stop handling,
+fork isolation, bounded history and diagnostic output.
+
+Live checks on Slack, Teams and Google Chat with Claude Code and Codex remain open.
+
+- [ ] Give a goal with measurable completion criteria. Check pass count, usage and stop while
+  another request waits. Verify both short and oversized prompts preserve the objective.
+- [ ] On Astra 6.3 compare a one-off goal, the next ordinary turn and persistent on/status/off.
+  Verify another model rejects unsupported effort and preserves the previous selection.
+- [ ] Compare doctor, context, skills, memory, MCP and usage with a known setup and Lean mode.
+  Check that other people's grants, private values and account identifiers stay hidden.
+- [ ] Ask for an instruction audit, a proposed fix, lessons and a plan. Verify source attribution,
+  an unchanged working tree, and no external side effects even with automatic approvals enabled.
+- [ ] Ask a side question during work. Verify the original run continues, its history excludes
+  the exchange, and a different runtime lane cannot fork it.
+- [ ] Try rewind while busy and after two idle exchanges. Confirm only retained text returns,
+  chat and files stay intact, and clearing or changing speakers prevents stale replay.
+
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 
 Automated:
