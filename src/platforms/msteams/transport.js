@@ -1,3 +1,4 @@
+import { CHAT_CONTROL } from "../../gateway/chat-control-names.js";
 // Wiring: credentials → Bot Framework API + webhook handler + connector, as one startable unit.
 //
 // Note the asymmetry with Google Chat: there is nothing to "start" on the inbound side. Teams pushes
@@ -403,7 +404,7 @@ export async function startTeams({
     acceptActivity: ({ activity, serviceUrl: sourceUrl }) => {
       const inbound = normalizeActivity(activity, { botId, activationReactions: getActivationReactions() });
       const isControl = inbound && (inbound.trigger === "reaction" ? ["stop", "ack"].includes(inbound.reactionAction)
-        : /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(inbound.text));
+        : CHAT_CONTROL.test(String(inbound.text || "").trim()) || /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(inbound.text));
       const selectedInbox = isControl ? controlInbox : botInbox;
       const conversationId = inbound ? queueKey(inbound)
         : splitConversationId(activity.conversation.id).conversationId;

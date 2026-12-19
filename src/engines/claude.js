@@ -154,7 +154,7 @@ export function buildClaudeArgs({
   prompt,
   sessionId,
   isNewSession,
-  forkSourceSessionId = "",
+  forkSourceSessionId = "", sideQuestion = false, reviewOnly = false,
   mcpConfig, // value for --mcp-config: a PATH to a 0600 file (tokens must never ride on argv)
   strictMcp,
   dangerouslySkip,
@@ -171,6 +171,9 @@ export function buildClaudeArgs({
   // The gateway grants project skills explicitly. Never inherit host-user skills/plugins/settings
   // from ~/.claude; they sit outside the org/channel/user access tiers and would defeat clean mode.
   args.push("--setting-sources", "");
+  if (sideQuestion && (!isNewSession || !forkSourceSessionId)) throw new Error("A side question may never resume the parent in place");
+  if (sideQuestion) args.push("--no-session-persistence");
+  if (sideQuestion || reviewOnly) args.push("--tools", "Read,Grep,Glob");
 
   if (forkSourceSessionId) args.push("-r", forkSourceSessionId, "--fork-session");
   else if (isNewSession) args.push("--session-id", sessionId);
@@ -248,7 +251,7 @@ export async function runClaude({
   prompt,
   sessionId,
   isNewSession,
-  forkSourceSessionId = "",
+  forkSourceSessionId = "", sideQuestion = false, reviewOnly = false,
   mcpConfig = null,
   strictMcp = true,
   dangerouslySkip = false,
@@ -285,7 +288,7 @@ export async function runClaude({
   onEvent = null,
   onSessionResolved = null,
 }) {
-  const args = buildClaudeArgs({ prompt, sessionId, isNewSession, forkSourceSessionId, mcpConfig, strictMcp, dangerouslySkip, settingsFile, model, effort, permissionPromptTool, pluginDirs, instructionFile, disallowedTools });
+  const args = buildClaudeArgs({ sideQuestion, reviewOnly, prompt, sessionId, isNewSession, forkSourceSessionId, mcpConfig, strictMcp, dangerouslySkip, settingsFile, model, effort, permissionPromptTool, pluginDirs, instructionFile, disallowedTools });
   const runtime = runtimeTargetOr(target, cwd);
   // What a provider failure calls itself in the thread. "Claude" is the CLI; the harness may be
   // another provider driving it (src/engines/qwen.js), and the person reading the error has to

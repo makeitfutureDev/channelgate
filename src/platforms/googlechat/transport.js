@@ -1,3 +1,4 @@
+import { CHAT_CONTROL } from "../../gateway/chat-control-names.js";
 // Wiring: credentials → Chat API + Pub/Sub puller + connector, started and stopped as one unit.
 import { createHash } from "node:crypto";
 import { createDurableInbox } from "../durable-inbox.js";
@@ -79,7 +80,7 @@ export async function startGoogleChat({
     // A fork's opening request is a request in its new thread, whatever its text says.
     if (event.fork) return false;
     const text = messageCommandText(event.message, { appCommand: event.appCommand });
-    return GOOGLE_CHAT_CONTROL_COMMAND.test(text) && !GOOGLE_CHAT_QUEUED_COMMAND.test(text);
+    return CHAT_CONTROL.test(String(text || "").trim()) || GOOGLE_CHAT_CONTROL_COMMAND.test(text) && !GOOGLE_CHAT_QUEUED_COMMAND.test(text);
   };
   const inboundFor = ({ event, botId, threadKey }) => {
     if (event.type === 'reaction') return reactionInbound({ event, botId, threadKey });

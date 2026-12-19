@@ -1,5 +1,12 @@
 # Changelog — ChannelGate
 
+## Unreleased
+
+- Chat now supports bounded goals, persistent effort on Codex with GPT-6.3 Astra, and read-only
+  planning and instruction audits. Use `/doctor` to check a session, `/btw` to ask a side
+  question and `/rewind` to revisit recent context. See FEATURES.md for limits and examples.
+  The built-in Astra shortcut now includes the 6.3 model and its usage rates.
+
 ## 0.7.0 — candidate, pending approval
 
 - Changed (hotfix): older Codex and Claude models are retired and replaced by the current model
@@ -10,9 +17,8 @@
   runs on its successor from the next message, and the thread is told once. Model pickers no
   longer offer retired models; Haiku 5.5 replaces Haiku 4.5. Provider licenses keep the model ids
   their administrator entered. Every chat system and harness.
-- Added (hotfix): GPT-6.3 Astra (`gpt-6.3-astra`) in the Codex model choices, first in the bundled
-  list, so the `:astra` shortcut selects it, priced at OpenAI's launch rate (the same as 6.2
-  Astra). Default model shortcuts `:sonnet` (beside the original `:sonet`), `:haiku` and `:luna`.
+- Added (hotfix): default model shortcuts `:sonnet` (beside the original `:sonet`), `:haiku` and
+  `:luna`, and Haiku 5.5 usage rates.
 
 - Composio calls the gateway refuses now say why (for example a batch's `tools` sent as text
   instead of a list, or a disabled executor and what to use instead), so the agent can correct the

@@ -296,6 +296,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         channelId: message.conversationId,
         authorId: message.userId,
         text: threadContext + prepared.text,
+        ...(!fork && message.trigger !== "reaction" ? { chatInput: message.text } : {}),
         // A session healed, switched or failed over mid-turn replays the thread the same way,
         // unless this turn already carries it.
         getFallbackContext: threadContext ? null : threadContextFetcher({ connector, message, log }),

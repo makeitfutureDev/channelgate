@@ -32,13 +32,41 @@ keeps the model that ran, and the rate tables keep the retired ids so it stays p
 the one owner-approved case where a hand-pinned model changes without the person choosing it
 (AGENTS.md, "A pinned runtime is never traded away"). Every chat system and every harness.
 
-GPT-6.3 Astra (`gpt-6.3-astra`, released 2026-12-11) arrives with this hotfix as the Codex
-successor of the Astra family: first in the bundled Codex list and the admin dashboard's offline
-list, so `:astra` selects it, with fallback reasoning levels low through max, priced at OpenAI's
-launch rate (the same as 6.2 Astra: $8 / $0.40 / $40 per million tokens, the long-context rate
-above 272,000 input tokens). Haiku 5.5 is priced at $0.10 input / $0.50 output per million tokens
-(prompts up to 100K tokens). The default model shortcuts add `:sonnet` (beside `:sonet`), `:haiku`
-and `:luna`.
+Haiku 5.5 is priced at $0.10 input / $0.50 output per million tokens (prompts up to 100K
+tokens). The default model shortcuts add `:sonnet` (beside `:sonet`), `:haiku` and `:luna`.
+
+## Goals, diagnostics and conversation tools (stable hotfix)
+
+Send these as messages in Slack, Teams or Google Chat. Mention the agent where required, for
+example `@agent /goal fix the flaky test and verify it passes ten times`. No Slack app manifest
+change is needed.
+
+- `/goal <task>` and `/persistent <task>` run one objective in the foreground queue. On Codex
+  with GPT-6.3 Astra, that request uses persistent reasoning effort. Other models retain their
+  usual effort. Codex is asked to use its goal tool when available. Claude Code
+  receives a native goal when the assembled request fits the adapter limit. Longer prompts keep
+  their context and use a guided task instead. The gateway runs at most three passes, continuing
+  only on an explicit continuation signal. Each pass goes through admission and usage accounting.
+  `/goal status` shows current gateway work and `/goal stop` interrupts it. These controls apply to
+  the running request. They do not manage a provider's saved goals or recurring schedules.
+- `/persistent on`, `/persistent off` and `/persistent status` control this session's reasoning
+  effort for GPT-6.3 Astra on Codex. Use `/model` to select an eligible model.
+- `/doctor`, `/doctor context`, `/context all` and `/doctor skills` report available context counts,
+  file sizes, shared skills and estimated description costs. `/memory` reports memory counts and
+  instruction sources. `/skills` and `/mcp` show shared selections from the last run. Compatibility
+  warnings do not establish server connectivity. `/usage` shows channel spend and available quota.
+- `/doctor instructions`, `/doctor prompt-audit` and `/doctor fix` request a read-only audit with a
+  proposed diff against the authoritative sources of assembled instructions. `/learn` proposes
+  reusable lessons. `/plan <task>` drafts a plan. These reviews run without optional connections
+  or injected environment secrets. Applying a proposal requires a separate request.
+- `/btw <question>` asks a read-only side question without changing the main session. It uses
+  an isolated fork where supported, otherwise the caller's recent text checkpoint. One question
+  per thread can run at a time, for up to five minutes.
+- `/rewind` lists the available range. `/rewind N` drops N recent exchanges in an idle session,
+  stops its pending loop and starts fresh with the retained text on the next message. Checkpoints
+  keep up to ten consecutive exchanges by the same author in memory, up to 3,000 characters per
+  side. Restart, eviction, clearing or switching speakers can make them unavailable. Files, chat
+  messages and external actions stay unchanged.
 
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 
