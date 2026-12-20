@@ -38,7 +38,7 @@ test("settings creates, repoints and removes model shortcuts through the live ca
     assert.equal((await response).status(), 200);
     await page.waitForFunction(() => globalThis.document.querySelector("#settings-dirty-msg")?.textContent === "All changes saved");
   };
-  assert.equal(await page.locator(".model-shortcut-row").count(), 6, "fresh settings render all inherited families");
+  assert.equal(await page.locator(".model-shortcut-row").count(), 9, "fresh settings render all inherited families");
   assert.equal(await page.locator('.shortcut-name').evaluateAll(nodes => nodes.some(n => n.value === "sonet")), true);
   await openSetting(page, "#set-keepalive");
   await page.locator("#set-keepalive").fill("15m");
@@ -46,7 +46,7 @@ test("settings creates, repoints and removes model shortcuts through the live ca
   assert.equal(Object.hasOwn(getSettings(), "modelShortcuts"), false, "an unrelated API save keeps defaults inherited");
   await page.reload();
   await page.waitForFunction(() => globalThis.document.querySelector("#add-model-shortcut")?.disabled === false);
-  assert.equal(await page.locator(".model-shortcut-row").count(), 6);
+  assert.equal(await page.locator(".model-shortcut-row").count(), 9);
   saveSettings({ modelShortcuts: {} });
   await page.reload();
   await page.waitForFunction(() => globalThis.document.querySelector("#add-model-shortcut")?.disabled === false);
