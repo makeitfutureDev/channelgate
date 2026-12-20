@@ -161,7 +161,7 @@ const until = async (check: () => boolean, ms = 5000) => {
 
 // The model a Codex capacity continuation moves to is the first OTHER model of the shipped Codex
 // catalog: recorded under a stable name, so a catalog update does not rewrite this golden.
-const CAPACITY_MODEL = "gpt-6-sol";
+const CAPACITY_MODEL = "gpt-6.2-sol";
 const catalogAlternative = modelsForEngine("codex").map((entry: { value?: unknown }) => String(entry.value || ""))
   .find((value: string) => value && value !== "codex" && value !== CAPACITY_MODEL) || "";
 
@@ -506,6 +506,26 @@ for (const [index, scenario] of SCENARIOS.entries()) {
     recorded[scenario.name] = played;
     if (!update) assert.deepEqual(played, golden[scenario.name], "what a turn does after its pre-attempt stages changed (see the header of this test)");
     scenario.check?.(played as Played);
+  });
+}
+
+// EMPTY-RESULT-02 end to end: what the attempt loop returns for a takeover whose taker came back
+// empty must be refused by the shared lifecycle as an empty result naming the taker. Played on a
+// fresh conversation of its own, outside the recorded matrix.
+for (const from of ["claude", "codex"] as const) {
+  test(`a real takeover from ${from} that came back empty is refused as an empty result naming the taker`, async () => {
+    const { refuseEmptyResult, emptyResultText } = await import("../src/gateway/turn-lifecycle.ts");
+    const to = from === "claude" ? "codex" : "claude";
+    const played = await play({ name: `empty takeover from ${from}`, engine: from, turns: [{ text: EMPTY_TAKEOVER_PROMPT[from] }] }, from === "claude" ? 901 : 902) as Played;
+    const result = played.turns[0].outcome.result;
+    assert.equal(result?.engine, to);
+    let banked = 0;
+    await assert.rejects(
+      (refuseEmptyResult as (answer: unknown, bank: () => Promise<void>) => Promise<void>)(result, async () => { banked += 1; }),
+      { message: emptyResultText(to) },
+      `the taker's empty answer is delivered as an answer instead: content ${JSON.stringify(result?.content)}`,
+    );
+    assert.equal(banked, 1);
   });
 }
 

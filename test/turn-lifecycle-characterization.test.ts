@@ -293,6 +293,23 @@ test("Slack: a turn that fails after a tool ran shows its partial text as incomp
   assert.equal((result.usage as Row[]).length, 1, "spend banked once");
 });
 
+// EMPTY-RESULT-02, Slack's leg (Teams and Google Chat: empty-result-harness-name.test.ts): the
+// turn starts on Codex, Codex is at its limit before any tool, Claude takes over through the real
+// attempt loop and comes back with no output and zero tokens. The person is told it failed, naming
+// Claude, the harness that answered; never Codex, and never a delivered answer.
+test("Slack: a turn that came back empty from Claude after a real takeover from Codex is a failed run naming Claude", async () => {
+  const s = await slackScene("EMPTYTAKEOVER", { engine: "codex", engineFallback: true, engineFallbackMode: "auto", engineEnabled: { claude: true, codex: true } });
+  await s.send("100.1", "CODEX_STUB_LIMIT_FAIL_SAFE CLAUDE_STUB_EMPTY_RESULT");
+  saveSettings({ engine: "claude", engineFallback: false });
+  const { timeline } = s.result("100.1");
+  const said = (timeline as Row[]).filter(step => step.op && "text" in step).map(step => String(step.text));
+  const audits = (timeline as Row[]).filter(step => step.audit).map(step => step.audit);
+  assert.ok(said.some(text => text.includes("Claude returned an empty result — 0 tokens, no output")), `the person is told Claude returned nothing: ${JSON.stringify(said)}`);
+  assert.equal(said.some(text => /Codex returned an empty result/.test(text)), false, "never the harness the turn started on");
+  assert.ok(audits.includes("run_error"), `the run is audited as failed: ${JSON.stringify(audits)}`);
+  assert.equal(audits.includes("run_done"), false, "never a completed run");
+});
+
 const isAnswer = (message: Row) => /Stub engine reply/.test(String(message.text || ""));
 test("Slack: a final answer that could not be posted is retried by the outbox, never reported as a failed run", async () => {
   const s = await slackScene("RETRY");
