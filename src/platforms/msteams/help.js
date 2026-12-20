@@ -173,10 +173,14 @@ export function teamsHelpTopicText(name, activationReactions) {
 
 // `spacing` is left at the Adaptive Card default (Default): spelling it out on every row cost
 // about 1.7 KB of the card's 24 KB budget.
-// Commands listed together (`/home`, `/pending`) become ONE monospace run, commas included: the
-// same words, about 80 bytes less per name, which keeps the card under Teams' limit.
-const joinCommandLists = text => text.replace(/`[^`]+`(?:, `[^`]+`)+/g, list => `\`${list.replaceAll('`', '')}\``);
+// Commands listed together (`/home`, `/pending`, or `/goal` · `/learn`) become ONE monospace run,
+// separators included: the same words, about 80 bytes less per name, which keeps the card under
+// Teams' limit.
+const joinCommandLists = text => text.replace(/`[^`]+`(?:(?:, | · )`[^`]+`)+/g, list => `\`${list.replaceAll('`', '')}\``);
+// A paragraph without a command needs no runs: a wrapped TextBlock draws its **bold** the same way
+// in about 50 bytes less per bold phrase.
 function helpParagraph(text) {
+  if (!text.includes('`')) return { type: 'TextBlock', text, wrap: true };
   return { type: 'RichTextBlock',
     inlines: joinCommandLists(text).split(/(`[^`]+`|\*\*[^*]+\*\*)/).filter(Boolean).map(part => {
       if (part.startsWith('`')) return { type: 'TextRun', text: part.slice(1, -1), fontType: 'Monospace' };

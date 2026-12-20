@@ -69,7 +69,7 @@ test("optional harness settings expose terminal setup and persist independent ac
   await euToggle.check();
   await bedrockToggle.check();
   await openSetting(page, eu);
-  await eu.locator('[data-role="default-model"]').selectOption("gpt-6-sol");
+  await eu.locator('[data-role="default-model"]').selectOption("gpt-6.2-sol");
   await eu.locator('[data-role="default-effort"]').selectOption("high");
   await openSetting(page, bedrock);
   await bedrock.locator('[data-role="default-model"]').selectOption("sonnet");
@@ -79,13 +79,13 @@ test("optional harness settings expose terminal setup and persist independent ac
   assert.equal((await response).status(), 200);
   assert.equal(isEngineEnabled("codex-eu"), true);
   assert.equal(isEngineEnabled("claude-bedrock"), true);
-  assert.equal(getDefaultModel("codex-eu"), "gpt-6-sol");
+  assert.equal(getDefaultModel("codex-eu"), "gpt-6.2-sol");
   assert.equal(getDefaultEffort("claude-bedrock"), "medium");
   await page.reload();
   await cards.first().waitFor({ state: "attached" });
   assert.equal(await euToggle.isChecked(), true);
   assert.equal(await bedrockToggle.isChecked(), true);
-  assert.equal(await eu.locator('[data-role="default-model"]').inputValue(), "gpt-6-sol");
+  assert.equal(await eu.locator('[data-role="default-model"]').inputValue(), "gpt-6.2-sol");
   assert.equal(await bedrock.locator('[data-role="default-effort"]').inputValue(), "medium");
   assert.deepEqual(errors, []);
 });

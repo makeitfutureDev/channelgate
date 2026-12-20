@@ -2090,7 +2090,7 @@
       "type": "string"
      },
      "model": {
-      "description": "Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.1-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one; on update, \"\" removes the preference.",
+      "description": "Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.2-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one; on update, \"\" removes the preference.",
       "type": "string"
      },
      "note": {
@@ -3040,7 +3040,7 @@
       "type": "string"
      },
      "model": {
-      "description": "Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.1-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one; on update, \"\" removes the preference.",
+      "description": "Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.2-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one; on update, \"\" removes the preference.",
       "type": "string"
      },
      "note": {
@@ -3201,7 +3201,7 @@
       "type": "string"
      },
      "model": {
-      "description": "Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.1-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one; on update, \"\" removes the preference.",
+      "description": "Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.2-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one; on update, \"\" removes the preference.",
       "type": "string"
      },
      "note": {

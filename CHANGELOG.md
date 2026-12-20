@@ -12,6 +12,8 @@
 - Added typed chat commands for one-off goals, persistent effort on GPT-6.3 Astra, read-only
   planning and instruction audits, usage and context diagnostics, isolated side questions and
   text-only conversation rewind. Send `@agent /help` for the shared command list.
+- Fixed: the Microsoft Teams help card failed to send after the new commands were added (it
+  exceeded the Adaptive Card size limit); it is drawn more compactly with the same words.
 - Changed: older Codex and Claude models are retired and replaced by the current model of the
   same family, at the same or a lower price: GPT-6.2 Astra and GPT-6 Astra → GPT-6.3 Astra;
   GPT-6.1 Sol, GPT-6 Sol, GPT-5.6 and GPT-5.5 → GPT-6.2 Sol; GPT-5.6 Luna → GPT-6 Luna; Fable

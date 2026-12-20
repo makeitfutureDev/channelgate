@@ -21,7 +21,7 @@ test("audio prompt composition occurs before durable active-run persistence", ()
   assert.match(pipeline, /prepareForQueue: \(\) => slackMessages\.prepareAttachments\(turn\),\s*withQueue:/);
   assert.match(pipeline, /prepareAttachments\(turn\) \{\s*return prepareSlackAttachments\(turn\);/);
   assert.match(pipeline, /withQueue: withSlackQueue,/);
-  assert.match(queue, /export async function withSlackQueue<Result>\([\s\S]*\{ promptForClaude, attachmentPaths, provenance \}: SlackQueueInput[\s\S]*recordActiveRun\(runId/);
+  assert.match(queue, /export async function withSlackQueue<Result>\([\s\S]*input: SlackQueueInput[\s\S]*const \{ promptForClaude, attachmentPaths, provenance \} = input;[\s\S]*recordActiveRun\(runId/);
   assert.match(source, /const ordinaryFiles = files\.filter\(\(file\) => !isAudioFile\(file\)\)/);
 });
 
