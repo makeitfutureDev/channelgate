@@ -270,6 +270,29 @@ test("Slack: an empty result is a failed run with the hint, not an answer", asyn
   check("slack/empty-result", s.result("100.1"));
 });
 
+// REC-301, Slack's failure notice: a turn that fails AFTER a tool ran and after part of its answer
+// streamed. The person sees the partial text kept and marked as a partial answer, then one notice
+// that the turn did not finish (continue in the same session, verify what ran); the turn is not
+// replayed and its spend is banked once.
+test("Slack: a turn that fails after a tool ran shows its partial text as incomplete, once, without a replay", async () => {
+  const s = await slackScene("PARTIAL");
+  await s.send("100.1", "CLAUDE_STUB_ANSWERLESS CLAUDE_STUB_PARTIAL_NARRATION");
+  const result = s.result("100.1");
+  const steps = result.timeline as Row[];
+  const said = steps.filter(step => step.op && "text" in step);
+  const partial = said.findIndex(step => String(step.text).startsWith("I will verify the update next."));
+  assert.ok(partial >= 0, `the partial text is kept in the thread: ${JSON.stringify(said)}`);
+  assert.match(String(said[partial].text), /partial answer/i, "and marked as a partial answer");
+  const notices = said.filter(step => /did not finish this turn/.test(String(step.text)));
+  assert.equal(notices.length, 1, "one failure notice");
+  assert.ok(said.indexOf(notices[0]) > partial, "after the partial text");
+  assert.match(String(notices[0].text), /continue in the same session and verify what already ran/);
+  const audits = steps.filter(step => step.audit).map(step => step.audit);
+  assert.equal(audits.filter(event => event === "run_config").length, 1, "one attempt: not replayed");
+  assert.ok(audits.includes("run_error") && !audits.includes("run_done"), "a failed run, never a delivered one");
+  assert.equal((result.usage as Row[]).length, 1, "spend banked once");
+});
+
 const isAnswer = (message: Row) => /Stub engine reply/.test(String(message.text || ""));
 test("Slack: a final answer that could not be posted is retried by the outbox, never reported as a failed run", async () => {
   const s = await slackScene("RETRY");
