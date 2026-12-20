@@ -7680,5 +7680,772 @@
         "tokensOut": 4
       }
     ]
+  },
+  "claude sign-in fails before any tool, codex takes over and comes back empty": {
+    "turns": [
+      {
+        "attempts": [
+          {
+            "engine": "claude",
+            "backend": "container",
+            "target": "<target#1>",
+            "session": {
+              "fresh": true,
+              "id": "<uuid#1>"
+            },
+            "policy": "<policy#1>",
+            "model": "",
+            "effort": "high",
+            "preferCold": true,
+            "keepAliveMs": 0,
+            "poolKey": "failover-37::7801.010",
+            "forkSourceSessionId": "",
+            "claudeOauthToken": "sk-ant-oat01-test-suite",
+            "claudeTokenFingerprint": "operator|<scratch>/claude-home/.claude/.credentials.json|<time>",
+            "mcpConfigFile": "<text#2>",
+            "mcpConfigJson": "<text#3>",
+            "mcpConfigFingerprint": "<text#4>",
+            "gatewayCapability": "<text#5>",
+            "onSessionResolved": "<function#1>",
+            "prompt": {
+              "digest": "84001860962aa043",
+              "parts": [
+                "memoryCatalog"
+              ],
+              "endsWithRequest": true
+            }
+          },
+          {
+            "engine": "codex",
+            "backend": "container",
+            "target": "<target#2>",
+            "session": {
+              "fresh": true,
+              "id": ""
+            },
+            "policy": "<policy#2>",
+            "model": "",
+            "effort": "medium",
+            "preferCold": true,
+            "keepAliveMs": 0,
+            "poolKey": "failover-37::7801.010::codex-fallback",
+            "forkSourceSessionId": "",
+            "claudeOauthToken": "",
+            "claudeTokenFingerprint": "",
+            "mcpConfigFile": "",
+            "mcpConfigJson": "<text#6>",
+            "mcpConfigFingerprint": "<text#7>",
+            "gatewayCapability": "<text#8>",
+            "onSessionResolved": "<function#2>",
+            "prompt": {
+              "digest": "29ba79acd4363358",
+              "parts": [
+                "memoryCatalog",
+                "transcript",
+                "takeover"
+              ],
+              "endsWithRequest": true
+            }
+          }
+        ],
+        "resolved": [
+          {
+            "container": "cg-test-fake",
+            "effort": "high",
+            "engine": "claude",
+            "image": "channelgate/runtime:test",
+            "isolated": true,
+            "model": "",
+            "runtime": "container"
+          },
+          {
+            "container": "cg-test-fake",
+            "effort": "medium",
+            "engine": "codex",
+            "image": "channelgate/runtime:test",
+            "isolated": true,
+            "model": "",
+            "runtime": "container"
+          }
+        ],
+        "events": [
+          {
+            "kind": "answer_note",
+            "scope": "gateway",
+            "text": "⚠️ _Claude authentication failed — using Codex._\n\n"
+          }
+        ],
+        "streamed": "",
+        "outcome": {
+          "result": {
+            "answerContent": "",
+            "composioMode": "personal",
+            "composioSource": "none-dm",
+            "composioUserSource": "none",
+            "content": "⚠️ _Claude authentication failed — using Codex._\n\n",
+            "contextTokens": 0,
+            "contextWindow": 0,
+            "costUSD": null,
+            "cwd": "<text#1>",
+            "dangerouslySkip": false,
+            "durationMs": "<measured>",
+            "effort": "medium",
+            "engine": "codex",
+            "fallbackFrom": "claude",
+            "fellBack": true,
+            "fellBackToCodex": true,
+            "hasComposio": false,
+            "hasMakeToolbox": false,
+            "hasUserComposio": false,
+            "isNew": true,
+            "licenseSwitched": false,
+            "loopWakeup": null,
+            "model": "",
+            "raw": {
+              "type": "turn.completed",
+              "usage": {
+                "input_tokens": 0,
+                "output_tokens": 0
+              }
+            },
+            "runtime": {
+              "backend": "container",
+              "container": "cg-test-fake",
+              "image": "channelgate/runtime:test",
+              "isolated": true
+            },
+            "runtimeModel": "",
+            "sessionId": "codex-stub-empty-session",
+            "slug": "failover-37",
+            "toolUseCount": 0,
+            "usage": {
+              "cache_write_input_tokens": 0,
+              "cached_input_tokens": 0,
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "reasoning_output_tokens": 0,
+              "total_tokens": 0
+            },
+            "usageAccounting": {
+              "children": [],
+              "root": {
+                "context": null,
+                "endedAt": "<measured>",
+                "exactRequests": true,
+                "model": "",
+                "requests": [],
+                "sessionId": "codex-stub-empty-session",
+                "sourceId": "codex-turn:codex-stub-empty-session:<time>",
+                "startedAt": "<measured>",
+                "usage": {
+                  "cache_write_input_tokens": 0,
+                  "cached_input_tokens": 0,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "reasoning_output_tokens": 0,
+                  "total_tokens": 0
+                }
+              }
+            },
+            "usageRequests": [],
+            "usedChannelComposio": false
+          }
+        },
+        "threadSession": "codex-stub-empty-session"
+      }
+    ],
+    "audit": [
+      {
+        "event": "run_config",
+        "data": {
+          "adminMode": false,
+          "adminUnattended": false,
+          "allowBash": false,
+          "allowNetwork": false,
+          "allowedMcpCount": 0,
+          "autoMode": false,
+          "clean": false,
+          "codexAutoApprove": false,
+          "codexNetwork": false,
+          "codexWritable": false,
+          "composio": "none-dm",
+          "composioMode": "personal",
+          "composioUser": "none",
+          "customMcps": [],
+          "dangerouslySkip": false,
+          "egress": "unavailable",
+          "engine": "claude",
+          "isNewSession": true,
+          "makeToolbox": false,
+          "model": "",
+          "networkEnforced": false,
+          "networkPolicy": "off",
+          "origin": "slack_foreground",
+          "progressReport": false,
+          "runtime": "container",
+          "runtimeReason": "default",
+          "sessionEngine": "claude",
+          "sudoSchedule": false,
+          "sudoThread": false,
+          "threadKey": "7801.010"
+        }
+      }
+    ],
+    "usage": []
+  },
+  "every codex license at its limit, claude takes over and comes back empty": {
+    "turns": [
+      {
+        "attempts": [
+          {
+            "engine": "codex",
+            "backend": "container",
+            "target": "<target#1>",
+            "session": {
+              "fresh": true,
+              "id": "<uuid#1>"
+            },
+            "policy": "<policy#1>",
+            "model": "",
+            "effort": "medium",
+            "preferCold": true,
+            "keepAliveMs": 0,
+            "poolKey": "failover-38::7801.010",
+            "forkSourceSessionId": "",
+            "claudeOauthToken": "",
+            "claudeTokenFingerprint": "",
+            "mcpConfigFile": "",
+            "mcpConfigJson": "<text#2>",
+            "mcpConfigFingerprint": "<text#3>",
+            "gatewayCapability": "<text#4>",
+            "onSessionResolved": "<function#1>",
+            "prompt": {
+              "digest": "62d09c8d9017b242",
+              "parts": [
+                "memoryCatalog"
+              ],
+              "endsWithRequest": true
+            }
+          },
+          {
+            "engine": "claude",
+            "backend": "container",
+            "target": "<target#2>",
+            "session": {
+              "fresh": true,
+              "id": ""
+            },
+            "policy": "<policy#2>",
+            "model": "",
+            "effort": "high",
+            "preferCold": true,
+            "keepAliveMs": 0,
+            "poolKey": "failover-38::7801.010::claude-fallback",
+            "forkSourceSessionId": "",
+            "claudeOauthToken": "sk-ant-oat01-test-suite",
+            "claudeTokenFingerprint": "operator|<scratch>/claude-home/.claude/.credentials.json|<time>",
+            "mcpConfigFile": "<text#5>",
+            "mcpConfigJson": "<text#6>",
+            "mcpConfigFingerprint": "<text#7>",
+            "gatewayCapability": "<text#8>",
+            "onSessionResolved": "<function#2>",
+            "prompt": {
+              "digest": "24ace22218e971fb",
+              "parts": [
+                "memoryCatalog",
+                "transcript",
+                "takeover"
+              ],
+              "endsWithRequest": true
+            }
+          }
+        ],
+        "resolved": [
+          {
+            "container": "cg-test-fake",
+            "effort": "medium",
+            "engine": "codex",
+            "image": "channelgate/runtime:test",
+            "isolated": true,
+            "model": "",
+            "runtime": "container"
+          },
+          {
+            "container": "cg-test-fake",
+            "effort": "high",
+            "engine": "claude",
+            "image": "channelgate/runtime:test",
+            "isolated": true,
+            "model": "",
+            "runtime": "container"
+          }
+        ],
+        "events": [
+          {
+            "kind": "answer_note",
+            "scope": "gateway",
+            "text": "⚠️ _Codex hit its usage limit before any tool call — using Claude._\n\n"
+          }
+        ],
+        "streamed": "",
+        "outcome": {
+          "result": {
+            "answerContent": "",
+            "completed": true,
+            "composioMode": "personal",
+            "composioSource": "none-dm",
+            "composioUserSource": "none",
+            "content": "⚠️ _Codex hit its usage limit before any tool call — using Claude._\n\n",
+            "contextTokens": 0,
+            "costUSD": null,
+            "cwd": "<text#1>",
+            "dangerouslySkip": false,
+            "diagnostic": "",
+            "durationMs": "<measured>",
+            "effort": "high",
+            "endReason": "success",
+            "engine": "claude",
+            "engineError": false,
+            "fallbackFrom": "codex",
+            "fellBack": true,
+            "fellBackToCodex": false,
+            "hasComposio": false,
+            "hasMakeToolbox": false,
+            "hasUserComposio": false,
+            "isNew": true,
+            "licenseSwitched": false,
+            "loopWakeup": null,
+            "model": "",
+            "primaryModel": "",
+            "raw": {
+              "result": "",
+              "session_id": "stub-session",
+              "subtype": "success",
+              "type": "result",
+              "usage": {
+                "input_tokens": 0,
+                "output_tokens": 0
+              }
+            },
+            "runtime": {
+              "backend": "container",
+              "container": "cg-test-fake",
+              "image": "channelgate/runtime:test",
+              "isolated": true
+            },
+            "runtimeModel": "",
+            "sessionId": "stub-session",
+            "sessionModel": "",
+            "slug": "failover-38",
+            "toolUseCount": 0,
+            "usage": {
+              "input_tokens": 0,
+              "output_tokens": 0
+            },
+            "usedChannelComposio": false
+          }
+        },
+        "threadSession": "stub-session"
+      }
+    ],
+    "audit": [
+      {
+        "event": "run_config",
+        "data": {
+          "adminMode": false,
+          "adminUnattended": false,
+          "allowBash": false,
+          "allowNetwork": false,
+          "allowedMcpCount": 0,
+          "autoMode": false,
+          "clean": false,
+          "codexAutoApprove": false,
+          "codexNetwork": false,
+          "codexWritable": false,
+          "composio": "none-dm",
+          "composioMode": "personal",
+          "composioUser": "none",
+          "customMcps": [],
+          "dangerouslySkip": false,
+          "egress": "unavailable",
+          "engine": "codex",
+          "isNewSession": true,
+          "makeToolbox": false,
+          "model": "",
+          "networkEnforced": false,
+          "networkPolicy": "off",
+          "origin": "slack_foreground",
+          "progressReport": false,
+          "runtime": "container",
+          "runtimeReason": "default",
+          "sessionEngine": "codex",
+          "sudoSchedule": false,
+          "sudoThread": false,
+          "threadKey": "7801.010"
+        }
+      }
+    ],
+    "usage": []
+  },
+  "codex stored session cannot be listed, healed on a fresh one": {
+    "turns": [
+      {
+        "attempts": [
+          {
+            "engine": "codex",
+            "backend": "container",
+            "target": "<target#1>",
+            "session": {
+              "fresh": true,
+              "id": "<uuid#1>"
+            },
+            "policy": "<policy#1>",
+            "model": "",
+            "effort": "medium",
+            "preferCold": true,
+            "keepAliveMs": 0,
+            "poolKey": "failover-39::7801.010",
+            "forkSourceSessionId": "",
+            "claudeOauthToken": "",
+            "claudeTokenFingerprint": "",
+            "mcpConfigFile": "",
+            "mcpConfigJson": "<text#2>",
+            "mcpConfigFingerprint": "<text#3>",
+            "gatewayCapability": "<text#4>",
+            "onSessionResolved": "<function#1>",
+            "prompt": {
+              "digest": "ed6d1da2b6aaea0f",
+              "parts": [
+                "memoryCatalog"
+              ],
+              "endsWithRequest": true
+            }
+          }
+        ],
+        "resolved": [
+          {
+            "container": "cg-test-fake",
+            "effort": "medium",
+            "engine": "codex",
+            "image": "channelgate/runtime:test",
+            "isolated": true,
+            "model": "",
+            "runtime": "container"
+          }
+        ],
+        "events": [
+          {
+            "kind": "tool_use",
+            "name": "mcp__gateway__slack_channel_history"
+          }
+        ],
+        "streamed": "",
+        "outcome": {
+          "result": {
+            "answerContent": "Codex stub reply; resume=no; gateway_mcp=yes; model=; network_proxy=no; approved_domain=no",
+            "channelSecretCount": 0,
+            "composioMode": "personal",
+            "composioSource": "none-dm",
+            "composioUserSource": "none",
+            "content": "Codex stub reply; resume=no; gateway_mcp=yes; model=; network_proxy=no; approved_domain=no",
+            "contextTokens": 0,
+            "contextWindow": 0,
+            "costUSD": null,
+            "cwd": "<text#1>",
+            "dangerouslySkip": false,
+            "durationMs": "<measured>",
+            "effort": "medium",
+            "engine": "codex",
+            "hasComposio": false,
+            "hasMakeToolbox": false,
+            "hasUserComposio": false,
+            "isNew": true,
+            "loopWakeup": null,
+            "model": "",
+            "raw": {
+              "type": "turn.completed",
+              "usage": {
+                "input_tokens": 9,
+                "output_tokens": 3
+              }
+            },
+            "runtime": {
+              "backend": "container",
+              "container": "cg-test-fake",
+              "image": "channelgate/runtime:test",
+              "isolated": true
+            },
+            "runtimeModel": "",
+            "sessionId": "codex-stub-session",
+            "slug": "failover-39",
+            "toolUseCount": 1,
+            "usage": {
+              "cache_write_input_tokens": 0,
+              "cached_input_tokens": 0,
+              "input_tokens": 9,
+              "output_tokens": 3,
+              "reasoning_output_tokens": 0,
+              "total_tokens": 12
+            },
+            "usageAccounting": {
+              "children": [],
+              "root": {
+                "context": null,
+                "endedAt": "<measured>",
+                "exactRequests": false,
+                "model": "",
+                "requests": [],
+                "sessionId": "codex-stub-session",
+                "sourceId": "codex-turn:codex-stub-session:<time>",
+                "startedAt": "<measured>",
+                "usage": {
+                  "cache_write_input_tokens": 0,
+                  "cached_input_tokens": 0,
+                  "input_tokens": 9,
+                  "output_tokens": 3,
+                  "reasoning_output_tokens": 0,
+                  "total_tokens": 12
+                }
+              }
+            },
+            "usageRequests": [],
+            "usedChannelComposio": false
+          }
+        },
+        "threadSession": "codex-stub-session"
+      },
+      {
+        "attempts": [
+          {
+            "engine": "codex",
+            "backend": "container",
+            "target": "<target#2>",
+            "session": {
+              "fresh": false,
+              "id": "codex-stub-session"
+            },
+            "policy": "<policy#2>",
+            "model": "",
+            "effort": "medium",
+            "preferCold": true,
+            "keepAliveMs": 0,
+            "poolKey": "failover-39::7801.010",
+            "forkSourceSessionId": "",
+            "claudeOauthToken": "",
+            "claudeTokenFingerprint": "",
+            "mcpConfigFile": "",
+            "mcpConfigJson": "<text#5>",
+            "mcpConfigFingerprint": "<text#3>",
+            "gatewayCapability": "<text#6>",
+            "onSessionResolved": "<function#2>",
+            "prompt": {
+              "digest": "999875460c4fe301",
+              "parts": [],
+              "endsWithRequest": true
+            }
+          },
+          {
+            "engine": "codex",
+            "backend": "container",
+            "target": "<target#2>",
+            "session": {
+              "fresh": true,
+              "id": "<uuid#2>"
+            },
+            "policy": "<policy#2>",
+            "model": "",
+            "effort": "medium",
+            "preferCold": true,
+            "keepAliveMs": 0,
+            "poolKey": "failover-39::7801.010",
+            "forkSourceSessionId": "",
+            "claudeOauthToken": "",
+            "claudeTokenFingerprint": "",
+            "mcpConfigFile": "",
+            "mcpConfigJson": "<text#5>",
+            "mcpConfigFingerprint": "<text#3>",
+            "gatewayCapability": "<text#6>",
+            "onSessionResolved": "<function#3>",
+            "prompt": {
+              "digest": "110c2d49ea17fabe",
+              "parts": [
+                "memoryCatalog",
+                "transcript",
+                "sessionLost"
+              ],
+              "endsWithRequest": true
+            }
+          }
+        ],
+        "resolved": [
+          {
+            "container": "cg-test-fake",
+            "effort": "medium",
+            "engine": "codex",
+            "image": "channelgate/runtime:test",
+            "isolated": true,
+            "model": "",
+            "runtime": "container"
+          }
+        ],
+        "events": [
+          {
+            "kind": "engine_note",
+            "source": "codex",
+            "text": "Error: thread/resume failed: list_turns is not supported yet (code -32600)"
+          },
+          {
+            "kind": "tool_use",
+            "name": "mcp__gateway__slack_channel_history"
+          }
+        ],
+        "streamed": "",
+        "outcome": {
+          "result": {
+            "answerContent": "Codex stub reply; resume=no; gateway_mcp=yes; model=; network_proxy=no; approved_domain=no",
+            "channelSecretCount": 0,
+            "composioMode": "personal",
+            "composioSource": "none-dm",
+            "composioUserSource": "none",
+            "content": "Codex stub reply; resume=no; gateway_mcp=yes; model=; network_proxy=no; approved_domain=no",
+            "contextTokens": 0,
+            "contextWindow": 0,
+            "costUSD": null,
+            "cwd": "<text#1>",
+            "dangerouslySkip": false,
+            "durationMs": "<measured>",
+            "effort": "medium",
+            "engine": "codex",
+            "hasComposio": false,
+            "hasMakeToolbox": false,
+            "hasUserComposio": false,
+            "isNew": true,
+            "loopWakeup": null,
+            "model": "",
+            "raw": {
+              "type": "turn.completed",
+              "usage": {
+                "input_tokens": 9,
+                "output_tokens": 3
+              }
+            },
+            "runtime": {
+              "backend": "container",
+              "container": "cg-test-fake",
+              "image": "channelgate/runtime:test",
+              "isolated": true
+            },
+            "runtimeModel": "",
+            "sessionId": "codex-stub-session",
+            "slug": "failover-39",
+            "toolUseCount": 1,
+            "usage": {
+              "cache_write_input_tokens": 0,
+              "cached_input_tokens": 0,
+              "input_tokens": 9,
+              "output_tokens": 3,
+              "reasoning_output_tokens": 0,
+              "total_tokens": 12
+            },
+            "usageAccounting": {
+              "children": [],
+              "root": {
+                "context": null,
+                "endedAt": "<measured>",
+                "exactRequests": false,
+                "model": "",
+                "requests": [],
+                "sessionId": "codex-stub-session",
+                "sourceId": "codex-turn:codex-stub-session:<time>",
+                "startedAt": "<measured>",
+                "usage": {
+                  "cache_write_input_tokens": 0,
+                  "cached_input_tokens": 0,
+                  "input_tokens": 9,
+                  "output_tokens": 3,
+                  "reasoning_output_tokens": 0,
+                  "total_tokens": 12
+                }
+              }
+            },
+            "usageRequests": [],
+            "usedChannelComposio": false
+          }
+        },
+        "threadSession": "codex-stub-session"
+      }
+    ],
+    "audit": [
+      {
+        "event": "run_config",
+        "data": {
+          "adminMode": false,
+          "adminUnattended": false,
+          "allowBash": false,
+          "allowNetwork": false,
+          "allowedMcpCount": 0,
+          "autoMode": false,
+          "clean": false,
+          "codexAutoApprove": false,
+          "codexNetwork": false,
+          "codexWritable": false,
+          "composio": "none-dm",
+          "composioMode": "personal",
+          "composioUser": "none",
+          "customMcps": [],
+          "dangerouslySkip": false,
+          "egress": "unavailable",
+          "engine": "codex",
+          "isNewSession": true,
+          "makeToolbox": false,
+          "model": "",
+          "networkEnforced": false,
+          "networkPolicy": "off",
+          "origin": "slack_foreground",
+          "progressReport": false,
+          "runtime": "container",
+          "runtimeReason": "default",
+          "sessionEngine": "codex",
+          "sudoSchedule": false,
+          "sudoThread": false,
+          "threadKey": "7801.010"
+        }
+      },
+      {
+        "event": "run_config",
+        "data": {
+          "adminMode": false,
+          "adminUnattended": false,
+          "allowBash": false,
+          "allowNetwork": false,
+          "allowedMcpCount": 0,
+          "autoMode": false,
+          "clean": false,
+          "codexAutoApprove": false,
+          "codexNetwork": false,
+          "codexWritable": false,
+          "composio": "none-dm",
+          "composioMode": "personal",
+          "composioUser": "none",
+          "customMcps": [],
+          "dangerouslySkip": false,
+          "egress": "unavailable",
+          "engine": "codex",
+          "isNewSession": false,
+          "makeToolbox": false,
+          "model": "",
+          "networkEnforced": false,
+          "networkPolicy": "off",
+          "origin": "slack_foreground",
+          "progressReport": false,
+          "runtime": "container",
+          "runtimeReason": "default",
+          "sessionEngine": "codex",
+          "sudoSchedule": false,
+          "sudoThread": false,
+          "threadKey": "7801.010"
+        }
+      }
+    ]
   }
 }
