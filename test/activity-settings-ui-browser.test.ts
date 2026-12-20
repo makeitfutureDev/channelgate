@@ -48,7 +48,7 @@ const WITH_EMAIL = ["Skills", "Connections", "Email accounts", "MCP servers", "V
 const GROUPS = [["", ["Skills", "Connections", "MCP servers", "Variables"]], ["Your account", ["General", "Voice calls", "SSH keys"]]];
 // The first card of each section switched in place.
 const FIRST_CARD: Record<string, string> = {
-  general: "Account", voice: "How the agent talks to you on a call", connections: "Connections", email: "Email accounts",
+  general: "Account", voice: "How the agent talks to you on a call", connections: "Gmail · direct connection", email: "Email accounts",
   mcps: "Your MCP servers", variables: "Your variables", skills: "Your skills", ssh: "Your SSH keys",
 };
 // Where starting on voice clips works for each owner: their own chat systems, by declared label.
