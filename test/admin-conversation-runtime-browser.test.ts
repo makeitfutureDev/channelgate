@@ -85,10 +85,10 @@ test("the editor's model and effort controls follow the license through the sett
   assert.deepEqual(await shown(".ch-effort"), pageEfforts("codex", ""), "no model of its own: the harness's whole list");
 
   // A model with efforts of its own: read for that model.
-  const astraEfforts = optionsRead("runtime.effort", "codex");
-  await page.locator(".ch-model").selectOption("gpt-6.2-astra");
-  assert.equal((await astraEfforts).status(), 200);
-  assert.deepEqual(await shown(".ch-effort"), pageEfforts("codex", "gpt-6.2-astra"));
+  const solEfforts = optionsRead("runtime.effort", "codex");
+  await page.locator(".ch-model").selectOption("gpt-6.2-sol");
+  assert.equal((await solEfforts).status(), 200);
+  assert.deepEqual(await shown(".ch-effort"), pageEfforts("codex", "gpt-6.2-sol"));
   assert.ok(!(await shown(".ch-effort")).includes("none") && pageEfforts("codex", "").includes("none"), "the fixture: this model takes fewer efforts than the harness lists");
   await page.locator(".ch-effort").selectOption("xhigh");
 
@@ -98,9 +98,9 @@ test("the editor's model and effort controls follow the license through the sett
   const response = await saved;
   assert.equal(response.status(), 200);
   const body = response.request().postDataJSON();
-  assert.deepEqual([body.engine, body.licensePool, body.model, body.effort], ["codex", "", "gpt-6.2-astra", "xhigh"]);
+  assert.deepEqual([body.engine, body.licensePool, body.model, body.effort], ["codex", "", "gpt-6.2-sol", "xhigh"]);
   const stored = await getChannelMeta(entry.slug) as Json;
-  assert.deepEqual([stored.engine, stored.licensePool, stored.model, stored.effort], ["codex", "", "gpt-6.2-astra", "xhigh"]);
+  assert.deepEqual([stored.engine, stored.licensePool, stored.model, stored.effort], ["codex", "", "gpt-6.2-sol", "xhigh"]);
 
   assert.ok(reads.length && reads.every((read) => read.status === 200), "every read of the layer was answered");
   assert.equal(reads.filter((read) => read.url.includes("/settings?scope=channel&group=runtime")).length, 1, "which settings are served is asked once per editor");
