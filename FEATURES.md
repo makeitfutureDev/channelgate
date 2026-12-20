@@ -7117,6 +7117,19 @@ same function through the shared lifecycle, so the product has one sentence. A l
 license runs on the Claude Code harness and reads "Claude"); a result naming no known harness
 reads "The harness returned an empty result …".
 
+**An empty answer stays a failed run when a note would have led it.** What an answer leads with
+(why the turn moved to another harness or license, a dropped connection, a substituted model, a
+run warning) is put in front of an answer only. A result that did no work, no text and zero
+tokens, keeps empty content (`withLead` in `src/gateway/run-attempts/post-run.ts`), so the one
+empty-result check of the turn lifecycle fires on every chat system. Before, a harness that took
+over and came back empty had the takeover note as its content: the note was posted as the
+answer, the run was audited as done, and the person was never told that the harness which
+answered returned nothing. An interrupted turn is unchanged. Regression:
+`test/run-failover-paths.test.ts` (the real attempt loop, both directions, and the two recorded
+"takes over and comes back empty" paths), `test/turn-lifecycle-characterization.test.ts` and
+`test/slack-empty-takeover-name.test.ts` (Slack), beside `test/empty-result-harness-name.test.ts`
+(Microsoft Teams and Google Chat).
+
 **An admin's answer on someone's behalf shows who answered, the same everywhere.** Teams and
 Google Chat recorded and showed who answered a question form for the requester; Slack accepted
 the admin's answer but its settled card read only "Answers submitted" and the turn was not told.
