@@ -14,6 +14,19 @@ import { discardFallbackSessions, saveSession, sessionGeneration } from "../sess
 import { recordUsage } from "../usage.js";
 import type { AttemptLoopState, AttemptLoopTurn, AttemptResult, TurnFacts } from "./types.ts";
 import { pinnedFailureDetails } from "./failover.ts";
+import { isEmptyResult } from "./classify.ts";
+
+/**
+ * What an answer leads with (a run warning, why the turn moved, a dropped connection, a
+ * substituted model) goes in front of an ANSWER only. A result that did no work stays empty:
+ * with a note in front of it the caller's empty-result check (`isEmptyResult`, asked by the turn
+ * lifecycle) would see text and deliver the note as the answer, instead of the failed run that
+ * names the harness which really returned nothing. An interrupted turn is not that case.
+ */
+function withLead(lead: string, result: AttemptResult): string {
+  if (!result.interrupted && isEmptyResult(result)) return "";
+  return lead + (result.content || "");
+}
 
 /** The facts every result of the turn carries. Built once, before the first attempt. */
 export function baseResultFacts(ctx: TurnFacts, state: AttemptLoopState): Record<string, unknown> {
@@ -84,7 +97,7 @@ export function assembleOwnResult(turn: AttemptLoopTurn, { result, sessionId, fr
   // the CLI-reported truth for context-window math and Codex cost rates.
   return {
     ...redactSecretFields(finalResult, outputSecrets),
-    content: redactSecretValues(state.runWarning + mcpDropNote + (finalResult.content || ""), outputSecrets),
+    content: redactSecretValues(withLead(state.runWarning + mcpDropNote, finalResult), outputSecrets),
     loopWakeup: state.loopWakeup,
     runtimeModel: resolveCurrentModel(finalResult),
     model: state.model || resolveCurrentModel(finalResult),
@@ -105,7 +118,7 @@ export function assembleTakeoverResult(turn: AttemptLoopTurn, { result, engine: 
   // Claude→Codex-only flag, still emitted so existing consumers keep working.
   const fallbackResult: AttemptResult = {
     ...baseResult, ...result,
-    content: redactSecretValues(state.runWarning + (note || "") + mcpDropNote + modelNote + (result.content || ""), outputSecrets),
+    content: redactSecretValues(withLead(state.runWarning + (note || "") + mcpDropNote + modelNote, result), outputSecrets),
     sessionId: result.sessionId ?? null,
     engine: fallbackEngine,
     isNew,

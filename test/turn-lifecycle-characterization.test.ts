@@ -270,6 +270,46 @@ test("Slack: an empty result is a failed run with the hint, not an answer", asyn
   check("slack/empty-result", s.result("100.1"));
 });
 
+// REC-301, Slack's failure notice: a turn that fails AFTER a tool ran and after part of its answer
+// streamed. The person sees the partial text kept and marked as a partial answer, then one notice
+// that the turn did not finish (continue in the same session, verify what ran); the turn is not
+// replayed and its spend is banked once.
+test("Slack: a turn that fails after a tool ran shows its partial text as incomplete, once, without a replay", async () => {
+  const s = await slackScene("PARTIAL");
+  await s.send("100.1", "CLAUDE_STUB_ANSWERLESS CLAUDE_STUB_PARTIAL_NARRATION");
+  const result = s.result("100.1");
+  const steps = result.timeline as Row[];
+  const said = steps.filter(step => step.op && "text" in step);
+  const partial = said.findIndex(step => String(step.text).startsWith("I will verify the update next."));
+  assert.ok(partial >= 0, `the partial text is kept in the thread: ${JSON.stringify(said)}`);
+  assert.match(String(said[partial].text), /partial answer/i, "and marked as a partial answer");
+  const notices = said.filter(step => /did not finish this turn/.test(String(step.text)));
+  assert.equal(notices.length, 1, "one failure notice");
+  assert.ok(said.indexOf(notices[0]) > partial, "after the partial text");
+  assert.match(String(notices[0].text), /continue in the same session and verify what already ran/);
+  const audits = steps.filter(step => step.audit).map(step => step.audit);
+  assert.equal(audits.filter(event => event === "run_config").length, 1, "one attempt: not replayed");
+  assert.ok(audits.includes("run_error") && !audits.includes("run_done"), "a failed run, never a delivered one");
+  assert.equal((result.usage as Row[]).length, 1, "spend banked once");
+});
+
+// EMPTY-RESULT-02, Slack's leg (Teams and Google Chat: empty-result-harness-name.test.ts): the
+// turn starts on Codex, Codex is at its limit before any tool, Claude takes over through the real
+// attempt loop and comes back with no output and zero tokens. The person is told it failed, naming
+// Claude, the harness that answered; never Codex, and never a delivered answer.
+test("Slack: a turn that came back empty from Claude after a real takeover from Codex is a failed run naming Claude", async () => {
+  const s = await slackScene("EMPTYTAKEOVER", { engine: "codex", engineFallback: true, engineFallbackMode: "auto", engineEnabled: { claude: true, codex: true } });
+  await s.send("100.1", "CODEX_STUB_LIMIT_FAIL_SAFE CLAUDE_STUB_EMPTY_RESULT");
+  saveSettings({ engine: "claude", engineFallback: false });
+  const { timeline } = s.result("100.1");
+  const said = (timeline as Row[]).filter(step => step.op && "text" in step).map(step => String(step.text));
+  const audits = (timeline as Row[]).filter(step => step.audit).map(step => step.audit);
+  assert.ok(said.some(text => text.includes("Claude returned an empty result — 0 tokens, no output")), `the person is told Claude returned nothing: ${JSON.stringify(said)}`);
+  assert.equal(said.some(text => /Codex returned an empty result/.test(text)), false, "never the harness the turn started on");
+  assert.ok(audits.includes("run_error"), `the run is audited as failed: ${JSON.stringify(audits)}`);
+  assert.equal(audits.includes("run_done"), false, "never a completed run");
+});
+
 const isAnswer = (message: Row) => /Stub engine reply/.test(String(message.text || ""));
 test("Slack: a final answer that could not be posted is retried by the outbox, never reported as a failed run", async () => {
   const s = await slackScene("RETRY");

@@ -11,6 +11,30 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## An empty answer after a takeover, and four acceptance cases moved into the suite (0.7.3, 2026-12-21)
+
+These behaviours need a harness that fails on demand, which no served gateway has, so their
+acceptance is the automated suite (QA registry cases EMPTY-RESULT-02, REC-301, REL-RUNTIME-02 and
+HARNESS-APPROVALS-AUTOMATION-01; the legs that can run live stay in
+HARNESS-APPROVALS-AUTOMATION-01-LIVE). Nothing here is an open live item.
+
+- `test/run-failover-paths.test.ts`: the real attempt loop takes over after a replay-safe failure
+  and the taker comes back empty, in both directions (two recorded paths, and two tests that the
+  result has empty content and is refused as an empty result naming the taker); the Codex row of
+  the stored-session heal (`thread/resume failed: list_turns …` on resume, exactly one retry on a
+  fresh session carrying the prior-context marker, no harness switch).
+- `test/turn-lifecycle-characterization.test.ts` and `test/slack-empty-takeover-name.test.ts`:
+  on Slack the person is told once that the harness which answered returned an empty result,
+  never the harness the turn started on, and the run is audited as failed; a turn that fails
+  after a tool ran keeps its partial text marked as a partial answer, gets one "did not finish
+  this turn" notice, is not replayed and banks its spend once.
+- `test/incomplete-turn-end-to-end.test.ts`: the same failed-after-a-tool turn end to end on warm
+  Claude Code and on Codex (one process, no takeover, `incompleteTurn` with `replaySafe: false`,
+  the partial text, exactly one usage row).
+- `test/channel-engines.test.js`: a harness approval revoked between two attempts of a transient
+  retry prevents the second launch, and a memory review already waiting in the queue when its
+  harness approval is revoked never launches.
+
 ## Offline image tools (0.7.3, 2026-12-20)
 
 - `test/container-durability.test.js` checks the image packages. The live durability test

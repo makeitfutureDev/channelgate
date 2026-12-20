@@ -102,6 +102,24 @@ case "$*" in *WRAP_KILLED*) kill -KILL $$ ;; esac
 exec "${fixtureBin}/claude" "$@"
 `);
 chmodSync(path.join(wrapBin, "claude"), 0o755);
+// Two endings in front of the Codex stub: a stored thread the CLI can no longer page through (only
+// a resume fails, with the CLI's own `thread/resume failed: list_turns …` line, so the healed fresh
+// attempt answers), and a turn that comes back EMPTY (thread started, zero tokens, no answer file),
+// the shape a takeover can end with.
+writeFileSync(path.join(wrapBin, "codex"), `#!/bin/sh
+case "$*" in *WRAP_CODEX_LIST_TURNS*)
+  for arg in "$@"; do
+    if [ "$arg" = "resume" ]; then echo "Error: thread/resume failed: list_turns is not supported yet (code -32600)" >&2; exit 1; fi
+  done ;;
+esac
+case "$*" in *WRAP_CODEX_EMPTY*)
+  printf '%s\\n' '{"type":"thread.started","thread_id":"codex-stub-empty-session"}'
+  printf '%s\\n' '{"type":"turn.completed","usage":{"input_tokens":0,"output_tokens":0}}'
+  exit 0 ;;
+esac
+exec "${fixtureBin}/codex" "$@"
+`);
+chmodSync(path.join(wrapBin, "codex"), 0o755);
 process.env.PATH = `${wrapBin}${path.delimiter}${fixtureBin}${path.delimiter}${process.env.PATH || ""}`;
 
 const { createFakeRuntimeBackend, fakeTarget } = await import("./runtime-fake.js");
@@ -143,7 +161,7 @@ const until = async (check: () => boolean, ms = 5000) => {
 
 // The model a Codex capacity continuation moves to is the first OTHER model of the shipped Codex
 // catalog: recorded under a stable name, so a catalog update does not rewrite this golden.
-const CAPACITY_MODEL = "gpt-6-sol";
+const CAPACITY_MODEL = "gpt-6.2-sol";
 const catalogAlternative = modelsForEngine("codex").map((entry: { value?: unknown }) => String(entry.value || ""))
   .find((value: string) => value && value !== "codex" && value !== CAPACITY_MODEL) || "";
 
@@ -266,8 +284,28 @@ type Scenario = {
   usage?: boolean;
   /** Files written into the channel's work folder (the stub's state) before the first turn. */
   files?: Record<string, string>;
+  /** Named expectations, asserted on the played scenario besides the recorded comparison. */
+  check?: (played: Played) => void;
   turns: Turn[];
 };
+type Played = { turns: Record<string, any>[]; audit: { event: string; data: unknown }[]; usage?: unknown[] };
+
+// The facts EMPTY-RESULT-02 needs of a takeover that came back empty: the turn's own license ran
+// first, the other harness took over on a fresh session it was told about, and the result names
+// the harness that answered (`engine`) and the one the turn started on (`fallbackFrom`).
+const emptyTakeover = (from: string, to: string) => (played: Played) => {
+  const [turn] = played.turns;
+  assert.deepEqual(turn.attempts.map((attempt: Record<string, any>) => attempt.engine), [from, to], "the turn's own license, then the other harness");
+  assert.ok(turn.attempts[1].prompt.parts.includes("takeover"), "the taker is told whose turn it continues");
+  const result = turn.outcome.result;
+  assert.ok(result, `the attempt loop returns the taker's result: ${JSON.stringify(turn.outcome)}`);
+  assert.equal(result.engine, to, "the result names the harness that answered");
+  assert.equal(result.fallbackFrom, from);
+  assert.equal(result.fellBack, true);
+  assert.deepEqual([result.usage.input_tokens, result.usage.output_tokens], [0, 0], "the taker spent nothing");
+};
+// The turn starts on the harness named, fails replay-safe before any tool, and the other one comes back empty.
+const EMPTY_TAKEOVER_PROMPT = { claude: "CLAUDE_STUB_AUTH_FAIL_SAFE WRAP_CODEX_EMPTY", codex: "CODEX_STUB_LIMIT_FAIL_SAFE CLAUDE_STUB_EMPTY_RESULT" };
 const T1 = "7801.010";
 // The Codex stub counts its capacity refusals in its folder; a counter that starts at zero keeps a
 // "no such file" line of the stub's own shell (and its line number) out of the recorded events.
@@ -318,6 +356,35 @@ const SCENARIOS: Scenario[] = [
   { name: "a turn stopped while it waits for a run slot", engine: "claude", slotsHeld: true, turns: [{ text: "say hello" }] },
   { name: "a skill's preferred model continues the same session", engine: "claude", meta: { skillRuntimeSwap: true }, skillModel: "sonnet", usage: true,
     turns: [{ text: "CLAUDE_STUB_WAIT_FOR_GO triage this", skillSwap: "failover-paths-swap" }] },
+  // Added for the acceptance cases that cannot run on a served gateway (EMPTY-RESULT-02,
+  // REL-RUNTIME-02): a takeover whose taker comes back empty, both ways round, and the Codex row of
+  // the stored-session heal.
+  { name: "claude sign-in fails before any tool, codex takes over and comes back empty", engine: "claude", usage: true,
+    check: emptyTakeover("claude", "codex"), turns: [{ text: EMPTY_TAKEOVER_PROMPT.claude }] },
+  { name: "every codex license at its limit, claude takes over and comes back empty", engine: "codex", usage: true,
+    check: emptyTakeover("codex", "claude"), turns: [{ text: EMPTY_TAKEOVER_PROMPT.codex }] },
+  { name: "codex stored session cannot be listed, healed on a fresh one", engine: "codex",
+    turns: [{ text: "say hello" }, { text: "WRAP_CODEX_LIST_TURNS and continue" }],
+    check: (played) => {
+      const [first, second] = played.turns;
+      const stored = first.threadSession;
+      assert.ok(stored, "the first turn stored a Codex session");
+      // Exactly one retry: the resume of the stored session, then ONE fresh attempt.
+      assert.equal(second.attempts.length, 2, "the resume and exactly one fresh retry");
+      assert.deepEqual(second.attempts.map((attempt: Record<string, any>) => attempt.engine), ["codex", "codex"], "no harness switch");
+      assert.deepEqual(second.attempts[0].session, { fresh: false, id: stored }, "the first attempt resumes the stored session");
+      assert.equal(second.attempts[1].session.fresh, true, "the retry starts a fresh session");
+      assert.notEqual(second.attempts[1].session.id, stored);
+      assert.ok(second.attempts[1].prompt.parts.includes("sessionLost"), "the retry carries the prior-context marker");
+      assert.ok(second.attempts[1].prompt.endsWithRequest, "and the request itself");
+      assert.equal(second.attempts[1].prompt.parts.includes("takeover"), false, "it is not a takeover");
+      const result = second.outcome.result;
+      assert.ok(result, `the healed turn answers: ${JSON.stringify(second.outcome)}`);
+      assert.equal(result.engine, "codex");
+      assert.notEqual(result.fellBack, true, "no harness switch");
+      assert.match(String(result.content), /^Codex stub reply; resume=no;/, "answered by the fresh Codex session");
+      assert.equal(second.events.some((event: Record<string, any>) => event?.kind === "answer_note"), false, "no takeover note");
+    } },
 ];
 
 const jwt = () => `${Buffer.from('{"alg":"RS256"}').toString("base64url")}.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 864000, "https://api.openai.com/auth": { chatgpt_plan_type: "team", chatgpt_account_id: "failover-paths" } })).toString("base64url")}.fixture`;
@@ -438,6 +505,27 @@ for (const [index, scenario] of SCENARIOS.entries()) {
     assert.ok(patched, "the capture seam was installed before the contract module loaded");
     recorded[scenario.name] = played;
     if (!update) assert.deepEqual(played, golden[scenario.name], "what a turn does after its pre-attempt stages changed (see the header of this test)");
+    scenario.check?.(played as Played);
+  });
+}
+
+// EMPTY-RESULT-02 end to end: what the attempt loop returns for a takeover whose taker came back
+// empty must be refused by the shared lifecycle as an empty result naming the taker. Played on a
+// fresh conversation of its own, outside the recorded matrix.
+for (const from of ["claude", "codex"] as const) {
+  test(`a real takeover from ${from} that came back empty is refused as an empty result naming the taker`, async () => {
+    const { refuseEmptyResult, emptyResultText } = await import("../src/gateway/turn-lifecycle.ts");
+    const to = from === "claude" ? "codex" : "claude";
+    const played = await play({ name: `empty takeover from ${from}`, engine: from, turns: [{ text: EMPTY_TAKEOVER_PROMPT[from] }] }, from === "claude" ? 901 : 902) as Played;
+    const result = played.turns[0].outcome.result;
+    assert.equal(result?.engine, to);
+    let banked = 0;
+    await assert.rejects(
+      (refuseEmptyResult as (answer: unknown, bank: () => Promise<void>) => Promise<void>)(result, async () => { banked += 1; }),
+      { message: emptyResultText(to) },
+      `the taker's empty answer is delivered as an answer instead: content ${JSON.stringify(result?.content)}`,
+    );
+    assert.equal(banked, 1);
   });
 }
 

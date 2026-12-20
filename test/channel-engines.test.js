@@ -214,3 +214,87 @@ test("a cooldown fallback that starts and fails is not treated as a turn with no
   assert.equal(spawned.some(call => call.cmd === "codex"), true, "the approved fallback actually started");
   assert.ok(await getSession(f.entry.slug, "cooldown-failure"), "a launched turn is not swept as an unused session");
 });
+
+// HARNESS-APPROVALS-AUTOMATION-01: a revocation that lands BETWEEN two attempts of a transient
+// retry in place. The first attempt spawned and failed with a replay-safe provider outage; while
+// the retry pauses, the conversation's approval moves to Codex only. The retry re-checks the
+// policy at its own start (run-attempts/attempt.ts runAttempt) and must not spawn Claude again.
+test("approval revoked between two attempts of a transient retry prevents the second launch", async () => {
+  const f = await channel("claude", ["claude", "codex"]);
+  const saved = { delay: process.env.CG_TRANSIENT_RETRY_DELAY_MS, attempts: process.env.CG_TRANSIENT_RETRY_ATTEMPTS };
+  process.env.CG_TRANSIENT_RETRY_DELAY_MS = "300";
+  delete process.env.CG_TRANSIENT_RETRY_ATTEMPTS;
+  const before = backend.calls.spawn.length;
+  let revoked = null;
+  let outcome;
+  try {
+    outcome = await run(f, {
+      text: "CLAUDE_STUB_TRANSIENT_TWICE",
+      onEvent: (event) => {
+        // The retry's announced pause: the first attempt has failed, the second has not started.
+        if (!revoked && event?.kind === "notice" && /retrying in/.test(String(event.text))) {
+          revoked = patchChannelMeta(f.entry.slug, { approvedEngines: ["codex"], engine: "codex" });
+        }
+      },
+    }).then((result) => ({ result }), (error) => ({ error }));
+    await revoked;
+  } finally {
+    if (saved.delay === undefined) delete process.env.CG_TRANSIENT_RETRY_DELAY_MS; else process.env.CG_TRANSIENT_RETRY_DELAY_MS = saved.delay;
+    if (saved.attempts !== undefined) process.env.CG_TRANSIENT_RETRY_ATTEMPTS = saved.attempts;
+  }
+  assert.ok(revoked, "the retry announced its pause, so the revocation landed between the attempts");
+  const spawned = backend.calls.spawn.slice(before).map(call => call.cmd);
+  assert.deepEqual(spawned.filter(cmd => cmd === "claude"), ["claude"], `Claude launched once, never for the retry: ${JSON.stringify(spawned)}`);
+  assert.deepEqual(spawned, ["claude"], "nothing else launched either: the refusal is the turn's answer, not a takeover");
+  assert.ok(outcome.result, `the turn ends with the admission's refusal: ${outcome.error?.message}`);
+  assert.equal(outcome.result.channelEngineRefused, true);
+  assert.match(String(outcome.result.content), /^Claude is not approved for this conversation\. Approved here: Codex\./);
+});
+
+// HARNESS-APPROVALS-AUTOMATION-01: a memory review that is QUEUED (reviews run one at a time,
+// daemon-wide) and still waiting for the one ahead of it when the conversation's approval is
+// revoked never launches. A conversation queued the same way and left alone does launch, so the
+// queue itself is not what stops the first one.
+test("a memory review waiting in the queue when its harness approval is revoked never launches", async () => {
+  const { maybeQueueMemoryReview, resetMemoryReviewState } = await import("../src/gateway/memory-review.js");
+  resetMemoryReviewState();
+  saveSettings({ memoryReviewEvery: 5 });
+  const memoryChannel = async () => {
+    const f = await channel("claude", ["claude", "codex"]);
+    await patchChannelMeta(f.entry.slug, { cleanMode: false, memory: true });
+    return f;
+  };
+  const ahead = await memoryChannel();
+  const revokedHere = await memoryChannel();
+  const leftAlone = await memoryChannel();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const launched = [];
+  const transcriptRead = [];
+  const queue = (f, name, fetchTranscript) => maybeQueueMemoryReview({
+    channelId: f.channelId, slug: f.entry.slug, authorId: "U_APPROVAL", threadKey: "review-queue",
+    meta: { channelId: f.channelId, cleanMode: false, memory: true }, userText: "Remember that reports go out on Fridays",
+    fetchTranscript, resolveTarget: (slug, meta) => fakeTarget(backend, slug, meta),
+    run: async () => { launched.push(name); return { content: "Nothing new to save.", usage: { input_tokens: 10, output_tokens: 2 }, durationMs: 1, costUSD: 0 }; },
+  });
+  try {
+    // The review ahead holds the daemon-wide queue until the gate opens (and then has nothing to review).
+    const first = queue(ahead, "ahead", async () => { await gate; return ""; });
+    const waiting = queue(revokedHere, "revoked", async () => { transcriptRead.push("revoked"); return "Remember that reports go out on Fridays"; });
+    const control = queue(leftAlone, "control", async () => { transcriptRead.push("control"); return "Remember that reports go out on Fridays"; });
+    assert.ok(first && waiting && control, "all three reviews were queued");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(transcriptRead, [], "the two behind are still waiting for the one ahead");
+    await patchChannelMeta(revokedHere.entry.slug, { approvedEngines: ["qwen"], engine: "qwen" });
+    release();
+    assert.deepEqual(await first, { skipped: "no-transcript", saved: 0 });
+    assert.deepEqual(await waiting, { skipped: "harness-not-approved", saved: 0 }, "the revoked conversation's review is skipped");
+    const controlled = await control;
+    assert.equal(controlled.error, undefined, `the control review ran: ${controlled.error}`);
+    assert.deepEqual(launched, ["control"], "only the conversation that kept its approval launched a reviewer");
+  } finally {
+    release();
+    saveSettings({ memoryReviewEvery: 0 });
+    resetMemoryReviewState();
+  }
+});

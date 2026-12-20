@@ -2,6 +2,10 @@
 
 ## 0.7.3 — in development
 
+- Fixed: when another harness or license took over a turn and came back with nothing, the
+  takeover note ("… — using Claude.") was posted as the answer. The person is now told the run
+  failed and which harness returned an empty result, as for any other empty result.
+
 - Added `python` as a Python 3 alias, Pillow and ImageMagick 6 to the standard channel image.
   Rebuild the image to make them available in existing installations.
 
