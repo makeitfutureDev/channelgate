@@ -166,7 +166,7 @@ export function permissionBypassNote(dangerouslySkip) {
     + "Permission bypass and filesystem mount reach are separate facts.\n";
 }
 
-export function runtimeAccessPreamble(target, { clean, allowNetwork, dangerouslySkip, mode, autoMode, shellReads = false, heldReadOnly = false } = {}) {
+export function runtimeAccessPreamble(target, { clean, allowNetwork, dangerouslySkip, mode, autoMode, shellReads, heldReadOnly } = {}) {
   return "[Gateway container access for THIS attempt]\n"
     + "These current access facts supersede earlier turns and generic claims about host isolation. "
     + "Answer access questions from this resolved runtime, even when the conversation previously said otherwise.\n"
@@ -176,7 +176,7 @@ export function runtimeAccessPreamble(target, { clean, allowNetwork, dangerously
     + gatewayStoreAccessNote(target) + "\n"
     + agentSshAccessNote(target) + "\n"
     + "Respect the user's requested scope when checking access. For requests limited to existence, metadata or permission checks, use resolved mount facts and non-mutating metadata checks only. Do not read file contents or create, modify, or delete probe files, even temporarily. If metadata cannot establish write access, report it as unverified; do not upgrade an access-check request into a write test.\n"
-    + postureSwitchesNote(mode, autoMode, { shellReads, heldReadOnly }) + "\n"
+    + postureSwitchesNote(mode, autoMode, { shellReads: shellReads === true, heldReadOnly: heldReadOnly === true }) + "\n"
     + cleanModeNote(clean) + "\n"
     + networkPolicyNote(allowNetwork, { host: target?.backend === "host", enforced: networkEnforcedFor(target), rawNetwork: target?.container?.egress?.rawNetwork === true }) + "\n"
     + "Environment secrets, when injected into a run, are usable by its process and CLI. Write-only means masked listing/reveal surfaces and redacted outputs; it does not mean the process cannot read its environment. Do not print secret values.\n"
