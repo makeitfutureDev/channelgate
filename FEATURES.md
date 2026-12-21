@@ -27,6 +27,26 @@ note.
   it up when it is next recreated.
 
 → TEST-PLAN: Browser sessions do not outlive a container restart (0.7.3, 2026-12-21).
+## A very long message starts its Claude Code or Codex turn (0.7.3, 2026-12-21)
+
+Fixed (hardening; no turn is known to have hit it). An ordinary cold turn handed its whole prompt
+to the engine as ONE command-line argument: `claude -p <prompt>` and the last positional of
+`codex exec …`. Linux refuses a single argument over 131,071 bytes, so a turn whose prompt (the
+person's message plus what the gateway prepends: the memory catalog, runtime identity, thread and
+stopped-turn context, Codex's skill catalogs, attachment notes) passed that size failed to start
+with E2BIG. One rule now decides, in `src/engines/prompt-handover.ts`: a prompt up to 120 KiB
+(UTF-8 bytes) rides argv exactly as before, so nothing changes for an ordinary turn; a larger one
+is left off the command line and written whole to the engine's stdin, which is then closed.
+Claude Code gets `-p` with no prompt argument (it reads the prompt from stdin); Codex gets `-` in
+the prompt's place (`codex exec`, `exec resume <id>` and `exec fork <id>` read it from stdin),
+still before any `-i` image flag. The text is the same flag-safe form on both paths, and nothing
+is cut: a prompt too large for the CLI or the model is refused by them in their own words. The
+container exec path attaches stdin (`exec -i`) only for such a turn, as for the warm Claude
+process. It applies to every caller of the two cold runners — foreground turns, background
+agents, schedules, the run API, the restricted utility turn (memory review), provider and Bedrock
+licenses — on every chat system; the warm Claude process (stdin already) and Antigravity (its own
+stdin and file hand-over) are unchanged. Codex's "Reading prompt from stdin..." notice is not
+taken as a failure's cause.
 
 ## Recall search finds near matches and the conversation's own documents (0.7.3, 2026-12-21)
 

@@ -4,7 +4,7 @@
 // the child environment and every login or relay stay in codex.js. test/codex-args.test.js records
 // the whole argv for a matrix of inputs, so any change to a flag, value or position shows there.
 import { fileURLToPath } from "node:url";
-import { argvSafePrompt } from "./contract.js";
+import { promptHandover, type PromptHandover } from "./prompt-handover.ts";
 import { isIsolatedTarget, runtimeTargetOr } from "./runtime-target.js";
 import { MCP_STARTUP_TIMEOUT_SECONDS } from "./mcp-timeouts.js";
 import { gatewayRoot, runtimeSocketFile } from "../config/paths.js";
@@ -152,6 +152,16 @@ export function codexPluginSkillPrefix(skills: unknown): string {
   return "[Current approved plugin skills — this run only]\n"
     + "Only the following approved plugin skill catalog applies now; earlier plugin catalogs and paths have expired. An empty catalog means no plugin skills are available this turn. When a listed skill matches the task, read its SKILL.md and resolve references and scripts relative to that file's directory. These are prompt-delivered skills, not native plugin commands. Do not copy them into shared project skill folders.\n"
     + JSON.stringify(skills) + "\n[End current approved plugin skills]\n\n";
+}
+
+/**
+ * Where this turn's whole prompt goes — the skill catalogs it carries first, then the gateway's
+ * prompt — on argv or, above the argv limit, on stdin (prompt-handover.ts). buildCodexArgs puts the
+ * argument (or `-`) on the command line and runCodex writes the stdin text: both ask this function.
+ */
+export function codexPromptHandover({ prompt, clean = false, personalSkills = null, pluginSkills = null }: Pick<CodexArgsInput, "prompt" | "clean" | "personalSkills" | "pluginSkills">): PromptHandover {
+  return promptHandover((clean ? "" : codexPersonalSkillPrefix(personalSkills))
+    + codexPluginSkillPrefix(clean && Array.isArray(pluginSkills) ? [] : pluginSkills) + prompt);
 }
 
 // Build `codex exec` argv. `outFile` receives the final agent message (authoritative content).
@@ -384,8 +394,9 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
 
   // Prompt must come before image flags: Codex's `-i/--image <FILE>...` option is variadic, so any
   // positional after the last `-i` is consumed as another image and the CLI exits with no prompt.
-  args.push(argvSafePrompt((clean ? "" : codexPersonalSkillPrefix(personalSkills))
-    + codexPluginSkillPrefix(clean && Array.isArray(pluginSkills) ? [] : pluginSkills) + prompt));
+  // Above the argv limit the prompt is `-`, which `codex exec`, `exec resume <id>` and `exec fork
+  // <id>` all read as "the prompt is on stdin" (runCodex writes it there).
+  args.push(codexPromptHandover({ prompt, clean, personalSkills, pluginSkills }).argv ?? "-");
 
   // Attached images via native -i (Codex's vision path); non-image files are referenced in the
   // prompt text instead (the gateway already lists their paths there).

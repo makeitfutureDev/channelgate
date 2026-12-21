@@ -4,7 +4,7 @@
 // the gateway-specific flags: --mcp-config / --strict-mcp-config for per-run MCP injection and
 // --dangerously-skip-permissions for admin authors only.
 import { claudeProviderError, createStreamConsumer } from "./stream.js";
-import { argvSafePrompt } from "./contract.js";
+import { deliverPromptStdin, promptHandover, promptStdio } from "./prompt-handover.ts";
 import { buildChildEnv } from "./child-env.js";
 import { MCP_STARTUP_TIMEOUT_SECONDS } from "./mcp-timeouts.js";
 import { safeSpawnEnv } from "../config/channel-env.js";
@@ -202,7 +202,10 @@ export function buildClaudeArgs({
   // (claude-model-arg.ts). False on a provider route, where runClaude leaves it as it was.
   resumeTakesCliDefault = true,
 }) {
-  const args = ["-p", argvSafePrompt(prompt), "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
+  // A prompt too large for one argument is left off and handed over on stdin (prompt-handover.ts):
+  // `-p` is a switch, and with no prompt argument the CLI reads the prompt from stdin.
+  const { argv: promptArg } = promptHandover(prompt);
+  const args = ["-p", ...(promptArg === null ? [] : [promptArg]), "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
 
   // The gateway grants project skills explicitly. Never inherit host-user skills/plugins/settings
   // from ~/.claude; they sit outside the org/channel/user access tiers and would defeat clean mode.
@@ -338,6 +341,8 @@ export async function runClaude({
     // The gateway's own login or a Claude sign-in license; a provider route keeps its resume as it was.
     resumeTakesCliDefault: claudeRouteIsAccount(providerEnv),
   });
+  // The same decision buildClaudeArgs made: the prompt it left off argv goes to stdin.
+  const handover = promptHandover(prompt);
   const runtime = runtimeTargetOr(target, cwd);
   // What a provider failure calls itself in the thread. "Claude" is the CLI; the harness may be
   // another provider driving it (src/engines/qwen.js), and the person reading the error has to
@@ -354,7 +359,7 @@ export async function runClaude({
       args,
       cwd,
       env: buildClaudeEnv({ home, configDir, extraEnv, browserNamespace, target: runtime, oauthToken: claudeOauthToken, providerEnv }),
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: promptStdio(handover),
       detached: true,
       runId: runId || newRunId("run"),
       kind: "turn",
@@ -466,6 +471,8 @@ export async function runClaude({
       noteLiveness(); // a CLI announcing a retry or rate-limit wait is alive, but no further along
       stderr = appendTail(stderr, chunk, MAX_RETAINED);
     });
+    // A prompt over the argv limit: written whole and stdin closed, so the CLI starts the turn.
+    deliverPromptStdin(child, handover);
 
     child.on("error", (err) => {
       watchdog.stop();

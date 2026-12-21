@@ -45,7 +45,8 @@ import {
 } from "./codex-events.ts";
 // The event and failure mapping lives in codex-events.ts; these names are still imported from here.
 export { classifyCodexFailure, codexTurnError, createCodexProgressState, progressFromCodexEvent };
-import { buildCodexArgs, codexPersonalSkillPrefix, codexPluginSkillPrefix, headerHelperPath, headerHelperSource } from "./codex-args.ts";
+import { buildCodexArgs, codexPersonalSkillPrefix, codexPluginSkillPrefix, codexPromptHandover, headerHelperPath, headerHelperSource } from "./codex-args.ts";
+import { deliverPromptStdin, promptStdio } from "./prompt-handover.ts";
 // The `codex exec` argv lives in codex-args.ts; these names are still imported from here.
 export { buildCodexArgs, codexPersonalSkillPrefix, codexPluginSkillPrefix, headerHelperPath, headerHelperSource };
 import { createCodexStreamHandler } from "./codex-stream.ts";
@@ -453,6 +454,8 @@ export async function runCodex({
   // pure argv builder. They carry no credential of their own — each one reads its entry out of the
   // 0600 bundle above — but they are still per-run files, created and removed with it.
   const headerHelpers = [];
+  // The same decision buildCodexArgs made: a prompt it replaced with `-` goes to stdin.
+  const handover = codexPromptHandover({ prompt, clean, personalSkills, pluginSkills });
   const args = buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSessionId, ephemeral, cwd, dangerouslySkip, writable, networkMode, clean, autoApprove, composioUserEndpoint, composioEndpoint, composioUserToken, composioToken, makeToolboxUrl, makeToolboxKey, customMcps, secretBundlePath, codexMcpPolicy, gatewayCapability, gatewayFsRoot, gatewayWorkspaceRoot, progressReport, model, effort, codexStateDir, personalSkills, pluginSkills, attachments, target: runtime, outFile, headerHelpers, provider });
   for (const spec of headerHelpers) {
     writeSharedFile(secretRoot, spec.path, headerHelperSource({ ...spec, bundlePath: secretBundlePath }), { mode: 0o700 });
@@ -472,7 +475,7 @@ export async function runCodex({
       args,
       cwd,
       env: buildCodexEnv({ extraEnv, browserNamespace, target: runtime, provider }),
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: promptStdio(handover),
       detached: true,
       runId: runId || newRunId("run"),
       kind: "turn",
@@ -535,6 +538,8 @@ export async function runCodex({
       watchdog.touchLiveness();
       stream.readStderr(chunk);
     });
+    // A prompt over the argv limit (its argument is `-`): written whole and stdin closed.
+    deliverPromptStdin(child, handover);
 
     child.on("error", (err) => {
       stream.stop();
