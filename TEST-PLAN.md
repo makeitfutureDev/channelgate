@@ -32,9 +32,15 @@ CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-browser-tests.ts test/
 - [x] `test/activity-settings-ui-browser.test.ts` "the voice choices…": 40 runs pinned to two CPUs
   with three busy loops, no failure (before the fix: 3 in 26 runs, each with the page throwing
   the TypeError after the reload).
-- [ ] Live, engine-independent (not executed; a dashboard page, no engine involved): on a served
-  gateway, open Activity → Settings → Voice calls, reload the page several times. Pass: the "How the
-  agent talks to you on a call" card shows every time and the browser console shows no TypeError.
+- [x] Live, engine-independent (a dashboard page, no engine involved; registry case
+  `ACTIVITY-VOICE-SETTINGS-RELOAD-01`): on a served gateway, open Activity → Settings → Voice calls,
+  reload the page several times. Pass: the "How the agent talks to you on a call" card shows every
+  time and the browser console shows no TypeError. Executed 2026-12-21 on revision `4145a834` in a
+  headless browser as an admin test account: 25 reloads (5 plain, 5 on a slowed network, 5 with the
+  conversation list open in a second tab, 10 with the conversation-list request held back by 1.5
+  seconds, the order that used to fail), the card with its seven controls after every one, no
+  console message and no page error; a voice style change was saved, read back after a reload and
+  restored.
 
 ## The memory review runs whatever the size of a conversation's memory (0.7.3, 2026-12-21)
 
