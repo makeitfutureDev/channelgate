@@ -2,6 +2,16 @@
 
 ## 0.7.3 — in development
 
+- Changed: `search_channel_memory` finds what a conversation already knows on the first lookup.
+  It returns one hit per saved fact or passage with its line, shows near matches (marked with
+  the words they lack) instead of requiring every word in one file, folds case and accents,
+  matches word beginnings and ignores a question's function words. The same call searches the
+  text documents kept in the conversation's work folder (journals, notes, tables) and lists them
+  separately. A miss now says what to try next and that an estimate must not be presented as the
+  established fact. Agents are told to search before estimating something a conversation may
+  have established ("as usual", "like last time"). The SQLite FTS5 search index is retired
+  (migration 78): memory is ranked in process and a search writes nothing to the database.
+
 - Added: Settings → Messages can transcribe attached audio and video with local Whisper or
   Google Gemini. Cloud uses a dedicated API key with Gemini 3.5 Flash-Lite, Gemini 3.8 Flash, or
   Gemini Helium. Gemini also analyzes the visuals in attached videos, including silent clips.

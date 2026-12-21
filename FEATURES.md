@@ -1,5 +1,57 @@
 # ChannelGate — Features
 
+## Recall search finds near matches and the conversation's own documents (0.7.3, 2026-12-21)
+
+A person asked for "the usual shake" and the agent estimated one: its memory search for two
+words found nothing, although the recipe was in the conversation's journal file and, in other
+words, in memory. `search_channel_memory` is reworked so a first lookup finds what the
+conversation already knows, on every chat system and every harness (one gateway tool).
+
+- **One hit per fact, not per file.** `MEMORY.md` is searched one saved line at a time and topic
+  files one passage at a time (paragraphs under a heading); each hit names its source, its line
+  and an excerpt with the matched words in brackets. A topic file shows at most three passages.
+  Before, the whole index was one document with one excerpt.
+- **Near matches are shown.** Passages holding every word rank first; passages holding some
+  follow, marked `(no match for: …)` or, for a long query, `(matches only: …)`. Before, every
+  word had to be in the same file or the answer was "No channel memory matched".
+- **Words match the way people write them.** Case and accents are folded; a word of four letters
+  or more matches longer words that begin with it; a word of five or more also matches on all
+  but its last letter (`recipes` finds `recipe`, `rețete` finds `rețeta`); a question's function
+  words in English, German, Romanian, French, Spanish and Italian are ignored while the query has
+  other words. Rarer words weigh more. It does not translate or find synonyms.
+- **The work folder's documents are searched in the same call.** Text documents the conversation
+  keeps (`.md`, `.markdown`, `.mdx`, `.txt`, `.text`, `.rst`, `.org`, `.adoc`, `.csv`, `.tsv`) are
+  scanned and their matches listed separately, to be opened with the engine's own file tools
+  (`read_channel_memory` still reads memory sources only). Skipped: hidden files and folders,
+  dependency and build trees, protected names (secrets, tokens, keys), the instruction files,
+  links, and the additional folders. Bounds: 6 levels, 400 folders, 400 documents, 2 MiB a
+  document, 8 MiB in all; a reached bound is said in the result. Every folder is opened contained
+  on its descriptor (`safe-fs.js`), and the run's own container already mounts everything read.
+- **A miss says what to do next.** No match is reported as "not proof the fact was never stated":
+  try another word or the other language, then the conversation's earlier messages, and if it
+  stays unverified say so instead of presenting an estimate as the established fact.
+- **Agents are told when to look.** The `channel-memory` skill, the session's memory catalog, the
+  `gateway-usage` manual and the tool description say to search before estimating something the
+  conversation may have established ("as usual", "like last time"), with one to three distinctive
+  words, and to save a pointer line when a recurring fact had to be dug out of a file or an old
+  thread. The memory reviewer saves such pointers too. Recall stays on demand: no search runs on
+  every turn.
+- **No index.** The derived SQLite FTS5 table was rebuilt from the Markdown on every search, so it
+  never saved a read. Memory is now ranked in process (about 20 ms for 600 facts and 60 topic
+  files), a search writes nothing to the database, and every SQLite build behaves alike.
+  Migration 78 drops `channel_memory_fts`.
+
+Limits, recorded: past conversations are not full-text searched by the gateway (an agent reads
+this conversation with `conversation_history`, finds its earlier threads by title with
+`my_conversations`, and searches other conversations only through the person's own Slack account
+in Composio); a fact stored under a synonym or in another language is found only when one of the
+words asked matches.
+
+Code: `src/gateway/recall-text.ts` (query words, passages, matching, ranking, the answer's
+wording), `src/gateway/channel-file-search.ts` (the contained, bounded document scan),
+`src/gateway/memory-search.ts`, `src/mcp/tools/channel-admin.js` (the tool).
+→ TEST-PLAN: Recall search finds near matches and the conversation's own documents.
+
 ## Offline image tools (0.7.3, 2026-12-20)
 
 Channel image `1.7.1` includes Pillow for both `python` and `python3`, plus ImageMagick 6
@@ -1185,7 +1237,7 @@ work folder, which the channel's agent can rewrite at any moment. Those reads re
 file's own name (`O_NOFOLLOW`) but resolved every folder on the way by path, so an agent that
 replaced its `memory` folder with a link to another conversation's work folder got that folder's
 `.md` files back from `read_channel_memory`, and their names and contents through
-`search_channel_memory`, the FTS index and the memory catalog a fresh session and the memory review
+`search_channel_memory`, its search index and the memory catalog a fresh session and the memory review
 receive. Writes were already contained (`applyMemoryOperations` pins its folders).
 
 - **The rule** (`src/gateway/safe-fs.js`): `openDirWithin(root, relative)` opens the folder that
@@ -1197,7 +1249,7 @@ receive. Writes were already contained (`applyMemoryOperations` pins its folders
   A folder reached through a link that leaves the work folder reads exactly like a missing one —
   "Memory source not found", no topics, no hits — and never as an error naming the link's target.
 - **What reads through it now**: channel memory (`read_channel_memory`, `search_channel_memory`
-  and the FTS rebuild in `src/gateway/memory-search.js`; the session catalog and the memory
+  and the search in `src/gateway/memory-search.ts`; the session catalog and the memory
   review's topic list, `readMemorySnapshot`; the admin dashboard's memory topic list,
   `GET /api/channels/:id/memory`); the plugin copy of a channel's own `.claude/agents` and of the
   gateway-generated `gateway-usage` / `channel-memory` skills (`src/gateway/run-grant-artifacts.js`;
@@ -16142,11 +16194,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   admins are selected and locked, while explicit guest grants remain independently editable.
 - **Uncapped, on-demand channel memory:** Markdown remains the portable source of truth. Fresh
   sessions receive only a bounded catalog (counts, topic names, retrieval contract), never the
-  memory body. `search_channel_memory` rebuilds and queries a derived SQLite FTS5 index and
+  memory body. `search_channel_memory` reads the Markdown on every call and ranks its passages
+  in process (no index since 0.7.3, see "Recall search finds near matches" above), and
   `read_channel_memory` loads one validated source; both handlers return through the injected MCP
-  response formatter. Writes no longer fail on a character budget. The index is optional per
-  engine build: a supported SQLite build without FTS5 still boots, and search falls
-  back to a plain scan with the same AND semantics and excerpts until the index exists.
+  response formatter. Writes no longer fail on a character budget.
   → TEST-PLAN: Conversation settings + on-demand memory.
 
 ## Maintainable module and persistence boundaries
@@ -18609,7 +18660,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `People & preferences · Decisions · Environment & gotchas · Project state`) and
   `memory/<topic>.md` files carry depth, linked from index lines as `[[topic]]` — an
   Obsidian-style graph inside the sandbox, no cross-channel bleed, Claude's GLOBAL auto-memory
-  stays off. A derived SQLite FTS5 index is rebuilt from Markdown for bounded retrieval.
+  stays off. The Markdown itself is what a search reads; there is no separate index.
   **Recall is catalogued, then requested:** each FRESH session gets source/topic names and directions
   to `search_channel_memory` and `read_channel_memory`, never the full memory body. Nothing
   memory-related is injected into `CLAUDE.md`: the protocol lives in a

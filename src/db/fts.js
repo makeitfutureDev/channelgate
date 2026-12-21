@@ -1,7 +1,8 @@
-// SQLite FTS5 is compiled into Node's bundled SQLite only from some 22.x/23.x builds onward
-// (older Node builds lacked it; the supported Node 24 line includes it). The channel-memory search
-// index is a DERIVED cache, so its absence must never stop the database from opening — the daemon
-// probes once per handle and every consumer asks here instead of assuming.
+// The channel-memory search index of migration 17, kept only so that migration still runs as it
+// was written. Migration 78 drops the table: memory search now reads the conversation's Markdown
+// in process (src/gateway/memory-search.ts) and keeps no index. SQLite FTS5 is compiled into
+// Node's bundled SQLite only from some 22.x/23.x builds onward, so creating the table was always
+// optional and never stopped the database from opening.
 const probed = new WeakMap();
 
 export function fts5Available(handle) {
@@ -20,9 +21,6 @@ export function fts5Available(handle) {
 
 export const MEMORY_FTS_TABLE = "channel_memory_fts";
 
-// Create the memory search index when the engine can. Idempotent: called from the migration that
-// introduced it AND after every open, so an install that upgrades Node later gains the index on
-// its next boot without a new migration.
 export function ensureMemoryFtsTable(handle) {
   if (!fts5Available(handle)) return false;
   handle.exec(`
@@ -35,9 +33,4 @@ export function ensureMemoryFtsTable(handle) {
     );
   `);
   return true;
-}
-
-export function memoryFtsPresent(handle) {
-  const row = handle.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(MEMORY_FTS_TABLE);
-  return Boolean(row);
 }

@@ -629,8 +629,8 @@ export const migrations = [
       // Derived, rebuildable search index for channel-owned Markdown memory. The files in each
       // channel work folder remain the source of truth; this table contains no unique state — so
       // an engine without FTS5 (Node 22.13's bundled SQLite) skips it instead of failing the
-      // migration and with it the whole database open. src/db/index.js re-attempts the creation
-      // after every open, and memory search falls back to a plain scan meanwhile.
+      // migration and with it the whole database open. (Retired by migration 78: memory search
+      // reads the Markdown directly and no longer keeps an index.)
       if (!ensureMemoryFtsTable(db)) {
         console.warn("[db] SQLite FTS5 is unavailable in this Node build; channel memory search uses a plain scan");
       }
@@ -1755,6 +1755,21 @@ export const migrations = [
         );
         CREATE INDEX idx_direct_oauth_expiry ON direct_oauth_flows(expires_ms);
       `);
+    },
+  },
+  {
+    version: 78,
+    up(db) {
+      // The derived memory search index of migration 17 is retired: channel memory is searched by
+      // reading its Markdown in process (src/gateway/memory-search.ts), which was already the
+      // only source of truth. The table held no state of its own. A build whose SQLite cannot
+      // load FTS5 cannot drop an FTS5 table either; there it stays, unused, rather than fail the
+      // migration and with it the database open.
+      try {
+        db.exec("DROP TABLE IF EXISTS channel_memory_fts");
+      } catch (error) {
+        console.warn("[db] the retired memory search index could not be dropped (left in place):", error?.message || error);
+      }
     },
   },
 ];

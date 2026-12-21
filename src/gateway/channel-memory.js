@@ -115,6 +115,26 @@ At session start you receive only a compact catalog, not the memory contents. Us
 \`search_channel_memory\` with terms from the request, then \`read_channel_memory\` for a relevant
 source. Do not load every memory file preemptively.
 
+## Recall (before you estimate, look)
+Search whenever the answer depends on something this conversation may already have established:
+"as usual", "like last time", "the usual one", a recurring recipe, price, template, account, id,
+path or way of doing things. An estimate given without looking is the failure this exists to stop.
+- **How to ask:** one to three distinctive words, never a sentence. The search folds case and
+  accents and matches word beginnings, but it cannot translate or find a synonym: when the people
+  here use two languages or two names for a thing, try both.
+- **What comes back:** one line per saved fact or passage. Passages holding every word come first;
+  partial matches follow, marked with what they lack. The same search also reads the text
+  documents kept in the work folder (journals, notes, tables) and lists them separately: open
+  those with your own file tools.
+- **After a miss:** it is not proof the fact was never stated; memory holds only what was saved.
+  Try other words, then the earlier messages of this conversation (\`conversation_history\`).
+  Searching every file and every past thread on every request is not the rule: look when the
+  answer leans on an established fact, and stop when you have found it.
+- **Still unverified:** say so or ask. Never present an estimate as the established fact.
+- **Then save it:** when you had to dig a recurring fact out of a file or an earlier thread, save
+  one line that names where it lives and uses the words people say for it, in each language they
+  use ("The usual shake / shake-ul obișnuit: recipe in Food_Journal.md, 2026-11-24").
+
 ## Save (whenever a trigger fires — and always as an end-of-task check)
 Tool: \`update_channel_memory\`. Prefer ONE call with an \`operations\` array; the batch is applied
 after validating the complete batch and storage has no character ceiling. Concurrent gateway saves are serialized; separate topic files are not a filesystem transaction.
@@ -537,6 +557,7 @@ export async function memorySnapshotPrefix(cwd, meta = {}) {
   return (
     `[Channel memory catalog — ${snap.facts} durable facts and ${snap.topics.length} topic files are stored for this channel. ` +
     `Memory contents are not injected. Use search_channel_memory for request-relevant recall, then read_channel_memory for a returned source; never load everything preemptively. ` +
+    `Before answering from an estimate something this conversation may already have established (“as usual”, “like last time”), search with one to three distinctive words: the search also returns matching documents of the work folder, and a miss tells you what to try next. ` +
     `${topics ? `Available topic files: ${topics}${more}. ` : ""}` +
     `Save durable facts with update_channel_memory.]\n\n`
   );

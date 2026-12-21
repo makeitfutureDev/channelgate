@@ -49,12 +49,28 @@ Durable FACTS future sessions must know (preferences, decisions, environment fac
 Backed by uncapped Markdown: `MEMORY.md` for durable facts and references, grouped under
 `People & preferences · Decisions · Environment & gotchas · Project state`) plus
 `memory/<topic>.md` topic files for depth, linked as `[[topic]]`. Fresh sessions receive only a
-compact catalog. Use `search_channel_memory`, then `read_channel_memory`, to load relevant content;
-never load the whole library preemptively. SQLite FTS5 is a derived search index, not a second
-source of truth.
+compact catalog (counts and topic names), never the contents. Use `search_channel_memory`, then
+`read_channel_memory`, to load relevant content; never load the whole library preemptively.
 
-**You already have it:** the index is injected at the start of every session as the
-`[Channel memory …]` block. Read a `memory/<topic>.md` file when the task touches that topic.
+### Recall: look before you estimate
+Search when the answer depends on something this conversation may already have established:
+“as usual”, “like last time”, a recurring recipe, price, template, account, id or path.
+
+1. **The current thread** when it already holds the answer.
+2. **`search_channel_memory`** with one to three distinctive words, never a sentence. It returns
+   one line per saved fact or passage; passages with every word come first and partial matches
+   follow, marked with the words they lack. The same call reads the text documents in the work
+   folder (journals, notes, tables: `.md`, `.txt`, `.csv` and similar) and lists their matches
+   separately; open those with your own file tools. The search folds case and accents and matches
+   word beginnings, but it does not translate: try the other language or name people use here.
+3. **Earlier messages** (`conversation_history`; `my_conversations` with `list` and `query`
+   finds this conversation's earlier threads by title) when memory and files come up empty or
+   the request points at a past conversation.
+4. **Still unverified:** say so or ask. Never present an estimate as the established fact.
+
+This is on demand, not on every turn: a request that leans on nothing established needs no
+search, and a search stops when the fact is found. When you had to dig a recurring fact out of a
+file or an old thread, save one line naming where it lives, in the words people use for it.
 
 After the scope decision, call `update_channel_memory` for durable facts when the user corrects you; a preference, decision, or durable
 fact is stated; you learn a stable fact about accounts, ids, paths, or conventions; you discover a
