@@ -103,6 +103,49 @@ test("settings/model/effort/permission-prompt flags appear only when provided", 
   assert.equal(full[full.indexOf("--permission-prompt-tool") + 1], "mcp__gateway__permission_prompt");
 });
 
+// QA ADM-008-B (0.7.3): `claude -r <id>` with no --model keeps the model the session last ran on,
+// so a cleared gateway default, conversation default or thread pin went on applying to every
+// thread that had run on it. A resume or fork with no model asks for the CLI's own default.
+const modelOf = (args) => (args.includes("--model") ? args[args.indexOf("--model") + 1] : null);
+const modelFlags = (args) => args.filter((arg) => arg === "--model").length;
+
+test("a resumed or forked Claude session with no model runs the CLI default, in both builders", () => {
+  assert.equal(modelOf(argsFor({ isNewSession: false })), "default", "cold resume");
+  assert.equal(modelOf(argsFor({ isNewSession: false, model: "" })), "default", "an empty model is no model");
+  assert.equal(modelOf(argsFor({ isNewSession: true, forkSourceSessionId: "src-session" })), "default", "a fork inherits the source session's model the same way");
+  assert.equal(modelOf(argsFor({ isNewSession: true, forkSourceSessionId: "src-session", sideQuestion: true })), "default", "a side question forks too");
+  assert.equal(modelOf(buildPersistentArgs({ sessionId: "abc", isNewSession: false })), "default", "warm resume");
+  for (const args of [argsFor({ isNewSession: false }), buildPersistentArgs({ sessionId: "abc", isNewSession: false })]) {
+    assert.equal(modelFlags(args), 1);
+    assert.ok(args.indexOf("--model") > args.indexOf("-r"), "after the session flag, like a resolved model");
+  }
+});
+
+test("a new Claude session with no model passes no --model; a resolved model is passed unchanged", () => {
+  assert.equal(modelOf(argsFor({ isNewSession: true })), null);
+  assert.equal(modelOf(buildPersistentArgs({ sessionId: "s", isNewSession: true })), null);
+  assert.equal(modelOf(argsFor({ isNewSession: true, sideQuestion: true })), null, "a side question from a text checkpoint is a new session");
+  for (const model of ["claude-opus-5-5", "sonnet", "opus[1m]"]) {
+    for (const args of [
+      argsFor({ isNewSession: true, model }),
+      argsFor({ isNewSession: false, model }),
+      argsFor({ isNewSession: true, forkSourceSessionId: "src-session", model }),
+      buildPersistentArgs({ sessionId: "s", isNewSession: true, model }),
+      buildPersistentArgs({ sessionId: "s", isNewSession: false, model }),
+    ]) {
+      assert.equal(modelOf(args), model);
+      assert.equal(modelFlags(args), 1);
+    }
+  }
+});
+
+test("a provider route keeps its resume without a model as it was", () => {
+  assert.equal(modelOf(argsFor({ isNewSession: false, resumeTakesCliDefault: false })), null);
+  assert.equal(modelOf(argsFor({ isNewSession: true, forkSourceSessionId: "src", resumeTakesCliDefault: false })), null);
+  assert.equal(modelOf(buildPersistentArgs({ sessionId: "s", isNewSession: false, resumeTakesCliDefault: false })), null);
+  assert.equal(modelOf(argsFor({ isNewSession: false, resumeTakesCliDefault: false, model: "team-large" })), "team-large");
+});
+
 test("persistent args feed the prompt over stdin — never on argv — with the same gating", () => {
   const args = buildPersistentArgs({
     sessionId: "11111111-2222-3333-4444-555555555555",

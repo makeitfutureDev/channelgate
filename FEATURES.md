@@ -17740,6 +17740,15 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   when a thread/channel/DM-template sets no model, the run gets the gateway default as an explicit
   `--model`/`-m` — so the admin's interactive terminal `/model` choice (written to
   `~/.claude/settings.json`) never leaks into gateway runs. Blank = the CLI's own default.
+  That holds for an existing thread too (since 0.7.3): when the model it ran on is cleared — the
+  gateway default, the conversation default or the thread's own pin — the thread runs the CLI's
+  own default from its next message, exactly as a new thread does. Claude Code keeps a resumed
+  session's last model unless told otherwise, so a Claude resume or fork with no model passes
+  `--model default` (on the gateway's own login and a Claude sign-in license; a provider license
+  — API server, Bedrock, Vertex, Azure — resumes as before). The gateway still records no model
+  for such a turn: run_config, usage, footers and `/status` show the model the CLI reports, never
+  "default". Codex already resumed on its CLI default. → TEST-PLAN: Cleared model on a resumed
+  Claude thread.
   Precedence: thread/channel/per-request override → gateway default (per engine) → CLI default;
   Codex-fallback turns use the Codex default. All admin-UI model fields (the two Settings defaults,
   the channel Runtime card, channel/DM config editors) are **dropdowns** with the same curated

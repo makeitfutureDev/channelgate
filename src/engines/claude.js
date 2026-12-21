@@ -16,6 +16,7 @@ import { containerPaths, dropHostLocationEnv, isIsolatedTarget, probeEngineChild
 import { newRunId } from "../runtimes/contract.js";
 import { applyEgressEnv } from "../runtimes/container/egress-env.js";
 import { applyEngineKeyRelay } from "../runtimes/container/engine-key-env.ts";
+import { claudeModelArg, claudeRouteIsAccount } from "./claude-model-arg.ts";
 import { createStallWatchdog, watchdogFailureDetails, describeSilence, DEFAULT_SILENCE_WINDOWS } from "./watchdog.js";
 import { QWEN_PROVIDERS } from "./qwen.js";
 import { CLI_DEFAULT_BLOCK_CAP } from "../gateway/hooks/stop-subagents.mjs";
@@ -197,6 +198,9 @@ export function buildClaudeArgs({
   instructionFile = "",
   disallowedTools = [],
   sideQuestion = false, reviewOnly = false,
+  // A resume (or fork) with no model runs the account's default, as a new session does
+  // (claude-model-arg.ts). False on a provider route, where runClaude leaves it as it was.
+  resumeTakesCliDefault = true,
 }) {
   const args = ["-p", argvSafePrompt(prompt), "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
 
@@ -211,7 +215,8 @@ export function buildClaudeArgs({
 
   // Load the gateway lockdown explicitly so a custom (real-project) work dir is never modified.
   if (settingsFile) args.push("--settings", settingsFile);
-  if (model) args.push("--model", model);
+  const argvModel = claudeModelArg({ model, resumes: Boolean(forkSourceSessionId) || !isNewSession, resumeTakesCliDefault });
+  if (argvModel) args.push("--model", argvModel);
   if (effort) args.push("--effort", effort);
   for (const pluginDir of pluginDirs) {
     if (pluginDir) args.push("--plugin-dir", pluginDir);
@@ -245,7 +250,9 @@ export function buildClaudeArgs({
 
 // Args for a PERSISTENT (warm) session: identical gating, but the prompt is fed over stdin
 // (--input-format stream-json) so one process can serve many turns without restarting.
-export function buildPersistentArgs({ sessionId, isNewSession, mcpConfig, strictMcp, dangerouslySkip, settingsFile, model, effort, permissionPromptTool, pluginDirs = [], instructionFile = "", disallowedTools = [] }) {
+// Only the built-in adapter, on the gateway's own Anthropic login, runs warm, so a resume with no
+// model takes the account's default here unless told otherwise.
+export function buildPersistentArgs({ sessionId, isNewSession, mcpConfig, strictMcp, dangerouslySkip, settingsFile, model, effort, permissionPromptTool, pluginDirs = [], instructionFile = "", disallowedTools = [], resumeTakesCliDefault = true }) {
   const args = [
     "-p",
     "--input-format", "stream-json",
@@ -257,7 +264,8 @@ export function buildPersistentArgs({ sessionId, isNewSession, mcpConfig, strict
   if (isNewSession) args.push("--session-id", sessionId);
   else args.push("-r", sessionId);
   if (settingsFile) args.push("--settings", settingsFile);
-  if (model) args.push("--model", model);
+  const argvModel = claudeModelArg({ model, resumes: !isNewSession, resumeTakesCliDefault });
+  if (argvModel) args.push("--model", argvModel);
   if (effort) args.push("--effort", effort);
   for (const pluginDir of pluginDirs) {
     if (pluginDir) args.push("--plugin-dir", pluginDir);
@@ -325,7 +333,11 @@ export async function runClaude({
   onSessionResolved = null,
   sideQuestion = false, reviewOnly = false,
 }) {
-  const args = buildClaudeArgs({ prompt, sessionId, isNewSession, forkSourceSessionId, mcpConfig, strictMcp, dangerouslySkip, settingsFile, model, effort, permissionPromptTool, pluginDirs, instructionFile, disallowedTools, sideQuestion, reviewOnly });
+  const args = buildClaudeArgs({
+    prompt, sessionId, isNewSession, forkSourceSessionId, mcpConfig, strictMcp, dangerouslySkip, settingsFile, model, effort, permissionPromptTool, pluginDirs, instructionFile, disallowedTools, sideQuestion, reviewOnly,
+    // The gateway's own login or a Claude sign-in license; a provider route keeps its resume as it was.
+    resumeTakesCliDefault: claudeRouteIsAccount(providerEnv),
+  });
   const runtime = runtimeTargetOr(target, cwd);
   // What a provider failure calls itself in the thread. "Claude" is the CLI; the harness may be
   // another provider driving it (src/engines/qwen.js), and the person reading the error has to
