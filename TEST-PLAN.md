@@ -38,8 +38,10 @@ change, no spec bump). Run the live case only once the gateway under test runs t
 equals the checkout's expected digest) and the test conversation's container was recreated on it.
 
 - [ ] Live `BROWSER-RESTART-01`, once with Claude and once with Codex, each in its own disposable
-      Worker conversation with network on, on the gateway whose container limit is set to 1,024
-      for the test (Settings → Container runtime), as `PROC-LIMIT-01`. Message 1: "Start five
+      Worker conversation with network on and the gateway's container limit left as it is. Between
+      the two messages, when nothing is running in the conversation, hold idle processes in its own
+      container until it holds at least 0.85 of its limit (the pressure fixture of the registry
+      case `PROC-LIMIT-01`: detached `sleep` processes, counted with `podman stats`). Message 1: "Start five
       separate agent-browser sessions named p1 to p5, open https://example.com in each, leave them
       all open and reply with the session names." Message 2 in the same thread: "Which browser
       sessions are open right now? Run `agent-browser session list` and tell me exactly what it
