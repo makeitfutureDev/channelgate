@@ -11,6 +11,37 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Cleared model on a resumed Claude thread (0.7.3, 2026-12-21)
+
+QA case ADM-008-B: Claude Code resumed with `-r <id>` and no `--model` keeps the model the
+session last ran on, so a cleared default or pin kept applying to threads that had run on it. A
+Claude resume or fork with no model now passes `--model default` on the gateway's own login and a
+Claude sign-in license; a new session with no model passes nothing; a provider license (API
+server, Bedrock, Vertex, Azure) resumes as before. Codex already resumes on its CLI default, so
+it needs no change; its leg below only confirms that.
+
+- [x] `test/claude-args.test.js`: both argv builders (cold `claude -p` and the warm stream-json
+  one) pass `--model default` on a resume and a fork (side question included) with no model;
+  nothing on a new session with no model; a resolved model unchanged on every session kind; no
+  `--model` when the route says a provider.
+- [x] `test/claude-resume-default-model.test.ts`: the route rule (the gateway's own login and a
+  sign-in are account routes, Bedrock, Vertex, Azure, a custom server and a compatible provider
+  are not); a resumed cold turn passes `--model default` while the result reports only the model
+  the CLI names; a failed resumed turn keeps `requestedModel` empty; through the adapters: the
+  built-in Claude adapter, a Claude sign-in license and Claude Extra on a subscription resume on
+  the default; a Bedrock provider license and Claude Extra on Bedrock pass no `--model`.
+- [ ] Live, Claude (an Admin or Worker channel on Xavier, an admin's account): set Settings →
+  Engine & runtime → Claude default model to Haiku 5.5 with no conversation default and no thread
+  pin. In a new thread ask "Which model are you? Answer with the model id only." Expect Haiku
+  (footer and `/status` say Haiku). Clear the default (blank), then in the SAME thread ask the same
+  question, and in a NEW thread ask it once. Pass: both answers come from the account's default
+  model (the footer names the model the CLI reported, never "default"), and the first thread no
+  longer runs Haiku. Repeat with a thread pin (`/model` → just this thread) instead of the gateway
+  default, removing the pin. Restore the previous default afterwards.
+- [ ] Live, Codex (same channel, Codex harness): set and clear the Codex default model the same
+  way. Pass: after clearing, the existing thread and a new one both run the Codex CLI default (no
+  change in behaviour expected).
+
 ## An empty answer after a takeover, and four acceptance cases moved into the suite (0.7.3, 2026-12-21)
 
 These behaviours need a harness that fails on demand, which no served gateway has, so their
