@@ -814,6 +814,8 @@ export class BackgroundJobs {
     await logEvent("bg_finish", {
       id: rec.id,
       slug: rec.slug,
+      // The conversation, as `bg_start` records it: a per-conversation audit query finds both.
+      channel: rec.channelId || "",
       status: resolvedOutcome.summary,
       outcome: resolvedOutcome.kind,
       ok: resolvedOutcome.ok,

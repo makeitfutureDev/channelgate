@@ -316,9 +316,10 @@ test("isolated job poller preserves known exit codes in audit and keeps missing 
   for (const { expected, rec } of fixtures) {
     assert.ok(rec.pendingDelivery, "the actual poller checkpoints each finished job");
     assert.equal(parseContainerJobExit(readFileSync(rec.logFile, "utf8")), expected);
-    const event = getDb().prepare("SELECT data FROM events WHERE event = 'bg_finish' ORDER BY id DESC")
-      .all().map(({ data }) => JSON.parse(data)).find((item) => item.id === rec.id);
+    const event = getDb().prepare("SELECT channel, data FROM events WHERE event = 'bg_finish' ORDER BY id DESC")
+      .all().map(({ channel, data }) => ({ ...JSON.parse(data), channel })).find((item) => item.id === rec.id);
     assert.equal(event.exitCode, expected, "structured audit retains exactly the observed exit code");
+    assert.equal(event.channel, rec.channelId, "the finish is audited under the job's conversation, as its start is");
     assert.equal(event.ok, expected === null ? null : expected === 0);
     assert.equal(persistedRow(rec.id).pendingDelivery.outcome.ok, event.ok);
   }
