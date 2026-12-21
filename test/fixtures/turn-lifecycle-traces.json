@@ -96,7 +96,7 @@
       {
         "op": "stream.stop",
         "thread": "100.1",
-        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=default)"
       },
       {
         "audit": "run_done",
@@ -312,7 +312,7 @@
       {
         "op": "stream.stop",
         "thread": "100.1",
-        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=default)"
       },
       {
         "audit": "run_done",

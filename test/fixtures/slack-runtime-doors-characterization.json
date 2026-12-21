@@ -4031,7 +4031,7 @@
    "spawns": [
     {
      "cli": "claude",
-     "model": "",
+     "model": "default",
      "effort": "high"
     }
    ]
