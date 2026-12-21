@@ -24,7 +24,7 @@ test('local-only disabled, failed, missing and empty speech paths explain failur
   const failed = await prepareVoiceAttachments(message, ['/fixture/1-clip.wav'], { enabled: true, transcribe: async () => { throw new Error('fixture failure'); } });
   assert.match(failed.failureNotice, /Local transcription failed/);
   const missing = await prepareVoiceAttachments(message, [], { enabled: true }); assert.match(missing.failureNotice, /could not be downloaded/);
-  const empty = await prepareVoiceAttachments(message, ['/fixture/1-clip.wav'], { enabled: true, transcribe: async () => ({ transcripts: [], failed: [] }) }); assert.match(empty.failureNotice, /no speech/);
+  const empty = await prepareVoiceAttachments(message, ['/fixture/1-clip.wav'], { enabled: true, transcribe: async () => ({ transcripts: [], failed: [] }) }); assert.match(empty.failureNotice, /no speech/i);
 });
 
 function connector() {

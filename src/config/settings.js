@@ -3,6 +3,7 @@
 // process.env so the existing env-based readers (Slack tokens, keepalive, Composio URL) pick
 // them up. Tokens are write-only via the API (masked on read), never logged.
 import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { GEMINI_TRANSCRIPTION_MODELS } from "./transcription.ts";
 import path from "node:path";
 import { settingsFile } from "./paths.js";
 import { writeSecretFile } from "./harden.js";
@@ -548,6 +549,15 @@ export function getShowMessageCost() {
 
 // Local voice transcription is optional for lightweight/server installs. Missing stays enabled so
 // every existing gateway keeps its pre-setting behavior until an admin explicitly turns it off.
+export function getMediaTranscriptionConfig() {
+  const s = getSettings();
+  return {
+    provider: s.transcriptionProvider === "cloud" ? "cloud" : "local",
+    model: GEMINI_TRANSCRIPTION_MODELS.includes(s.transcriptionGeminiModel) ? s.transcriptionGeminiModel : GEMINI_TRANSCRIPTION_MODELS[0],
+    apiKey: isGeminiApiKey(s.transcriptionGeminiApiKey) ? s.transcriptionGeminiApiKey : "",
+  };
+}
+
 export function getWhisperEnabled() {
   const v = getSettings().whisperEnabled;
   return v === undefined ? true : Boolean(v);
@@ -1320,6 +1330,7 @@ function last4(v) {
 // workspace's credentials at once. The UI fetches one value at a time from POST
 // /api/secrets/reveal, which re-prompts for the admin password (see src/web/secrets.js).
 export function settingsForApi() {
+  const transcription = getMediaTranscriptionConfig();
   const c = resolveSlackConfig();
   const s = getSettings();
   const perplexity = getPerplexityResearchConfig();
@@ -1426,6 +1437,9 @@ export function settingsForApi() {
 
     showMessageCost: getShowMessageCost(),
     whisperEnabled: getWhisperEnabled(),
+    transcriptionProvider: transcription.provider,
+    transcriptionGeminiModel: transcription.model,
+    hasTranscriptionGeminiApiKey: Boolean(transcription.apiKey),
     ...getRunConcurrency(),
     // Container runtime (v0.8). Non-secret values verbatim; the Claude token follows the same
     // write-only rule as every other credential here — has*/last4 only, fetched one at a time from

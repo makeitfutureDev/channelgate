@@ -5386,6 +5386,17 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   → TEST-PLAN: Slack gateway (Slice 4).
   Current-channel history/thread tools expose only safe file id/name/MIME/size metadata—never
   private Slack URLs. → TEST-PLAN: Slack gateway.
+- **Audio and video transcription.** Admin Settings → Messages selects Local (Whisper, the
+  default) or Cloud (Google Gemini) for media attached to chat messages. Cloud uses a separate
+  write-only API key and a choice of Gemini 3.5 Flash-Lite, Gemini 3.8 Flash, or Gemini Helium.
+  Start a message with `:tlocal` or `:tcloud` to choose its provider. Cloud requires the
+  conversation's Allow network switch and uploads the recording to Google. The gateway requests a
+  stateless interaction and deletes the Google upload after processing. An explicitly selected
+  provider reports its own failure. With the local default, Slack can still use a completed
+  native transcript for voice notes. The gateway posts speech transcripts in the source thread
+  before the engine runs. Cloud also gives the engine timestamped Gemini observations of video
+  frames, including for silent recordings. Local uses the gated video analyzer for frames.
+  → TEST-PLAN: Audio and video transcription providers.
 - Optional local voice prompts with Slack fallback: after the normal trigger/auth gates accept a
   DM, `@mention`, or 🤖 reaction, enabled local Whisper (`whisper.cpp` v1.9.1 + multilingual
   `large-v3-turbo`) is tried first. Disabled/unavailable local transcription falls back per clip to

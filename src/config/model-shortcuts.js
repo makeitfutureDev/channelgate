@@ -1,4 +1,6 @@
 // Gateway-wide names for explicit, thread-scoped Slack model choices.
+import { transcriptionDirective, transcriptionOverride } from "./transcription.ts";
+
 export const MODEL_SHORTCUT_NAME_RE = /^[a-z][a-z0-9_-]{0,23}$/;
 export const MAX_MODEL_SHORTCUTS = 32;
 
@@ -46,7 +48,7 @@ export function modelShortcutsFromSettings(settings, catalogs = {}) {
   const raw = settings?.modelShortcuts;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   return Object.fromEntries(Object.entries(raw).filter(([name, target]) =>
-    MODEL_SHORTCUT_NAME_RE.test(name) && !effortShortcut(name) && target && typeof target === "object" &&
+    MODEL_SHORTCUT_NAME_RE.test(name) && !effortShortcut(name) && !transcriptionOverride(name) && target && typeof target === "object" &&
     typeof target.engine === "string" && typeof target.model === "string"
   ));
 }
@@ -67,8 +69,9 @@ export function parseModelShortcut(text) {
   const match = /^:\s*([a-z][a-z0-9_-]{0,23})(?=\s|:|$)\s*([\s\S]*)$/i.exec(String(text || "").trim());
   if (!match) return null;
   const name = match[1].toLowerCase();
+  if (transcriptionOverride(name)) return null;
   const task = match[2].trim();
-  if (!task.startsWith(":")) return { name, task };
+  if (!task.startsWith(":") || transcriptionDirective(task).override) return { name, task };
   const effort = /^:\s*(\S*)(?:\s+([\s\S]*))?$/.exec(task);
   const value = effort[1].toLowerCase();
   return { name, effort: effortShortcut(value) || value, task: (effort[2] || "").trim() };

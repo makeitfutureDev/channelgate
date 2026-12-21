@@ -4086,6 +4086,10 @@ function readSettingsForm() {
     engineFallbackMode: document.getElementById("set-engine-fallback-mode").value,
     showMessageCost: document.getElementById("set-show-message-cost").checked,
     whisperEnabled: document.getElementById("set-whisper-enabled").checked,
+    transcriptionProvider: document.getElementById("set-transcription-provider").value,
+    transcriptionGeminiModel: document.getElementById("set-transcription-gemini-model").value,
+    transcriptionGeminiApiKey: document.getElementById("set-transcription-key").value,
+    clearTranscriptionGeminiApiKey: document.getElementById("clear-transcription-key").classList.contains("armed"),
     maxConcurrentRuns: Number(document.getElementById("set-max-concurrent-runs").value),
     reservedInteractiveRuns: Number(document.getElementById("set-reserved-interactive-runs").value),
     containerCli: document.getElementById("set-container-cli").value,
@@ -4251,6 +4255,10 @@ function paintSettings(s) {
   document.getElementById("set-engine-fallback-mode").value = s.engineFallbackMode || "auto";
   document.getElementById("set-show-message-cost").checked = s.showMessageCost !== false;
   document.getElementById("set-whisper-enabled").checked = s.whisperEnabled !== false;
+  document.getElementById("set-transcription-provider").value = s.transcriptionProvider || "local";
+  document.getElementById("set-transcription-gemini-model").value = s.transcriptionGeminiModel || "gemini-3.5-flash-lite";
+  document.getElementById("set-transcription-key").value = "";
+  document.getElementById("transcription-key-state").textContent = s.hasTranscriptionGeminiApiKey ? "Configured" : "Not set";
   document.getElementById("set-max-concurrent-runs").value = s.maxConcurrentRuns ?? 8;
   document.getElementById("set-reserved-interactive-runs").value = s.reservedInteractiveRuns ?? 2;
   // Container runtime. The token follows the write-only rule: has*/last4 here, value on demand.
@@ -4542,7 +4550,7 @@ function bindSettings() {
       verifyBtn.disabled = false;
     }
   });
-  for (const id of ["clear-composio-sdk-key", "clear-admin-user", "clear-license-key", "clear-gchat-key", "clear-teams-secret", "clear-container-claude-token", "clear-perplexity-session-token", "clear-gemini-api-key"]) {
+  for (const id of ["clear-composio-sdk-key", "clear-admin-user", "clear-license-key", "clear-gchat-key", "clear-teams-secret", "clear-container-claude-token", "clear-perplexity-session-token", "clear-gemini-api-key", "clear-transcription-key"]) {
     const btn = document.getElementById(id);
     // The button lives inside the field's <label>; preventDefault stops the click from
     // bubbling to the label and focusing the token input.
@@ -4708,7 +4716,7 @@ function bindSettings() {
           connectSlack: slackTokenChanged,
         }),
       });
-      for (const id of ["clear-composio-sdk-key", "clear-admin-user", "clear-license-key", "clear-gchat-key", "clear-teams-secret", "clear-container-claude-token", "clear-perplexity-session-token", "clear-gemini-api-key"]) disarmClearTok(document.getElementById(id));
+      for (const id of ["clear-composio-sdk-key", "clear-admin-user", "clear-license-key", "clear-gchat-key", "clear-teams-secret", "clear-container-claude-token", "clear-perplexity-session-token", "clear-gemini-api-key", "clear-transcription-key"]) disarmClearTok(document.getElementById(id));
       for (const card of QWEN_PROVIDER_CARDS) disarmClearTok(card.clearBtn);
       // A saved key kicks off a fresh verification server-side; repaint so the card shows the new
       // state (and the new last4) instead of the pre-save one.

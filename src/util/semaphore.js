@@ -46,6 +46,7 @@ export function createSemaphore(max = 1) {
     //   { position, active, max }. Never called on the fast path, so a run that starts
     //   immediately never claims it was queued.
     // opts.signal — aborting removes this waiter from the queue and rejects with an AbortError.
+    /** @param {{signal?: AbortSignal | null, onWait?: ((info: {position: number, active: number, max: number}) => void) | null}} [options] */
     async acquire({ signal = null, onWait = null } = {}) {
       if (signal?.aborted) throw abortError();
 

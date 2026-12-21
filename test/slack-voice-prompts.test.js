@@ -13,18 +13,18 @@ test("robot-face reactions reuse message files and explicitly bypass the mention
 });
 
 test("audio prompt composition occurs before durable active-run persistence", () => {
-  assert.match(source, /const audio = files\.filter\(isAudioFile\)[\s\S]*resolveAudioTranscripts\([\s\S]*composeVoicePrompt\([\s\S]*recordActiveRun\(runId/);
-  assert.match(source, /const ordinaryFiles = files\.filter\(\(file\) => !isAudioFile\(file\)\)/);
+  assert.match(source, /const media = wantedFiles\.filter\(mediaKind\)[\s\S]*resolveAudioTranscripts\([\s\S]*composeVoicePrompt\([\s\S]*recordActiveRun\(runId/);
+  assert.match(source, /const ordinaryFiles = files\.filter\(\(file\) => mediaKind\(file\) !== "audio"\)/);
 });
 
 test("voice-only transcription failure exits before starting an engine", () => {
-  assert.match(source, /if \(!voice\.transcripts\.length && !prompt\.trim\(\)\) \{[\s\S]*chat\.postMessage[\s\S]*return;/);
+  assert.match(source, /if \(!voice\.transcripts\.length && !request\.trim\(\) && !ordinary\.length\) \{[\s\S]*chat\.postMessage[\s\S]*return;/);
   assert.match(source, /Generate transcript/);
   assert.match(source, /react 🤖/);
 });
 
 test("runtime setting drives local-first resolution and raw audio is not an engine attachment", () => {
-  assert.match(source, /localEnabled: getWhisperEnabled\(\)/);
+  assert.match(source, /localEnabled: !unavailable/);
   assert.match(source, /downloadLocal: async \(file\) =>/);
   assert.match(source, /attachmentPaths = ordinary\.map\(\(s\) => s\.path\)/);
   assert.doesNotMatch(source, /attachmentPaths\s*=\s*audio/);
