@@ -313,6 +313,34 @@ test("admin console routes: board, edit, validation errors, unknown automation",
   } finally { server.close(); }
 });
 
+test("a task the scheduler ran and that failed twice reaches the admin badge's count; acknowledging it clears the count at once", async () => {
+  const { clearAttentionCounts } = await import("../src/gateway/automation-attention.ts");
+  getDb().exec("DELETE FROM schedules; DELETE FROM schedule_runs");
+  const entry = await upsertChannelEntry("C_ATTN", { name: "attention", type: "channel" });
+  await setUser("U_ATTN", { name: "Creator", approved: true });
+  const sched = schedules.addSchedule({ channelId: "C_ATTN", slug: entry.slug, cron: "0 9 * * *", prompt: "Check", description: "Failing check", createdBy: "U_ATTN", notify: "none" });
+  const app = express();
+  app.use(express.json());
+  app.use(createAdminRouter({ slack: { snapshot: () => ({ teamId: "T0ADMIN" }) } }));
+  const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const attention = async () => (await (await fetch(`${base}/automation-board/attention`)).json()).attention;
+  try {
+    clearAttentionCounts();
+    assert.equal(await attention(), 0, "nothing needs attention before a run");
+    const runner = async () => { throw new Error("Make API 401 unauthorized"); };
+    for (let i = 0; i < 2; i++) await scheduler.runScheduleNow(sched.id, { by: "U_ATTN", runOptions: { runner, deliver: async () => {} } }).done;
+    assert.deepEqual(runs.listScheduleRuns({ scheduleId: sched.id }).map((r) => r.status), ["failed", "failed"]);
+    // The count is cached a minute per viewer; the next minute's read sees both failures.
+    clearAttentionCounts();
+    assert.equal(await attention(), 1, "one automation needs attention");
+    const ack = await fetch(`${base}/automation-board/C_ATTN/${sched.id}/acknowledge`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    assert.equal(ack.status, 200);
+    assert.equal((await ack.json()).acknowledged, 2);
+    assert.equal(await attention(), 0, "no minute's wait after an acknowledgement");
+  } finally { server.close(); }
+});
+
 test("the shared component ships as one module for the admin console and inline for the dashboard", async () => {
   const source = automationBoardModuleSource();
   const mod = await import(`data:text/javascript,${encodeURIComponent(source)}`);
