@@ -8,9 +8,10 @@
 // never followed, and a run's own container already mounts everything read here, so a hit shows
 // the caller nothing it could not open itself. The scan is bounded on every axis; reaching a
 // bound is reported, never hidden.
-import { lstat, readdir } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, readdir } from "node:fs/promises";
 import { isProtectedName } from "./channel-files.ts";
-import { openDirWithin, readNoFollow } from "./safe-fs.js";
+import { openDirWithin } from "./safe-fs.js";
 import { MEM_DIR, MEM_FILE } from "./channel-memory.js";
 import { blockChunks, fold } from "./recall-text.ts";
 import type { Chunk, QueryTerm } from "./recall-text.ts";
@@ -49,6 +50,34 @@ function skipped(name: string, atRoot: boolean): boolean {
   if (name.startsWith(".")) return true; // .git, .claude, .worktrees, .env and every other hidden tree
   if (atRoot && ROOT_SKIPPED.has(name)) return true;
   return isProtectedName(name);
+}
+
+const TOO_LARGE = Symbol("too large");
+
+// Read one document through a single descriptor: no link followed at its name, a regular file
+// only, and never more than `maxBytes` — the size is read from the OPENED file and exactly that
+// many bytes are read from it, so a file swapped for a larger one, or still growing, cannot make
+// the daemon read more than the bound.
+async function readBounded(file: string, maxBytes: number): Promise<string | typeof TOO_LARGE | null> {
+  let handle = null;
+  try {
+    handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const info = await handle.stat();
+    if (!info.isFile()) return null;
+    if (info.size > maxBytes) return TOO_LARGE;
+    const buffer = Buffer.alloc(info.size);
+    let filled = 0;
+    while (filled < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, filled);
+      if (!bytesRead) break;
+      filled += bytesRead;
+    }
+    return buffer.subarray(0, filled).toString("utf8");
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
 }
 
 export interface FileScan {
@@ -94,26 +123,19 @@ export async function channelDocumentChunks(cwd: string, terms: QueryTerm[], bou
           scan.truncated = true;
           continue;
         }
-        try {
-          const at = `${dir.path}/${entry.name}`;
-          const info = await lstat(at);
-          if (!info.isFile()) continue;
-          if (info.size > bounds.maxFileBytes) {
-            scan.truncated = true;
-            continue;
-          }
-          const text = await readNoFollow(at);
-          if (text == null) continue;
-          scan.files += 1;
-          bytes += info.size;
-          if (text.slice(0, 2048).includes("\u0000")) continue; // binary under a text name
-          const folded = fold(text);
-          if (!terms.some((term) => folded.includes(term.stem))) continue;
-          const label = entry.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
-          scan.chunks.push(...blockChunks("file", child, label, text));
-        } catch {
-          // One unreadable document never fails the search.
+        const text = await readBounded(`${dir.path}/${entry.name}`, bounds.maxFileBytes);
+        if (text === null) continue; // absent, a link, unreadable: one such document never fails the search
+        if (text === TOO_LARGE) {
+          scan.truncated = true;
+          continue;
         }
+        scan.files += 1;
+        bytes += Buffer.byteLength(text);
+        if (text.slice(0, 2048).includes("\u0000")) continue; // binary under a text name
+        const folded = fold(text);
+        if (!terms.some((term) => folded.includes(term.stem))) continue;
+        const label = entry.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+        scan.chunks.push(...blockChunks("file", child, label, text));
       }
     } finally {
       await dir.close();
