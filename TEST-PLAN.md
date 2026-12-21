@@ -11,6 +11,36 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The memory review runs whatever the size of a conversation's memory (0.7.3, 2026-12-21)
+
+The review prompt rides one command-line argument (Linux: at most 131,072 bytes, else E2BIG,
+reported as "Claude couldn't start."); in conversations with a `MEMORY.md` over about 128 KB every
+review failed. The prompt now stays within 100,000 UTF-8 bytes.
+
+```sh
+node scripts/run-tests.mjs test/memory-review-index.test.ts test/process-outcome.test.js test/memory-review.test.js test/ongoing-request-routing.test.js test/memory-review-codex.test.ts test/memory-review-claude-spawn.test.ts test/memory-review-agy.test.ts
+```
+
+- [x] `test/memory-review-index.test.ts`: an index within the budget is returned unchanged; a
+  300 KB Romanian index with emoji is reduced within a 40,000-byte budget (and uses most of it) to
+  whole, unchanged lines in their original order, the newest fact and the headings kept, the
+  oldest fact omitted, omitted stretches marked and the first line saying how much is shown; an
+  old line sharing words with the conversation is kept; a line longer than what is left is skipped,
+  never cut; a budget too small for any line gives a plain note; the review prompt with a 300 KB
+  index, a 32,000-character emoji transcript and 2,000 topic files stays within 100,000 bytes
+  (well under 131,072), says only part of the memory is shown and to replace only visible text,
+  and bounds the topic list; a small index gives today's prompt with no partial-index note.
+- [x] `test/process-outcome.test.js`: an `E2BIG` start failure (by code or in the message) says
+  "couldn't start because its command line was too long".
+- [ ] Live, Claude (not executed): in a private Worker test channel with memory on, approving
+  Claude Code, fill `MEMORY.md` with over 150 KB of distinct facts (a scratch script writing
+  numbered lines under `## Facts`). In a new thread: `@agent from now on, weekly reports for this
+  channel go out on Thursdays at 10:00, not Fridays.` Pass: within a few minutes the Audit feed
+  shows a `memory_review` event for the channel (not `memory_review_error`), and if it saved, a
+  "🧠 Memory updated" line in the thread; `MEMORY.md` still holds every earlier line.
+- [ ] Live, Codex (not executed): the same in a private test channel whose approved harnesses are
+  Codex only. Pass: the same, with the usage row's engine a Codex license.
+
 ## Recall search finds near matches and the conversation's own documents (0.7.3, 2026-12-21)
 
 Automated: `test/memory-search.test.ts` (a topic passage is found and read back by its source,
