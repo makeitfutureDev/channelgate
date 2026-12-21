@@ -11,7 +11,7 @@
 // What the user owns is never overwritten by an unchanged render: a focused field's caret, an open
 // dialog's `open` (set by show()/showModal()), a <details> the user opened when the view does not
 // say, and the kit's own nodes (`data-cg-kit`, such as the reload notice) and busy markers.
-import { declaresChecked, type Child } from "./dom.ts";
+import { declaresChecked, inlineStyle, type Child } from "./dom.ts";
 
 const KIT_NODE = "data-cg-kit";
 const BUSY = "data-cg-busy";
@@ -39,9 +39,10 @@ function sameKind(a: Node, b: Node): boolean {
     && (x.localName !== "input" || (x as HTMLInputElement).type === (y as HTMLInputElement).type);
 }
 
-// The custom properties of an element's inline style (the only inline style the kit ever writes).
+// The custom properties of an element's inline style (the only inline style the kit ever writes),
+// read through inlineStyle: on a form with a field named "style", `form.style` is that field.
 function syncVars(from: Element, to: Element): void {
-  const source = (from as HTMLElement).style, target = (to as HTMLElement).style;
+  const source = inlineStyle(from), target = inlineStyle(to);
   if (!source || !target) return;
   const wanted = new Map<string, string>();
   for (let i = 0; i < source.length; i++) wanted.set(source[i], source.getPropertyValue(source[i]));

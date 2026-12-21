@@ -115,6 +115,27 @@ test("the kit builds safe DOM, patches in place, delegates actions, polls only w
     assert.equal(dom.unknownProp, true);
     assert.equal(dom.classAttr, true);
 
+    // A form's named controls shadow its properties: in a form holding a field named "style" (the
+    // voice preferences form), `form.style` is that field. Building and re-rendering such a form
+    // with vars reads and writes the form's own declaration, and the re-render keeps the form.
+    const shadowed = await page.evaluate(() => {
+      const kit = (globalThis as any).__kit;
+      const { h } = kit.dom;
+      const root = h("div");
+      const view = (width: string, chosen: string) => h("form", { vars: { "--cg-width": width }, dataset: { form: "voice" } },
+        h("select", { attrs: { name: "style" } }, ...["brief", "conversational"].map((value) => h("option", { attrs: { value, selected: value === chosen } }, value))),
+        h("input", { attrs: { name: "length", value: chosen } }));
+      kit.patch.patch(root, view("1px", "brief"));
+      const form = root.firstElementChild as HTMLFormElement;
+      const ownStyle = (element: Element) => Object.getOwnPropertyDescriptor(globalThis.HTMLElement.prototype, "style")!.get!.call(element) as CSSStyleDeclaration;
+      const first = ownStyle(form).getPropertyValue("--cg-width");
+      let error = "";
+      try { kit.patch.patch(root, view("2px", "conversational")); } catch (thrown) { error = String(thrown); }
+      return { error, first, second: ownStyle(form).getPropertyValue("--cg-width"), same: root.firstElementChild === form,
+        shadowed: (form as any).style instanceof globalThis.HTMLSelectElement, chosen: (form.elements.namedItem("style") as HTMLSelectElement).value };
+    });
+    assert.deepEqual(shadowed, { error: "", first: "1px", second: "2px", same: true, shadowed: true, chosen: "conversational" }, `${owner}: a form with a field named "style" re-renders`);
+
     // patch keeps focus and the caret through re-renders, for a field the page controls and one it does not.
     await page.evaluate(() => {
       const kit = (globalThis as any).__kit;

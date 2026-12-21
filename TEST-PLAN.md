@@ -11,6 +11,31 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Activity → Settings → Voice calls renders after a reload, whatever answers first (0.7.3, 2026-12-21)
+
+The dashboard kit's re-render read a form's inline style as `form.style`; a form's named controls
+shadow its properties, so on the voice preferences form (a field named `style`) that was the
+`<select>`, and the re-render threw `source.getPropertyValue is not a function`. It happened when
+the conversations list answered after the settings and re-rendered the open voice form, leaving the
+page without its panel (seen as a browser-test timeout in CI, about one run in ten under CPU
+pressure). The kit now reads and writes an element's own inline style through the prototype's
+getter (`inlineStyle`, `ui/kit/dom.ts`), in `h()` and in `patch`. Dashboard code change: rebuilt
+`public/ui/`.
+
+```sh
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-browser-tests.ts test/ui-kit-browser.test.ts test/activity-settings-ui-browser.test.ts
+```
+
+- [x] `test/ui-kit-browser.test.ts`: a form holding a `<select name="style">` with `vars` is built and
+  re-rendered by `patch` without a throw, keeps its identity, its own `--cg-width` moves from 1px to
+  2px and the select shows the new choice (fails on the previous build with the CI error).
+- [x] `test/activity-settings-ui-browser.test.ts` "the voice choices…": 40 runs pinned to two CPUs
+  with three busy loops, no failure (before the fix: 3 in 26 runs, each with the page throwing
+  the TypeError after the reload).
+- [ ] Live, engine-independent (not executed; a dashboard page, no engine involved): on a served
+  gateway, open Activity → Settings → Voice calls, reload the page several times. Pass: the "How the
+  agent talks to you on a call" card shows every time and the browser console shows no TypeError.
+
 ## The memory review runs whatever the size of a conversation's memory (0.7.3, 2026-12-21)
 
 The review prompt rides one command-line argument (Linux: at most 131,072 bytes, else E2BIG,
