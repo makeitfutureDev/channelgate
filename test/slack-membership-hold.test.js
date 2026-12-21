@@ -228,8 +228,9 @@ test("a message arriving while a held message is being replayed is accepted afte
   await until(() => blocked, "the replay to reach the thread context");
   assert.deepEqual(rows(f.channel).map((r) => r.status), ["running"]);
   const second = f.send("820.003", { ...ask("second-request"), thread_ts: "820.001" });
-  // Let the later message run as far as it can while the replay is still blocked.
-  await Promise.race([second, new Promise((resolve) => setTimeout(resolve, 300))]);
+  // The replay stays blocked until the later message is held behind it. A fixed pause here let a
+  // loaded machine release the replay first, and the later message then had nothing to wait behind.
+  await until(() => rows(f.channel).length === 2, "the later message to be held behind the replay");
   release();
   await second;
   await until(() => prompts.length >= before + 2, "both turns");
