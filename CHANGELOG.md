@@ -2,6 +2,14 @@
 
 ## 0.7.3 — in development
 
+- Fixed: asked whether the chat operating manual is customized, out of date or broken, the agent
+  could answer from the copy in its own folder, which cannot tell (admin changes are already
+  merged in and the chat system's name already filled in), and answer wrongly. The manual and
+  its tool now say that only the tool's `get` answers these questions, and that a new page text
+  starts from the page `get` returns. Saving a page that lost a placeholder the shipped page has
+  (such as the chat system's name) now warns the admin on the approval card and after the save;
+  the save is not blocked. Every chat system and harness.
+
 - Fixed: when another harness or license took over a turn and came back with nothing, the
   takeover note ("… — using Claude.") was posted as the answer. The person is now told the run
   failed and which harness returned an empty result, as for any other empty result.
