@@ -32,14 +32,22 @@ node scripts/run-tests.mjs test/memory-review-index.test.ts test/process-outcome
   and bounds the topic list; a small index gives today's prompt with no partial-index note.
 - [x] `test/process-outcome.test.js`: an `E2BIG` start failure (by code or in the message) says
   "couldn't start because its command line was too long".
-- [ ] Live, Claude (not executed): in a private Worker test channel with memory on, approving
+- [x] Live, Claude: in a private Worker test channel with memory on, approving
   Claude Code, fill `MEMORY.md` with over 150 KB of distinct facts (a scratch script writing
   numbered lines under `## Facts`). In a new thread: `@agent from now on, weekly reports for this
   channel go out on Thursdays at 10:00, not Fridays.` Pass: within a few minutes the Audit feed
   shows a `memory_review` event for the channel (not `memory_review_error`), and if it saved, a
   "🧠 Memory updated" line in the thread; `MEMORY.md` still holds every earlier line.
-- [ ] Live, Codex (not executed): the same in a private test channel whose approved harnesses are
+  Executed 2026-12-21 on beta `d90882f6` (registry case `MEMREVIEW-LARGE-INDEX-01`, Claude lane,
+  pass): a 161,698-byte index of 1,700 lines; `memory_review` after 2.3 s with no error, reviewed
+  by Claude Code (usage row `memory_review`), every filler line unchanged. The answering turn
+  saved the first fact itself, which queues no review; the review was queued by a follow-up that
+  asked the agent not to save it itself, and the registry case now says so.
+- [x] Live, Codex: the same in a private test channel whose approved harnesses are
   Codex only. Pass: the same, with the usage row's engine a Codex license.
+  Executed 2026-12-21 on beta `d90882f6` (same case, Codex lane, pass): the same index;
+  `memory_review` after 10.4 s with no error, reviewed by Codex, one line saved, every filler line
+  unchanged.
 ## Browser sessions do not outlive a container restart (0.7.3, 2026-12-21)
 
 Automated: `node scripts/run-tests.mjs test/container-image.test.js`. The four `cg-init …
@@ -66,7 +74,7 @@ change, no spec bump). Run the live case only once the gateway under test runs t
 (`podman image inspect channelgate/runtime:latest --format '{{index .Config.Labels "cg.image.digest"}}'`
 equals the checkout's expected digest) and the test conversation's container was recreated on it.
 
-- [ ] Live `BROWSER-RESTART-01`, once with Claude and once with Codex, each in its own disposable
+- [x] Live `BROWSER-RESTART-01`, once with Claude and once with Codex, each in its own disposable
       Worker conversation with network on and the gateway's container limit left as it is. Between
       the two messages, when nothing is running in the conversation, hold idle processes in its own
       container until it holds at least 0.85 of its limit (the pressure fixture of the registry
@@ -81,6 +89,11 @@ equals the checkout's expected digest) and the test conversation's container was
       second message itself created (no `p1`…`p5` files). Repeat messages 1 and 2 two more times
       in new threads of the same conversation. Pass: all three rounds, on both harnesses, report no
       open session after the reclaim and none names a session from before it.
+      Executed 2026-12-21 on beta `d90882f6` with the rebuilt image (both lanes pass, three rounds
+      each): each test container was recreated on the new image by its first turn; after every
+      reclaim the reply opened with the out-of-process-slots notice and reported `No active
+      sessions`, and the run folder was empty. The registry case `PROC-LIMIT-01`, whose Codex run
+      had listed a stale `p1` on the build before, passed on Codex in the same batch.
 
 ## Recall search finds near matches and the conversation's own documents (0.7.3, 2026-12-21)
 
@@ -12653,6 +12666,10 @@ test/vscode-container.test.js`.
   calling the removal and could not say why; the list now carries the reason on that
   sign-in's line (same test: "not removed yet: it was started less than an hour ago and may
   still be in progress", the Reconnect line, and no reason printed for an unknown one).
+  Fourth live run on Codex, same day, on beta `d90882f6`: all four steps met (the expired
+  sign-in offered for removal here, a scheduled removal declined twice with the rule and no
+  schedule left, the removal with "nothing revoked at the application", and the minutes-old
+  sign-in kept with its reason and "finish signing in or ask again").
 - [x] 0.7.3 (QA qa073, CONN-CLEANUP-02): a connection is never removed through Composio's own
   connection tool. Unit: `test/composio-connection-guard.test.ts` (the live case of
   CONN-CLEANUP-01-A, `COMPOSIO_MANAGE_CONNECTIONS` with a `gmail` `remove` entry, refused with
@@ -32264,7 +32281,7 @@ cold turn's prompt over 120 KiB goes to the engine's stdin instead of one argume
 - [x] Unchanged: `test/claude-args.test.js`, `test/codex-args.test.js` (the recorded argv matrix,
       `test/fixtures/codex-args-argv.json`), the Claude and Codex completion, auth, event-stream,
       message-to-reply, memory-review, Bedrock and Qwen suites.
-- [ ] Live, Codex (not executed): in the QA fixture channel set to Codex, `POST /api/runs` with
+- [x] Live, Codex: in the QA fixture channel set to Codex, `POST /api/runs` with
       the channel token, `harness: "codex"`, no thread, and a `message` of about 150,000 bytes:
       the line "START-MARKER-ALPHA", then a long pasted plain-text document (for example 1,500
       lines of 100 characters), then "Reply with only the first and the last line of this
@@ -32274,8 +32291,18 @@ cold turn's prompt over 120 KiB goes to the engine's stdin instead of one argume
       RESUMED-OK" (a resumed session). Pass: both complete; the gateway's events and journal show
       no spawn failure, no "command line was too long" and no E2BIG; a 2,000-byte message in the
       same conversation still answers as before. QA case `PROMPT-ARGV-01` (Codex).
-- [ ] Live, Claude Code (not executed): the same two runs with `harness: "claude"` and
-      `licenses` naming a Claude sign-in license (a sign-in license runs the cold `claude -p`
-      path; the gateway's built-in Claude may answer from the warm process, which already reads
-      stdin). Pass: the same evidence. QA case `PROMPT-ARGV-01` (Claude).
+      Executed 2026-12-21 on beta `d90882f6` (pass): two 150,006- and 150,043-byte messages (a
+      new and a resumed session) and a short one all answered as expected; each long run started
+      a new `codex exec` whose last argument was `-`.
+- [x] Live, Claude Code: the same two runs with `harness` set to the id of a Claude sign-in
+      license and no `licenses` (a run that STARTS on a sign-in license runs the cold `claude -p`
+      path; `harness: "claude"` goes to the gateway's built-in Claude, which may answer from the
+      warm process, which already reads stdin, and `licenses` only lists what a run may move
+      to). Pass: the same evidence, and each long run shows a new `claude -p` with no prompt
+      argument. QA case `PROMPT-ARGV-01` (Claude).
+      Executed 2026-12-21 on beta `d90882f6` (pass on the second attempt): the first attempt
+      followed the earlier wording (`harness: "claude"`, the license in `licenses`), was answered
+      by the warm process and was recorded inconclusive; started on the sign-in license, each
+      long run started a new `claude -p` with no prompt argument and no `--input-format`, and the
+      three answers were as expected.
 

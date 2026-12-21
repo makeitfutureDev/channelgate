@@ -2,6 +2,20 @@
 
 ## 0.7.3 — in development
 
+- Fixed: a message too long for one command-line argument (about 128 KB, for example a whole
+  pasted document sent through the run API) failed with "couldn't start" on Claude Code and
+  Codex whenever the turn started a new engine process. Such a prompt now reaches the engine on
+  standard input, whole; shorter prompts are passed as before.
+
+- Fixed: after a channel's container was restarted, `agent-browser session list` could still
+  name a browser session from before the restart, which no longer existed. The browser's
+  leftover session files are now cleared every time a container starts.
+
+- Fixed: asked to remove an app sign-in that was started less than an hour ago, the agent could
+  not say why it was kept. The connection list it reads now states the reason on that sign-in's
+  line (still possibly in progress, or being replaced by Reconnect), and the agent passes it on
+  with what the person can do.
+
 - Fixed: the background memory review failed with "couldn't start" in every conversation whose
   `MEMORY.md` was larger than about 128 KB, because its prompt went to the engine as one
   command-line argument and Linux refuses one that long. The prompt now stays within 100,000
