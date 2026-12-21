@@ -2,6 +2,9 @@
 
 ## 0.7.3 — in development
 
+- Fixed: an update on a host where git or npm is not installed was recorded as a failed update.
+  It is now refused before anything changes, and the reason names the missing tool and says
+  nothing was changed. A tool that starts and then fails is still reported as a failure.
 - Fixed: when another harness or license took over a turn and came back with nothing, the
   takeover note ("… — using Claude.") was posted as the answer. The person is now told the run
   failed and which harness returned an empty result, as for any other empty result.

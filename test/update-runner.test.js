@@ -1196,7 +1196,7 @@ test("the real preflight stops before any change when npm is not installed, nami
     const { state, calls } = await transactionWithRealPreflight(fx);
     process.env.PATH = savedPath;
     assert.notEqual(state.result, "updated");
-    assert.equal(state.reason, "Update command npm couldn't start because its executable was not found.", "the missing tool is named");
+    assert.equal(state.reason, "the update needs npm, which is not installed or not on this gateway's PATH; nothing was changed. Install npm and run the update again.", "the missing tool is named");
     assert.deepEqual(calls, ["claim"], "nothing after the preflight ran");
     assert.deepEqual(fx.gitState(), before);
   } finally {
@@ -1206,21 +1206,41 @@ test("the real preflight stops before any change when npm is not installed, nami
   }
 });
 
-// CAP-UPDATE-PREFLIGHT-01 says a missing tool REFUSES. The preflight's tool probe
-// (scripts/update-runner.mjs:418-419, runCommand without allowFailure) throws a plain error, so
-// the transaction records result "failed" / phase "failed" instead of "refused".
-test("DEFECT (CAP-UPDATE-PREFLIGHT-01): a missing npm is recorded as a refusal, not a failure", { todo: "the tool probe's error is not a refusal (scripts/update-runner.mjs:418-419)" }, async () => {
+// CAP-UPDATE-PREFLIGHT-01: a tool the update needs that is not installed is a refusal; a tool that
+// starts and then fails stays a failure.
+test("a missing npm or git is recorded as a refusal; an npm that starts and fails stays a failure", async () => {
   const fx = await nodeFloorFixture(null);
   const { execFileSync } = await import("node:child_process");
   const bin = tempDir("cg-update-runner-path-");
   const savedPath = process.env.PATH;
   try {
+    const before = fx.gitState();
+    process.env.PATH = bin; // nothing at all: git is the first tool asked for
+    const noGit = await transactionWithRealPreflight(fx);
+    process.env.PATH = savedPath;
+    assert.equal(noGit.state.result, "refused");
+    assert.equal(noGit.state.phase, "refused");
+    assert.equal(noGit.state.reason, "the update needs git, which is not installed or not on this gateway's PATH; nothing was changed. Install git and run the update again.");
+    assert.deepEqual(fx.gitState(), before);
+
     symlinkSync(execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim(), path.join(bin, "git"));
     process.env.PATH = bin;
-    const { state } = await transactionWithRealPreflight(fx);
+    const noNpm = await transactionWithRealPreflight(fx);
     process.env.PATH = savedPath;
-    assert.equal(state.result, "refused");
-    assert.equal(state.phase, "refused");
+    assert.equal(noNpm.state.result, "refused");
+    assert.equal(noNpm.state.phase, "refused");
+    assert.match(noNpm.state.reason, /^the update needs npm, /);
+    assert.deepEqual(noNpm.calls, ["claim"]);
+    assert.deepEqual(fx.gitState(), before);
+
+    writeFileSync(path.join(bin, "npm"), "#!/bin/sh\necho broken >&2\nexit 3\n", { mode: 0o755 });
+    process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+    const broken = await transactionWithRealPreflight(fx);
+    process.env.PATH = savedPath;
+    assert.equal(broken.state.result, "failed", "a tool that ran and failed is not a missing tool");
+    assert.doesNotMatch(broken.state.reason, /not installed/);
+    assert.match(broken.state.reason, /npm/);
+    assert.deepEqual(fx.gitState(), before);
   } finally {
     process.env.PATH = savedPath;
     rmSync(bin, { recursive: true, force: true });
