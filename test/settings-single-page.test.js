@@ -57,7 +57,10 @@ test("chat setup is collapsed and optional feature cards point to their own acti
   const page = settingsReleased() ? settingsPageSource() : "";
   const released = [...page.matchAll(/featureToggle: "([^"]+)"/g)].map(([, id]) => id);
   for (const id of released) assert.match(page, new RegExp(`featureHead\\([^\\n]*"${id}"|id: "${id}", look: "switch"`), id);
-  assert.ok(features.length + released.length >= 7);
+  // Audio and video transcription stopped being one switch's card on 2026-12-21 (a provider choice
+  // with the Whisper switch as one of its fields), which left six.
+  assert.ok(!/featureToggle: "set-whisper-enabled"/.test(page));
+  assert.ok(features.length + released.length >= 6);
 });
 
 test("query normalization accepts ordinary keyboard input for typographic labels", () => {
