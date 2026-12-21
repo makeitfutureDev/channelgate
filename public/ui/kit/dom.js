@@ -85,6 +85,18 @@ function className(value) {
         return value.filter(Boolean).join(" ");
     return Object.entries(value).filter(([, on]) => on).map(([name]) => name).join(" ");
 }
+// An element's inline style, read through the prototype's own getter: a <form>'s named controls
+// shadow its properties, so on a form holding a field named "style" (the voice preferences form
+// does) `form.style` is that field, not the form's declaration. Null for an element with none.
+export function inlineStyle(element) {
+    for (const kind of [globalThis.HTMLElement, globalThis.SVGElement, globalThis.MathMLElement]) {
+        if (!kind || !(element instanceof kind))
+            continue;
+        const style = Object.getOwnPropertyDescriptor(kind.prototype, "style")?.get?.call(element);
+        return style instanceof globalThis.CSSStyleDeclaration ? style : null;
+    }
+    return null;
+}
 function applyProps(element, props) {
     if (!props)
         return;
@@ -118,7 +130,7 @@ function applyProps(element, props) {
         if (!/^--[a-zA-Z0-9-]+$/.test(name))
             throw new TypeError(`Refused CSS variable ${JSON.stringify(name)}`);
         if (value !== null && value !== undefined)
-            element.style.setProperty(name, String(value));
+            inlineStyle(element)?.setProperty(name, String(value));
     }
     // A link or form that opens another browsing context never hands it this page.
     if (element.hasAttribute("target")) {

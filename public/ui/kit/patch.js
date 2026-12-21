@@ -12,7 +12,7 @@
 // What the user owns is never overwritten by an unchanged render: a focused field's caret, an open
 // dialog's `open` (set by show()/showModal()), a <details> the user opened when the view does not
 // say, and the kit's own nodes (`data-cg-kit`, such as the reload notice) and busy markers.
-import { declaresChecked } from "./dom.js";
+import { declaresChecked, inlineStyle } from "./dom.js";
 const KIT_NODE = "data-cg-kit";
 const BUSY = "data-cg-busy";
 const BUSY_ATTRIBUTES = new Set([BUSY, "data-cg-enabled", "aria-busy", "disabled"]);
@@ -42,9 +42,10 @@ function sameKind(a, b) {
     return x.localName === y.localName && x.namespaceURI === y.namespaceURI && keyOf(x) === keyOf(y)
         && (x.localName !== "input" || x.type === y.type);
 }
-// The custom properties of an element's inline style (the only inline style the kit ever writes).
+// The custom properties of an element's inline style (the only inline style the kit ever writes),
+// read through inlineStyle: on a form with a field named "style", `form.style` is that field.
 function syncVars(from, to) {
-    const source = from.style, target = to.style;
+    const source = inlineStyle(from), target = inlineStyle(to);
     if (!source || !target)
         return;
     const wanted = new Map();
