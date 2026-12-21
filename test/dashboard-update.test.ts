@@ -440,6 +440,47 @@ test("a release of pages, styles, manifest, a browser test and the records ships
   assert.deepEqual(fetched.sort(), [...files, ...files].sort());
 });
 
+// A change to the shared kit alone (its typed source, its built module and the regenerated
+// manifest), as a kit-only commit is built: no page, stylesheet or server file moves.
+test("a kit-only commit ships on the dashboard path, serves the new kit bytes under a new revision and keeps the old one", async t => {
+  const f = fixture(t);
+  const kitRelease = (format: string) => uiReleaseFiles({ files: { ...pageModules, "kit/format.js": format, [layoutName]: ".layout{}", ...themeFile } });
+  const writeKit = (format: string, typed: string) => {
+    for (const [name, bytes] of Object.entries(kitRelease(format))) f.write(`public/ui/${name}`, String(bytes));
+    f.write("ui/kit/format.ts", typed);
+  };
+  const before = "export const format = (n) => String(n);\n";
+  const after = "export const format = (n) => n.toLocaleString();\n";
+  writeUiPage(f);
+  writeKit(before, "export const format = (n: number) => String(n);\n");
+  const page = f.commit();
+  f.reboot(page);
+  writeKit(after, "export const format = (n: number) => n.toLocaleString();\n");
+  const target = f.commit();
+  assert.deepEqual(f.git("diff", "--name-only", page, target).split("\n").sort(), ["public/ui/kit/format.js", "public/ui/release.json", "ui/kit/format.ts"]);
+  const script = fileURLToPath(new URL("../scripts/check-ui-only.mjs", import.meta.url));
+  assert.equal(execFileSync(process.execPath, [script, page], { cwd: f.repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim(), "ui-only: yes (ui)");
+  f.git("reset", "-q", "--hard", page);
+
+  const baseline = f.health();
+  const uiRelease = prepareDashboardUpdate(f.repo, page, target, baseline);
+  assert.ok(uiRelease, "a kit-only change is a dashboard-only release");
+  assert.deepEqual(uiRelease.changes, { calls: false, admin: false, ui: true });
+  const result = await applyDashboardUpdate(f.root, { oldRevision: page, targetRevision: target, baselineHealth: baseline, uiRelease }, ops(f, {
+    checkout: async () => { f.git("merge", "-q", "--ff-only", target); },
+    restore: async () => { f.git("reset", "-q", "--keep", page); },
+  }));
+  assert.equal(result.result, "updated");
+  const health = f.health();
+  assert.equal(health.instanceId, baseline.instanceId, "no restart");
+  assert.notEqual(health.uiView.revision, baseline.uiView.revision);
+  assert.equal(health.uiView.revision, uiRelease.candidate.revisions.uiView);
+  const served = f.ui.file(String(health.uiView.revision), "kit/format.js");
+  assert.equal(served?.bytes.toString("utf8"), after);
+  assert.equal(served?.type, "application/javascript; charset=utf-8");
+  assert.equal(f.ui.file(String(baseline.uiView.revision), "kit/format.js")?.bytes.toString("utf8"), before, "the previous revision still answers");
+});
+
 test("an unpaired module, a server edit, an unrelated test, records alone or a dangling page take the full path", t => {
   const f = fixture(t);
   writeUiPage(f);
@@ -560,7 +601,11 @@ test("check-ui-only reports a dashboard-only commit and names the first path of 
       return { code: failed.status, out: String(failed.stdout).trim() };
     }
   };
+  // A commit of `ui/` release sources only (typed source, page declaration, built module,
+  // stylesheet and manifest) names the one surface it changes.
   writeUiPage(f);
+  f.commit();
+  assert.deepEqual(run("HEAD~1"), { code: 0, out: "ui-only: yes (ui)" });
   f.write("test/x-ui-browser.test.ts", "// browser test\n");
   f.write("public/styles.css", ".beta{}");
   f.commit();

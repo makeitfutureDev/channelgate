@@ -4,6 +4,7 @@
 // again (src/gateway/stored-author.ts) before they start. The run API's principal, another
 // conversation's agent and a row with no author have no approval to lose and run as before.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test, { afterEach, beforeEach } from "node:test";
 import { ensureTestEnv } from "./helpers.js";
 
@@ -196,6 +197,43 @@ test("a former user's schedule that never had a user record is paused at its nex
   assert.equal(saved(row.id).enabled, false);
   assert.equal(eventRows("automated_turn_refused", "U_SA_GUEST").length, 1);
   assert.equal(posts.length, 1);
+});
+
+// docs/OPERATIONS.md hands operators two sqlite3 queries for this upgrade. They are run here, word
+// for word as the page prints them, against the gateway's own schema: a query that no longer
+// matches how a paused schedule is stored would list nothing on a real install.
+function operationsQuery(comment: string): string {
+  const doc = readFileSync(new URL("../docs/OPERATIONS.md", import.meta.url), "utf8");
+  const at = doc.indexOf(`# ${comment}`);
+  assert.ok(at >= 0, `docs/OPERATIONS.md still carries "# ${comment}"`);
+  const match = /sqlite3 ~\/\.channelgate\/gateway\.db "([^"]+)"/.exec(doc.slice(at));
+  assert.ok(match, `a sqlite3 query follows "# ${comment}"`);
+  return match[1];
+}
+
+test("the documented queries list a former guest's schedule: enabled before its next fire, paused after it", async () => {
+  const ch = await conversation({ access: "everyone", allowedUsers: ["U_SA_GUEST_DOC"] });
+  const row = schedule(ch, "U_SA_GUEST_DOC");
+  const other = schedule(ch, "U_SA_OK");
+  const ids = (sql: string) => (getDb().prepare(sql).all() as Row[]).map((r) => r.id);
+
+  const pending = operationsQuery("Enabled schedules whose creator is not an approved user or admin (they pause at their next fire)");
+  assert.deepEqual(ids(pending), [row.id], "before the fire: the guest's enabled schedule, not the approved user's");
+  const paused = operationsQuery("Paused schedules of people who are no longer users");
+  assert.deepEqual(ids(paused), [], "nothing is paused yet");
+
+  let executions = 0;
+  await scheduler.tick(base, { runner: async (args: Row) => {
+    assert.equal(args.authorId, "U_SA_OK", "must not run as a person who is not a user");
+    executions++;
+    return { content: "done", engine: "codex" };
+  }, deliver: async () => {} });
+  assert.equal(executions, 1);
+  assert.match(saved(row.id).lastStatus, /^paused: its creator/);
+  const listed = getDb().prepare(paused).all() as Row[];
+  assert.deepEqual(listed.map((r) => [r.id, r.channel_id, r.creator, r.title]), [[row.id, ch.id, "U_SA_GUEST_DOC", "Weekly check"]]);
+  assert.deepEqual(ids(pending), [], "after the fire it is no longer enabled");
+  assert.equal(saved(other.id).enabled, true);
 });
 
 test("a loop tick of a person who is no longer a user does not run, and says so in the loop's thread", async () => {

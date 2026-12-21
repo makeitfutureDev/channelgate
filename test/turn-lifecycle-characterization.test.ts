@@ -21,7 +21,7 @@ const scratch = String(ensureTestEnv());
 process.env.CG_TRANSIENT_RETRY_DELAY_MS = "40";
 delete process.env.CG_TRANSIENT_RETRY_ATTEMPTS;
 const { useFakeRuntime } = await import("./runtime-fake.js");
-await useFakeRuntime();
+const backend = await useFakeRuntime() as unknown as { calls: { spawn: Row[] } };
 process.env.PATH = `${path.join(projectRoot, "test", "fixtures")}${path.delimiter}${process.env.PATH || ""}`;
 process.env.SESSION_KEEPALIVE = "0";
 process.env.PROGRESS_VIEW = "shimmer";
@@ -308,6 +308,42 @@ test("Slack: a turn that came back empty from Claude after a real takeover from 
   assert.equal(said.some(text => /Codex returned an empty result/.test(text)), false, "never the harness the turn started on");
   assert.ok(audits.includes("run_error"), `the run is audited as failed: ${JSON.stringify(audits)}`);
   assert.equal(audits.includes("run_done"), false, "never a completed run");
+});
+
+// EN-12: a message with a file, on a Codex conversation whose plan limit is reached before any tool:
+// the file is downloaded once, Claude answers, and the person gets exactly ONE answer, in the
+// thread they wrote in, with the switch named.
+test("Slack: a Codex limit on a message with a file is answered once by Claude in the same thread, the file downloaded once", async () => {
+  const s = await slackScene("ATTACHTAKEOVER", { engine: "codex", engineFallback: true, engineFallbackMode: "auto", engineEnabled: { claude: true, codex: true } });
+  const spawnsBefore = backend.calls.spawn.length;
+  const file = { id: "F_TLC_EN12", name: "plan.txt", mimetype: "text/plain", size: 18, url_private_download: "data:text/plain,the plan in a file" };
+  const downloads: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: unknown, init?: unknown) => {
+    downloads.push(String((input as { url?: string })?.url ?? input));
+    return realFetch(input as Parameters<typeof fetch>[0], init as Parameters<typeof fetch>[1]);
+  }) as typeof fetch;
+  try {
+    await s.send("100.1", "CODEX_STUB_LIMIT_FAIL_SAFE read the plan", { files: [file] });
+  } finally { globalThis.fetch = realFetch; }
+  saveSettings({ engine: "claude", engineFallback: false });
+  const { timeline } = s.result("100.1");
+  const said = (timeline as Row[]).filter(step => step.op && "text" in step);
+  const answers = said.filter(step => /Stub engine reply/.test(String(step.text)));
+  assert.equal(answers.length, 1, `one answer: ${JSON.stringify(said)}`);
+  assert.equal(answers[0].thread, "100.1", "in the thread the person wrote in");
+  assert.match(String(answers[0].text), /Codex hit its usage limit.*using Claude/i, "the switch is named");
+  const engines = backend.calls.spawn.slice(spawnsBefore).map((call: Row) => path.basename(String(call.cmd))).filter((cmd: string) => cmd === "claude" || cmd === "codex");
+  assert.deepEqual(engines, ["codex", "claude"]);
+  const { readdirSync } = await import("node:fs");
+  const { workspaceRoot } = await import("../src/config/paths.js");
+  const found = (dir: string): string[] => existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? found(path.join(dir, e.name)) : e.name === "FTLCEN12-plan.txt" ? [path.join(dir, e.name)] : []) : [];
+  const copies = found(workspaceRoot()).filter(file => !file.includes(`${path.sep}.downloaded${path.sep}`)); // .downloaded/ holds the delivered-marker
+  assert.equal(copies.length, 1, `saved once: ${JSON.stringify(copies)}`);
+  assert.equal(downloads.filter(url => url === file.url_private_download).length, 1, "fetched once, not again for the takeover");
+  assert.equal(readFileSync(copies[0], "utf8"), "the plan in a file");
+  const prompts = backend.calls.spawn.slice(spawnsBefore).filter((call: Row) => ["claude", "codex"].includes(path.basename(String(call.cmd))));
+  for (const call of prompts) assert.ok((call.args as string[]).some(arg => String(arg).includes(copies[0])), `${path.basename(String(call.cmd))} was handed the saved file`);
 });
 
 const isAnswer = (message: Row) => /Stub engine reply/.test(String(message.text || ""));

@@ -485,3 +485,22 @@ test("a chat connection's token takes its stored state, reveal and clear flag fr
   assert.deepEqual(section.read!(), {});
   assert.equal(root.querySelector("#state-admin-user")!.textContent, "not set");
 });
+
+test("Settings → Container runtime paints the stored strict-secrets choice on its switch and saves it back", async () => {
+  const { systemSection } = await import("../ui/admin-pages/settings/system.ts");
+  const ctx = {
+    api: { get: async () => ({}), post: async () => ({}) }, host: {}, markDirty() {}, dirty: () => false,
+    confirm: async () => false, info: async () => undefined, reveal: () => null, declared: () => null, licensed() {},
+  } as unknown as import("../ui/admin-pages/settings/context.ts").SettingsContext;
+  const section = systemSection(ctx);
+  const strict = el(section.element).querySelector("#set-container-egress-strict")!;
+  assert.match(el(strict.closest("label")).textContent, /Withhold automatically readable variables\./);
+  for (const stored of [true, false]) {
+    section.paint!({ containerEgressSecretsStrict: stored });
+    assert.equal(strict.checked, stored, `stored ${stored}`);
+    assert.equal(section.read!().containerEgressSecretsStrict, stored, "read back as painted");
+  }
+  // Not stored at all reads unchecked here: the boot pin always stores a value before this page loads.
+  section.paint!({});
+  assert.equal(strict.checked, false);
+});

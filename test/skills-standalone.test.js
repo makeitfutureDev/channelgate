@@ -296,6 +296,31 @@ test("the GitHub webhook verifies the HMAC over the raw body and triggers a sync
   catalog.removeSource(src.id);
 });
 
+test("a well-formed but wrong webhook signature is refused after the body is read, and a body past the parser's limit is 413", async () => {
+  saveSettings({ skillsWebhookSecret: "hook-secret" });
+  const src = catalog.addSource({ kind: "git", url: "https://github.com/Example/Wrongsig/tree/main/skills", mode: "auto" });
+  try {
+    const body = JSON.stringify({ ref: "refs/heads/main", repository: { full_name: "example/wrongsig" } });
+    // Passes the pre-parse gate (sha256= and 64 hex), but is the HMAC under another secret.
+    const wrong = `sha256=${createHmac("sha256", "another-secret").update(body).digest("hex")}`;
+    assert.match(wrong, /^sha256=[0-9a-f]{64}$/);
+    triggered.length = 0;
+    const refused = await request("/api/skills/webhook/github", { method: "POST", body, headers: { "x-hub-signature-256": wrong, "x-github-event": "push" } });
+    assert.equal(refused.status, 401);
+    assert.deepEqual(refused.json, { error: "bad signature" });
+    assert.deepEqual(triggered, [], "no sync is triggered");
+
+    // 3 MB behind a well-formed signature reaches the 2 MB raw parser, which refuses it.
+    const big = JSON.stringify({ pad: "x".repeat(3 * 1024 * 1024) });
+    const bigSig = `sha256=${createHmac("sha256", "hook-secret").update(big).digest("hex")}`;
+    const tooLarge = await request("/api/skills/webhook/github", { method: "POST", body: big, headers: { "x-hub-signature-256": bigSig, "x-github-event": "push" } });
+    assert.equal(tooLarge.status, 413);
+    assert.deepEqual(triggered, []);
+  } finally {
+    catalog.removeSource(src.id);
+  }
+});
+
 // ── gateway-to-gateway sync ─────────────────────────────────────────────────────────────────
 
 test("a gateway source pulls a peer's manifest and files, stages in review mode, and tombstones what the peer dropped", async () => {

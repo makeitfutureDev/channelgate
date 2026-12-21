@@ -354,3 +354,55 @@ test("ordinary Codex process exits retain container diagnostics without authoriz
     });
   }
 });
+
+// EN-12: the turn a limit hands to the other harness keeps its attachment. A saved upload is named
+// in the prompt (src/gateway/attachment-note.ts, as the Slack intake writes it) and rides the
+// request's `attachments`; the takeover must hand the SAME path to the other harness and leave the
+// file where it was.
+async function attachedTurn({ channelId, authorId, slug, threadKey, engineText }) {
+  const { mkdir } = await import("node:fs/promises");
+  const { workspaceFolder } = await import("../src/config/paths.js");
+  const { attachmentNote } = await import("../src/gateway/attachment-note.ts");
+  const dir = path.join(workspaceFolder(slug, "slack"), "uploads", threadKey.replace(".", "-"));
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, "F01-report.txt");
+  await writeFile(file, "quarterly numbers\n");
+  const start = __fakeBackend.calls.spawn.length;
+  const result = await runMessage({
+    channelId, authorId, threadKey, origin: "slack_foreground", preferCold: true,
+    text: `${engineText}\n\n${attachmentNote([{ path: file, name: "report.txt" }])}`,
+    attachments: [file],
+  });
+  const spawns = __fakeBackend.calls.spawn.slice(start).filter((call) => ["claude", "codex"].includes(path.basename(String(call.cmd))));
+  return { result, file, spawns };
+}
+
+test("a Codex limit hands the attachment to Claude: the same path in both prompts, the file kept", async () => {
+  const { existsSync } = await import("node:fs");
+  resetEngineCooldowns();
+  saveSettings({ engine: "codex", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
+  await setUser("U_CODEX_ATTACH", { name: "Codex Attach", approved: true, isAdmin: false });
+  const entry = await codexChannel("D_CODEX_ATTACH", "codex-attach");
+  const { result, file, spawns } = await attachedTurn({ channelId: "D_CODEX_ATTACH", authorId: "U_CODEX_ATTACH", slug: entry.slug, threadKey: "1901.090", engineText: "CODEX_STUB_LIMIT_FAIL_SAFE" });
+  assert.equal(result.engine, "claude");
+  assert.equal(result.fellBack, true);
+  assert.deepEqual(spawns.map((call) => path.basename(String(call.cmd))), ["codex", "claude"], "Codex first, then Claude, once each");
+  for (const call of spawns) assert.ok(call.args.some((arg) => String(arg).includes(file)), `${path.basename(String(call.cmd))} was given the attachment's path`);
+  assert.ok(existsSync(file), "the attachment is still on disk");
+});
+
+test("a Claude limit hands the attachment to Codex: the same path in both prompts, the file kept", async () => {
+  const { existsSync } = await import("node:fs");
+  resetEngineCooldowns();
+  saveSettings({ engine: "claude", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
+  await setUser("U_CLAUDE_ATTACH", { name: "Claude Attach", approved: true, isAdmin: false });
+  const entry = await upsertChannelEntry("D_CLAUDE_ATTACH", { name: "claude-attach", type: "im", isDM: true });
+  await saveChannelMeta(entry.slug, { channelId: "D_CLAUDE_ATTACH", name: entry.name, type: "im", isDM: true, template: "custom", engine: "claude", cleanMode: true, allowNetwork: false });
+  const { result, file, spawns } = await attachedTurn({ channelId: "D_CLAUDE_ATTACH", authorId: "U_CLAUDE_ATTACH", slug: entry.slug, threadKey: "1901.091", engineText: "CLAUDE_STUB_LIMIT_FAIL_SAFE" });
+  assert.equal(result.engine, "codex");
+  assert.equal(result.fellBack, true);
+  assert.equal(result.fallbackFrom, "claude");
+  assert.deepEqual(spawns.map((call) => path.basename(String(call.cmd))), ["claude", "codex"], "Claude first, then Codex, once each");
+  for (const call of spawns) assert.ok(call.args.some((arg) => String(arg).includes(file)), `${path.basename(String(call.cmd))} was given the attachment's path`);
+  assert.ok(existsSync(file), "the attachment is still on disk");
+});

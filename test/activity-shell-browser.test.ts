@@ -138,6 +138,12 @@ test("a same-epoch release shows a reload notice without reloading; a raised epo
   await editing.waitForFunction(() => globalThis.document.getElementById("status")!.textContent !== "");
   assert.match(await editing.locator("#status").textContent() ?? "", /^200 /);
   assert.equal(await sameDocument(idle), true, "still the first document before the epoch is raised");
+  // ACTIVITY-SHELL-03: the person reloads that SAME tab by hand and gets the new revision and its style.
+  await listening.reload();
+  await ready(listening, second);
+  assert.equal(await sameDocument(listening), false, "a new document");
+  assert.equal(await listening.locator("#cg-app").evaluate((node: Element) => globalThis.getComputedStyle(node).outlineColor), "rgb(4, 5, 6)");
+  assert.equal(await listening.locator("#reload-notice").count(), 0, "no notice once it runs the served revision");
 
   // A raised epoch revokes the first revision: the idle tabs reload onto the new one, the tab with
   // an open dialog stays on a blocking banner and its save is refused with 409.

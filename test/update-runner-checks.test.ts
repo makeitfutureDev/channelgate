@@ -230,6 +230,51 @@ test("a failing boot smoke rolls back before the running gateway is restarted on
   assert.equal(state.checkLevel, "quick");
 });
 
+// UPDATE-QUICK-03: the running gateway is a fake service whose health answers its revision
+// unless a restart has it down. Every step of a quick update whose boot smoke fails asks it: the
+// old revision answers through the checkout, the install, the smoke, the restore and the old
+// dependencies' install. The rollback then restarts that same old revision ONCE (its
+// node_modules were replaced under it by the candidate's install and put back), which is the only
+// moment it does not answer, and it answers the old revision again before the result is written.
+test("a failing boot smoke: the old revision answers its health at every step until the rollback's one restart of itself", async () => {
+  const root = tempDir("cg-update-checks-health-");
+  const reserved = reserve(root);
+  const gateway = { revision: "old", up: true, restarts: [] as string[] };
+  const answered: Array<[string, string | null]> = [];
+  const ask = (step: string) => answered.push([step, gateway.up ? gateway.revision : null]);
+  const result = await executeUpdateTransaction({
+    root,
+    owner: reserved.owner,
+    ops: {
+      preflight: async () => { ask("preflight"); return { oldRevision: "old", targetRevision: "new", previousInstanceId: "i-old", requireTransports: [], service: { kind: "systemd" } }; },
+      checkLevel: async () => ({ level: "quick", reason: "CI passed for new" }),
+      snapshot: async () => { ask("snapshot"); return ""; },
+      checkout: async () => { ask("checkout"); },
+      install: async ({ rollback }: { rollback: boolean }) => { ask(rollback ? "install-old" : "install-new"); },
+      audit: async () => ({ moderate: 0, high: 0, critical: 0 }),
+      test: async () => assert.fail("a proven candidate runs the quick checks only"),
+      quickTest: async () => { ask("boot-smoke"); throw new Error("Boot smoke: the new version stopped during startup (exit 1): FATAL: boom"); },
+      provision: async () => { ask("provision"); },
+      restart: async ({ rollback }: { rollback?: boolean }) => {
+        gateway.restarts.push(rollback ? "old" : "new");
+        gateway.up = false;
+        ask("during-restart");
+        gateway.revision = rollback ? "old" : "new";
+        gateway.up = true;
+      },
+      verify: async () => { ask("verify"); return { revision: gateway.revision }; },
+      restore: async () => { ask("restore"); },
+    },
+  });
+  assert.equal(result.result, "rolled_back");
+  assert.deepEqual(gateway.restarts, ["old"], "only the rollback restarts it, onto the old revision");
+  assert.deepEqual(answered, [
+    ["preflight", "old"], ["snapshot", "old"], ["checkout", "old"], ["install-new", "old"], ["boot-smoke", "old"],
+    ["restore", "old"], ["install-old", "old"], ["during-restart", null], ["verify", "old"],
+  ]);
+  assert.equal(readUpdateState({ root }).runningRevision, "old");
+});
+
 test("the quick verification set is the static checks and the boot smoke, never the test suites", async () => {
   const commands: string[] = [];
   const smokes: unknown[] = [];

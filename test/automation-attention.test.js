@@ -53,6 +53,51 @@ test("the badge shows the count, hides at zero, caps at 99+ and follows the boar
   assert.doesNotThrow(() => new Function(`return (${automationAttentionBrowser.toString()})`));
 });
 
+test("the legacy badge asks again every minute while the page is visible, so a new failure shows within a minute", async () => {
+  const { win, badge, fetched } = fakeWindow([0, 2, 5]);
+  const intervals = [];
+  win.setInterval = (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; };
+  automationAttentionBrowser({ attentionUrl: "/api/automation-board/attention", attentionHeaders: { "X-CG-Request": "1" } }, win);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([fetched.length, badge.hidden], [1, true], "asked once on load: nothing needs attention yet");
+  assert.deepEqual(intervals.map((i) => i.ms), [60_000], "one periodic refresh, every minute");
+  await intervals[0].fn();
+  assert.equal(fetched.length, 2);
+  assert.equal(fetched[1].url, "/api/automation-board/attention");
+  assert.equal(fetched[1].init.headers["X-CG-Request"], "1");
+  assert.deepEqual([badge.hidden, badge.textContent], [false, "2"], "the next minute's answer is shown");
+  win.document.visibilityState = "hidden";
+  await intervals[0].fn();
+  assert.equal(fetched.length, 2, "a hidden page does not ask");
+});
+
+test("the release badge asks again every minute until it is stopped", async (t) => {
+  const { mountAutomationAttention } = await import("../ui/views/automation-attention.ts");
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const saved = { document: globalThis.document, add: globalThis.addEventListener, remove: globalThis.removeEventListener };
+  globalThis.document = { visibilityState: "visible", addEventListener() {}, removeEventListener() {} };
+  globalThis.addEventListener = () => {};
+  globalThis.removeEventListener = () => {};
+  t.after(() => { Object.assign(globalThis, { document: saved.document, addEventListener: saved.add, removeEventListener: saved.remove }); });
+  const badge = { hidden: false, textContent: "", title: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  const answers = [0, 3];
+  let asked = 0;
+  const api = { get: async () => { asked += 1; return { attention: answers.shift() ?? 9 }; } };
+  const mounted = mountAutomationAttention(badge, { api, path: "/api/automation-board/attention" });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([asked, badge.hidden], [1, true]);
+  t.mock.timers.tick(59_999);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(asked, 1, "not before the minute");
+  t.mock.timers.tick(1);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([asked, badge.hidden, badge.textContent], [2, false, "3"]);
+  mounted.stop();
+  t.mock.timers.tick(120_000);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(asked, 2, "a stopped badge no longer asks");
+});
+
 // The release pages (the Activity chrome) and the admin console draw the same badge through the
 // release module, on their own API client. Run here against a minimal window.
 test("the release badge asks its surface's own path, follows the board's event and stops with the page", async (t) => {

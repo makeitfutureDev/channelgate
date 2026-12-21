@@ -167,6 +167,29 @@ function logStep(message) {
   process.stdout.write(`${message}\n`);
 }
 
+// A command that could not be started. `commandMissing` marks the one case the caller may treat as
+// "this tool is not installed": the executable was not found (ENOENT).
+function spawnFailure(command, spawnError) {
+  const error = new Error(processFailureMessage(`Update command ${command}`, { spawnError }));
+  error.commandMissing = spawnError?.code === "ENOENT";
+  return error;
+}
+
+// The tools the update itself runs. One that is not installed refuses the update before anything
+// changes; one that starts and then fails is reported as it is.
+function missingToolRefusal(tool) {
+  return refusal(`the update needs ${tool}, which is not installed or not on this gateway's PATH; nothing was changed. Install ${tool} and run the update again.`);
+}
+
+async function probeTool(tool, repoRoot) {
+  try {
+    await runCommand(tool, ["--version"], { cwd: repoRoot, quiet: true });
+  } catch (error) {
+    if (error?.commandMissing) throw missingToolRefusal(tool);
+    throw error;
+  }
+}
+
 export async function runCommand(command, args, {
   cwd = REPO_ROOT,
   env = process.env,
@@ -186,7 +209,7 @@ export async function runCommand(command, args, {
       child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], shell: false });
     } catch (error) {
       if (allowFailure) return resolve({ code: 127, stdout: "", stderr: safeMessage(error) });
-      return reject(new Error(processFailureMessage(`Update command ${command}`, { spawnError: error })));
+      return reject(spawnFailure(command, error));
     }
     let stdout = "";
     let stderr = "";
@@ -211,7 +234,7 @@ export async function runCommand(command, args, {
     child.on("error", (error) => {
       clearTimeout(timer);
       if (allowFailure) resolve({ code: 127, stdout, stderr: append(stderr, safeMessage(error)) });
-      else reject(new Error(processFailureMessage(`Update command ${command}`, { spawnError: error })));
+      else reject(spawnFailure(command, error));
     });
     child.on("close", (code, signal) => {
       clearTimeout(timer);
@@ -415,8 +438,8 @@ export async function defaultPreflight({ root, repoRoot }, {
   log = logStep,
 } = {}) {
   logStep("→ Preflight: Git, runtime, configuration, service, disk, and daemon health…");
-  await runCommand("git", ["--version"], { cwd: repoRoot, quiet: true });
-  await runCommand("npm", ["--version"], { cwd: repoRoot, quiet: true });
+  await probeTool("git", repoRoot);
+  await probeTool("npm", repoRoot);
   const nodeMajor = Number(process.versions.node.split(".")[0]);
   if (!Number.isInteger(nodeMajor) || nodeMajor < 24) {
     throw refusal(`Node.js >=24.0.0 is required (found ${process.version})`); // this runner's own baseline; the candidate's floor is checked below

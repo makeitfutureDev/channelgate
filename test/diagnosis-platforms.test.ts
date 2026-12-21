@@ -257,3 +257,71 @@ test("the hook never rejects, and does nothing while no dev channel is configure
   } finally { console.warn = warn; }
   assert.equal(warned.length, 1);
 });
+
+// CAP-DIAGNOSIS-01: the error and its context in the card and the prompt are bounded and redacted.
+// A hidden secret's egress placeholder (src/util/redact.js) is the one secret shape every surface
+// knows without a run's value list.
+const PLACEHOLDER = `cgph_c${"a".repeat(32)}`;
+const hugeError = () => crash(`Claude exited with code 1: ${PLACEHOLDER} ${"x".repeat(50_000)} tail-marker`);
+
+test("the card hides a secret placeholder carried in the error", async () => {
+  resetDiagnosisState();
+  await devChannel("C_DEV_RED", "diag-dev-redact");
+  const client = slackClient(), { run } = recordedRun();
+  await diagnose({ client, err: crash(`Claude exited with code 1: token ${PLACEHOLDER} refused`), channelId: "C_FAIL_RED", slug: "failing-red", threadKey: "1790061060.061131", authorId: "U1", run });
+  const card = String(client.posts[0].text);
+  assert.ok(!card.includes(PLACEHOLDER), "no placeholder in the card");
+  assert.match(card, /token \[REDACTED\] refused/);
+});
+
+test("a 50 kB error is bounded in the card and the prompt, and the prompt hides a placeholder", async () => {
+  resetDiagnosisState();
+  await devChannel("C_DEV_BIG", "diag-dev-bounded");
+  const client = slackClient(), { runs, run } = recordedRun();
+  await diagnose({ client, err: hugeError(), channelId: "C_FAIL_BIG", slug: "failing-big", threadKey: "1790061060.061132", authorId: "U1", run });
+  const card = String(client.posts[0].text);
+  const prompt = String(runs[0]?.text || "");
+  assert.equal(runs.length, 1, "the diagnosis ran");
+  const problems = [
+    card.length < 4_000 ? "" : `the card is ${card.length} characters`,
+    prompt.length < 10_000 ? "" : `the prompt is ${prompt.length} characters`,
+    prompt.includes(PLACEHOLDER) ? "the prompt carries the placeholder" : "",
+  ].filter(Boolean);
+  assert.deepEqual(problems, []);
+  // The END of the message is kept, with how much of the (redacted) message was left out.
+  const redactedLength = hugeError().message.length - PLACEHOLDER.length + "[REDACTED]".length;
+  const marker = `[… ${redactedLength - 1500} earlier characters left out] `;
+  for (const [where, text] of [["card", card], ["prompt", prompt]]) {
+    assert.ok(text.includes(`${marker}${"x".repeat(100)}`), `${where}: the marker leads the kept tail`);
+    assert.match(text, /x tail-marker/, `${where}: the tail is kept`);
+  }
+});
+
+test("the prompt's error and stderr hide the failing channel's secret, its author's own secret, the gateway's key and a placeholder, even in the kept tail", async () => {
+  const { saveChannelMeta } = await import("../src/config/store.js");
+  resetDiagnosisState();
+  await devChannel("C_DEV_SECRET", "diag-dev-secret");
+  const failing = await upsertChannelEntry("C_FAIL_SECRET", { name: "failing-secret", type: "channel", isDM: false });
+  const CHANNEL_SECRET = "chan-secret-value-for-diagnosis-0001";
+  const GATEWAY_KEY = "gateway-engine-key-for-diagnosis-0001";
+  const PERSONAL_SECRET = "personal-secret-value-for-diagnosis-01";
+  const { patchUserEnv } = await import("../src/config/scoped-env.js");
+  await (patchUserEnv as unknown as (userId: string, change: { set: { name: string; value: string } }) => Promise<unknown>)("U1", { set: { name: "MY_DEPLOY_TOKEN", value: PERSONAL_SECRET } });
+  await saveChannelMeta(failing.slug, { channelId: "C_FAIL_SECRET", type: "channel", env: { DEPLOY_TOKEN: { provider: "local", value: CHANNEL_SECRET } } });
+  const saved = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = GATEWAY_KEY;
+  try {
+    const client = slackClient(), { runs, run } = recordedRun();
+    const err = Object.assign(crash(`${"y".repeat(5_000)} token ${PERSONAL_SECRET} auth ${CHANNEL_SECRET} and ${GATEWAY_KEY} and ${PLACEHOLDER} failed`),
+      { stderr: `${"z".repeat(5_000)} curl -H 'Authorization: Bearer ${CHANNEL_SECRET}' ${PLACEHOLDER}` });
+    await diagnose({ client, err, channelId: "C_FAIL_SECRET", slug: failing.slug, threadKey: "1790061060.061133", authorId: "U1", run });
+    const card = String(client.posts[0].text), prompt = String(runs[0]?.text || "");
+    for (const [where, text] of [["card", card], ["prompt", prompt]]) {
+      for (const secret of [CHANNEL_SECRET, GATEWAY_KEY, PLACEHOLDER, PERSONAL_SECRET]) assert.ok(!text.includes(secret), `${where}: ${secret.slice(0, 12)}… is hidden`);
+    }
+    assert.match(prompt, /auth \[REDACTED\] and \[REDACTED\] and \[REDACTED\] failed/);
+    assert.match(prompt, /Stderr tail:\n```\n\[… \d+ earlier characters left out\] z+ curl -H 'Authorization: Bearer \[REDACTED\]' \[REDACTED\]\n```/);
+  } finally {
+    if (saved === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved;
+  }
+});
