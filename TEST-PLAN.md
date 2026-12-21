@@ -12572,7 +12572,12 @@ test/vscode-container.test.js`.
   type). Live (registry, Claude and Codex): CONN-CLEANUP-01 in the person's direct message ask
   the agent to list and remove a sign-in left unfinished for over an hour and an expired
   connection, and to remove a working one and a sign-in started a minute ago (both refused);
-  then the same removal asked from a scheduled run (refused).
+  then the same removal asked from a scheduled run (refused). Live finding 2026-12-21
+  (CONN-CLEANUP-01-B): the provider expires an unfinished sign-in after about ten minutes, so
+  the hour-old case is covered by the unit test alone and the live case runs on expired
+  sign-ins; the answer must say that an expired account can be removed here and, after the
+  removal, that nothing was revoked at the application (`test/app-connection-tools.test.ts`
+  holds the two sentences of the results that ask for it).
 - [x] 0.7.3 (QA qa073, CONN-CLEANUP-02): a connection is never removed through Composio's own
   connection tool. Unit: `test/composio-connection-guard.test.ts` (the live case of
   CONN-CLEANUP-01-A, `COMPOSIO_MANAGE_CONNECTIONS` with a `gmail` `remove` entry, refused with
