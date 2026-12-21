@@ -218,12 +218,15 @@ const areas = [
   },
   // One decision path for every approval: tiers, scopes, replay, the click bound to its card,
   // single-use browser links. Measured 89.4/63.4/74.0; direct-permission-requests.ts
-  // (72/38/25) is the least covered file of the nine areas.
+  // (72/38/25) is the least covered file of the nine areas. That figure was inflated: Node's merge
+  // of the per-process reports counted fail-closed blocks of approvals.ts no process ran, and CI
+  // once merged them honestly (86.4/59.2). approvals-fail-closed.test.ts runs those paths for real;
+  // measured 94.1/71.4/81.3 with it and approval-call-ended.test.ts.
   {
     name: "approvals", floor: [87, 60, 70],
     include: ["src/gateway/approvals.ts", "src/gateway/approval-requests.js", "src/gateway/approval-link-tokens.js", "src/gateway/direct-permission-requests.ts", "src/web/approval-links.js"],
     tests: ["test/approvals-layer.test.js", "test/approvals-api.test.js", "test/approval-links.test.js", "test/durable-approvals.test.js", "test/approval-click-mismatch.test.ts",
-      "test/card-link-rung.test.ts"],
+      "test/card-link-rung.test.ts", "test/approvals-fail-closed.test.ts", "test/approval-call-ended.test.ts"],
   },
   // The HTTP run API and the key that is an admin credential. Measured 62.8/69.2/62.3:
   // api-runs.js is 55/66/55, its run lifecycle is exercised by the live gates more than by units.
