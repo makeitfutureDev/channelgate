@@ -791,7 +791,11 @@ test("a staged helper change rebuilds the image automatically, without a spec bu
   const legacy = fakeRun({ desired, builtBundleDigest: "" });
   assert.equal((await defaultImageBuild({ root, repoRoot, context: { oldRevision: "a", targetRevision: "b" }, run: legacy.run, log: () => {} })).built, true);
   const current = fakeRun({ changed: ["src/gateway/run.js"], desired });
-  assert.equal((await defaultImageBuild({ root, repoRoot, context: { oldRevision: "a", targetRevision: "b" }, run: current.run, log: () => {} })).needed, false);
+  const currentLogs = [];
+  assert.equal((await defaultImageBuild({ root, repoRoot, context: { oldRevision: "a", targetRevision: "b" }, run: current.run, log: (m) => currentLogs.push(m) })).needed, false);
+  // The following no-change update builds nothing and says the image is current, naming its bundle.
+  assert.equal(current.built(), false);
+  assert.match(currentLogs.join("\n"), new RegExp(`Channel image \\S+ is current \\(spec ${desired.version.replaceAll(".", "\\.")}, digest ${desired.digest}, bundle ${desired.bundleDigest}\\) — no rebuild needed\\.`));
 
   // A builder that exits 0 but leaves the old bundle label is not a rebuild.
   const stale = fakeRun({ desired, builtBundleDigest: "helpers-before", staleAfterBuild: true });

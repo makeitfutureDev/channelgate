@@ -569,6 +569,34 @@ test("image diagnostics expose built and desired toolchains and detect legacy un
   assert.equal(custom.managed, false);
 });
 
+// A hand `git pull` that changed a staged helper, then a restart without a build: the built image's
+// cg.image.bundle label names the OLD helpers. Settings → Container runtime must say so in words,
+// read from the same status /api/health serves (ui/admin-pages/settings/system.ts).
+test("a built image whose bundle label is stale reads as needing a rebuild, and Settings says so", async () => {
+  const { createContainerImage, expectedImageBuild } = await import("../src/runtimes/container/image.js");
+  const { containerRuntimeText } = await import("../ui/admin-pages/settings/system.ts");
+  const desired = expectedImageBuild(repoRoot);
+  const staleBundle = "0".repeat(desired.bundleDigest.length);
+  assert.notEqual(staleBundle, desired.bundleDigest);
+  let stdout = `sha256:built|${desired.version}|${desired.digest}|${JSON.stringify(desired.toolchain)}|${staleBundle}`;
+  const image = createContainerImage({ cli: { async runWith() { return { code: 0, stdout }; } } });
+  const cli = { ok: true, kind: "podman", version: "5.7.0", rootless: true };
+  const status = async (ref) => ({ cli, running: 1, image: await image.inspect({}, { image: ref }, { force: true }) });
+
+  const stale = await status(CONTAINER_DEFAULT_IMAGE);
+  assert.equal(stale.image.present, true, "the old image is still there to run");
+  assert.equal(stale.image.version, desired.version, "no spec bump");
+  assert.equal(stale.image.needsRebuild, true);
+  assert.match(containerRuntimeText(stale), /Image rebuild required; run Update to retry\./);
+  assert.match(containerRuntimeText(stale), new RegExp(`Image ${CONTAINER_DEFAULT_IMAGE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} ready\\.`));
+  assert.match(containerRuntimeText(await status("private.example/runtime:custom")), /Custom image needs an operator rebuild\./);
+
+  stdout = `sha256:built|${desired.version}|${desired.digest}|${JSON.stringify(desired.toolchain)}|${desired.bundleDigest}`;
+  const current = await status(CONTAINER_DEFAULT_IMAGE);
+  assert.equal(current.image.needsRebuild, false);
+  assert.doesNotMatch(containerRuntimeText(current), /rebuild/i);
+});
+
 test("cg-init removes a pre-relay Codex login (one with a refresh token) under the proxy, and nothing else", () => {
   // Run ONLY the Codex block, re-pointed at a scratch file: cg-init itself writes under /home/agent.
   const init = readFileSync(path.join(repoRoot, "containers", "bin", "cg-init"), "utf8");

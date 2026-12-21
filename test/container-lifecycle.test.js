@@ -281,6 +281,29 @@ test("state machine: missing → create+start, and the artifact dir is prepared 
   assert.equal(h.reaper.snapshot()[0].running, true);
 });
 
+// After a hand `git pull` and a restart without `npm run build:image`, the built image's bundle
+// label names the old staged helpers. Existing channels must keep answering on that image until
+// an update rebuilds it: a stale image is flagged, never refused.
+test("state machine: an image whose bundle label is stale still creates and starts the container", async () => {
+  const { expectedImageBuild } = await import("../src/runtimes/container/image.js");
+  const desired = expectedImageBuild();
+  const staleBundle = "f".repeat(desired.bundleDigest.length);
+  assert.notEqual(staleBundle, desired.bundleDigest);
+  const h = harness({ extraRoutes: [{ match: (a) => a[1] === "image" && a[2] === "inspect",
+    result: { code: 0, stdout: `sha256:oldimg|${desired.version}|${desired.digest}|${JSON.stringify(desired.toolchain)}|${staleBundle}` } }] });
+  const t = target("sm-stale-image");
+  const result = await h.lifecycle.ensureUp(t, {});
+  assert.deepEqual({ created: result.created, started: result.started }, { created: true, started: true });
+  const info = h.image.peek();
+  assert.equal(info.present, true);
+  assert.equal(info.needsRebuild, true, "the image is known to be stale");
+  const run = h.fake.last("run");
+  assert.ok(run, "the container is created anyway");
+  assert.ok(run.includes(SETTINGS.image), "from the image that is there");
+  assert.ok(run.includes(`cg.fingerprint=${t.container.fingerprint}`));
+  assert.equal(h.reaper.snapshot()[0].running, true);
+});
+
 test("state machine: exited → start (no recreate), and a lost lease is announced", async () => {
   const h = harness({ state: { exists: true, status: "exited", name: "x" } });
   const t = target("sm-exited");
