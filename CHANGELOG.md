@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Added: Settings → Messages can transcribe attached audio and video with local Whisper or
+  Google Gemini. Cloud uses a dedicated API key with Gemini 3.5 Flash-Lite, Gemini 3.8 Flash, or
+  Gemini Helium. Gemini also analyzes the visuals in attached videos, including silent clips.
+  Start a message with `:tlocal` or `:tcloud` to override the default for that message.
+
 - Fixed: every time the agent was removed from a Slack channel, Slack's own notice about it
   ("You have been removed from #…", written into the agent's Slackbot conversation) was treated
   as a message from a person who is not allowed: it left an `unauthorized_message` audit row and

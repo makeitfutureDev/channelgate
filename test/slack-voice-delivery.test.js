@@ -13,7 +13,7 @@ process.env.PROGRESS_VIEW = 'shimmer';
 const { useFakeRuntime } = await import('./runtime-fake.js');
 const backend = await useFakeRuntime();
 const { saveSettings } = await import('../src/config/settings.js');
-const { setUser } = await import('../src/config/store.js');
+const { patchChannelMeta, setUser, upsertChannelEntry } = await import('../src/config/store.js');
 const { processMessageEvent } = await import('../src/slack/message-pipeline.js');
 const { postVoiceTranscripts } = await import('../src/slack/voice-transcripts.js');
 
@@ -188,3 +188,63 @@ test('Whisper on but not installed: no raw-audio download, and the reply names w
   assert.match(notice.text, /Generate transcript/);
   assert.doesNotMatch(notice.text, /disabled or unavailable/);
 });
+
+for (const engine of ['claude', 'codex']) {
+  test(`${engine}: Slack :tcloud transcribes audio and video before the engine runs`, async (t) => {
+    const channel = `D_GEMINI_${engine}`;
+    await setUser('U_VOICE', { approved: true });
+    const entry = await upsertChannelEntry(channel, { isDM: true });
+    await patchChannelMeta(entry.slug, { allowNetwork: true });
+    saveSettings({
+      engine, whisperEnabled: false, slackBotToken: 'xoxb-test-voice',
+      transcriptionProvider: 'local', transcriptionGeminiModel: 'gemini-3.8-flash',
+      transcriptionGeminiApiKey: 'fixture-gemini-transcription-key',
+    });
+    const mediaTypes = [];
+    const deletes = [];
+    t.mock.method(globalThis, 'fetch', async (input, init) => {
+      const url = new URL(input);
+      if (url.hostname === 'files.slack.com') return new Response('fixture media');
+      assert.equal(url.hostname, 'generativelanguage.googleapis.com');
+      if (url.pathname === '/upload/v1beta/files') {
+        if (!url.search) return new Response(null, { headers: { 'x-goog-upload-url': url.href + '?upload_id=fixture' } });
+        for await (const _chunk of init.body) { /* consume the request stream */ }
+        return Response.json({ file: { name: 'files/fixture', state: 'ACTIVE' } });
+      }
+      if (init.method === 'DELETE') {
+        deletes.push(url.pathname);
+        return new Response(null);
+      }
+      assert.equal(url.pathname, '/v1beta/interactions');
+      const body = JSON.parse(init.body);
+      assert.equal(body.model, 'gemini-3.8-flash');
+      const type = body.input[1].type;
+      mediaTypes.push(type);
+      const text = type === 'video'
+        ? JSON.stringify({ transcript: engine === 'claude' ? 'Șapte stele albastre.' : '', visualObservations: '[00:00:00] A blue square appears.' })
+        : 'Șapte stele albastre.';
+      return Response.json({ status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'text', text }] }] });
+    });
+    const before = backend.calls.spawn.length;
+    const client = slack(() => assert.equal(backend.calls.spawn.length, before, 'transcripts must be delivered before the engine starts'));
+    await processMessageEvent({
+      type: 'message', channel, channel_type: 'im', user: 'U_VOICE', text: ':tcloud Quote the speech.', ts: '3011.001',
+      files: [
+        { ...clip, url_private: 'https://files.slack.com/clip.wav' },
+        { id: 'FVIDEO', name: 'demo.mp4', mimetype: 'video/mp4', url_private: 'https://files.slack.com/demo.mp4' },
+      ],
+    }, client, { botUserId: 'U_BOT' });
+    assert.deepEqual(mediaTypes, ['audio', 'video'], JSON.stringify(client.posts));
+    assert.equal(deletes.length, 2);
+    const transcripts = client.posts.filter((post) => post.blocks?.[0]?.text?.type === 'plain_text');
+    assert.equal(transcripts.length, engine === 'claude' ? 2 : 1);
+    assert.ok(transcripts.every((post) => post.thread_ts === '3011.001'));
+    assert.equal(backend.calls.spawn.length, before + 1);
+    const run = JSON.stringify(backend.calls.spawn.at(-1));
+    assert.match(run, /Quote the speech/);
+    assert.match(run, /Șapte stele albastre/);
+    assert.match(run, /Gemini visual observations/);
+    assert.match(run, /A blue square appears/);
+    assert.doesNotMatch(run, /analyze_video\.py|:tcloud|fixture-gemini-transcription-key/);
+  });
+}

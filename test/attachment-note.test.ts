@@ -114,10 +114,11 @@ for (const [platform, adapter, conversationId] of surfaces) {
     assert.equal(result.result?.content, "ok", JSON.stringify(result));
     const { text, attachments } = seen[0];
     assert.equal(attachments.length, 2);
-    assert.match(text, /^what happens here\?\n\n\[The user attached 2 file\(s\), saved locally\. Use your Read tool to view them — images render visually:\n/);
+    assert.match(text, /^what happens here\?/);
+    assert.match(text, /\n\n\[The user attached 2 file\(s\), saved locally\. Use your Read tool to view them — images render visually:\n/);
     for (const file of attachments) assert.ok(text.includes(`- ${file}`), `${file} is named in the prompt`);
     assert.match(text, /1-demo\.mp4 \(video\/mp4\)/);
     assert.match(text, /2-shot\.png \(image\/png\)/);
-    assert.match(text, VIDEO_HINT);
+    assert.match(text, /analyze_video\.py VIDEO_PATH --output-dir OUTPUT_DIR --skip-transcription/);
   });
 }

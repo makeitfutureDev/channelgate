@@ -28,7 +28,32 @@ export function messagingSection(ctx) {
     const reactions = chat.reactions ?? [];
     const status = chat.statusReactions;
     const cost = declaredField(setting("showMessageCost", { kind: "boolean" }), { id: "set-show-message-cost", label: chat.replyCost ?? "Show cost or estimated API value in reply footers", fallback: true });
-    const whisper = declaredField(setting("whisperEnabled", { kind: "boolean" }), { id: "set-whisper-enabled", look: "switch", title: "Voice notes", label: "Enable local Whisper for voice notes", fallback: true });
+    const provider = declaredField(setting("transcriptionProvider", { kind: "choice", values: ["local", "cloud"] }), {
+        id: "set-transcription-provider",
+        label: "Default transcription provider",
+        options: [{ value: "local", label: "Local · Whisper" }, { value: "cloud", label: "Cloud · Google Gemini" }],
+        fallback: "local",
+    });
+    const models = [
+        { value: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite" },
+        { value: "gemini-3.8-flash", label: "Gemini 3.8 Flash" },
+        { value: "gemini-helium", label: "Gemini Helium" },
+    ];
+    const model = declaredField(setting("transcriptionGeminiModel", { kind: "choice", values: models.map(({ value }) => value) }), {
+        id: "set-transcription-gemini-model",
+        label: "Gemini transcription model",
+        options: models,
+        fallback: models[0].value,
+    });
+    const key = declaredField(setting("transcriptionGeminiApiKey", { kind: "secret", clear: "clearTranscriptionGeminiApiKey" }, { has: "hasTranscriptionGeminiApiKey" }, "write-only"), {
+        id: "set-transcription-gemini-key",
+        label: "Gemini transcription API key",
+        maxlength: 256,
+        stateId: "transcription-gemini-key-state",
+        clearId: "clear-transcription-gemini-key",
+        ctx,
+    });
+    const whisper = declaredField(setting("whisperEnabled", { kind: "boolean" }), { id: "set-whisper-enabled", look: "check", label: "Enable local Whisper", fallback: true });
     const approvalLinks = declaredField(setting("approvalLinks", { kind: "choice", values: ["auto", "always", "off"] }), {
         id: "set-approval-links",
         label: "When to add approval links",
@@ -39,8 +64,8 @@ export function messagingSection(ctx) {
         ],
         fallback: "auto",
     });
-    const group = declaredGroup(ctx, [cost, whisper, approvalLinks]);
-    const element = section("messaging", "Workspace", "Messages", reactions.length ? h("article", { class: "setcard" }, h("h4", null, "Message activation reactions"), h("p", { class: "desc" }, "Separate trigger emoji with commas. Leave a list blank to use the platform default."), h("div", { class: "setfield-grid" }, reactions.map(field => h("label", { class: "field" }, h("span", null, field.label), h("input", { attrs: { id: field.id, type: "text", placeholder: field.placeholder ?? "" } }), field.hint?.length ? h("em", { class: "state" }, field.hint.map(part => (typeof part === "string" ? part : h("code", null, part.code)))) : null)))) : null, status ? h("article", { class: "setcard", dataset: { setkey: "emoji reaction marker status working waiting pending done later" } }, h("h4", null, status.title), h("p", { class: "desc" }, status.description), h("div", { class: "setfield-grid" }, status.fields.map(field => h("label", { class: "field" }, h("span", null, field.label), h("input", { attrs: { id: field.id, type: "text", placeholder: field.placeholder, maxlength: 120, autocomplete: "off", spellcheck: "false" } }))))) : null, h("article", { class: "setcard" }, h("h4", null, chat.repliesTitle ?? "Replies"), cost.element), h("article", { class: "setcard", dataset: { featureToggle: "set-whisper-enabled" } }, whisper.element, h("p", { class: "desc" }, "Transcribe voice messages locally with Whisper."), h("p", { class: "desc whisper-status warn", attrs: { id: "set-whisper-status", hidden: true } })), h("article", { class: "setcard", dataset: { setkey: "approve permissions" } }, h("h4", null, "Approval links"), h("p", { class: "desc" }, "Send private confirmation links for approvals and busy threads. Requires a reachable Public URL."), approvalLinks.element), h("article", { class: "setcard" }, h("h4", null, "Testing with AI"), h("p", { class: "desc" }, chat.testersDescription ?? "Selected testers receive approval links alongside the usual buttons."), h("div", { class: "field" }, h("span", { attrs: { id: "ai-testing-users-label" } }, chat.testersLabel ?? "Testing users"), h("div", { class: "user-picker", attrs: { id: "set-ai-testing-users", role: "group" }, aria: { labelledby: "ai-testing-users-label" } }))));
+    const group = declaredGroup(ctx, [cost, provider, model, key, whisper, approvalLinks]);
+    const element = section("messaging", "Workspace", "Messages", reactions.length ? h("article", { class: "setcard" }, h("h4", null, "Message activation reactions"), h("p", { class: "desc" }, "Separate trigger emoji with commas. Leave a list blank to use the platform default."), h("div", { class: "setfield-grid" }, reactions.map(field => h("label", { class: "field" }, h("span", null, field.label), h("input", { attrs: { id: field.id, type: "text", placeholder: field.placeholder ?? "" } }), field.hint?.length ? h("em", { class: "state" }, field.hint.map(part => (typeof part === "string" ? part : h("code", null, part.code)))) : null)))) : null, status ? h("article", { class: "setcard", dataset: { setkey: "emoji reaction marker status working waiting pending done later" } }, h("h4", null, status.title), h("p", { class: "desc" }, status.description), h("div", { class: "setfield-grid" }, status.fields.map(field => h("label", { class: "field" }, h("span", null, field.label), h("input", { attrs: { id: field.id, type: "text", placeholder: field.placeholder, maxlength: 120, autocomplete: "off", spellcheck: "false" } }))))) : null, h("article", { class: "setcard" }, h("h4", null, chat.repliesTitle ?? "Replies"), cost.element), h("article", { class: "setcard", dataset: { featureToggle: "set-whisper-enabled" } }, h("h4", null, "Audio and video transcription"), h("p", { class: "desc" }, "Cloud sends attached media to Gemini for speech transcription and video analysis. It requires Allow network. Start a message with :tlocal or :tcloud to choose the provider for that message."), h("div", { class: "setfield-grid" }, provider.element, model.element, key.element), whisper.element, h("p", { class: "desc whisper-status warn", attrs: { id: "set-whisper-status", hidden: true } })), h("article", { class: "setcard", dataset: { setkey: "approve permissions" } }, h("h4", null, "Approval links"), h("p", { class: "desc" }, "Send private confirmation links for approvals and busy threads. Requires a reachable Public URL."), approvalLinks.element), h("article", { class: "setcard" }, h("h4", null, "Testing with AI"), h("p", { class: "desc" }, chat.testersDescription ?? "Selected testers receive approval links alongside the usual buttons."), h("div", { class: "field" }, h("span", { attrs: { id: "ai-testing-users-label" } }, chat.testersLabel ?? "Testing users"), h("div", { class: "user-picker", attrs: { id: "set-ai-testing-users", role: "group" }, aria: { labelledby: "ai-testing-users-label" } }))));
     const inputs = reactions.map(field => ({ field, input: byId(element, field.id) }));
     const statusInputs = (status?.fields ?? []).map(field => ({ field, input: byId(element, field.id) }));
     const whisperStatus = byId(element, "set-whisper-status");

@@ -1,5 +1,4 @@
-// Speech-to-text for accepted Slack audio attachments. Local Whisper remains the preferred path
-// when enabled; completed Slack-generated transcripts provide an optional-install fallback.
+// Whisper speech-to-text, Slack native transcript fallback, and shared transcript composition.
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
@@ -11,7 +10,7 @@ import { dropWhisperPhantoms } from "./whisper-phantoms.ts";
 import { createSemaphore } from "../util/semaphore.js";
 import { processFailureMessage } from "../util/process-outcome.js";
 
-const AUDIO_EXTENSIONS = new Set([".aac", ".flac", ".m4a", ".mp3", ".mp4", ".mpeg", ".mpga", ".oga", ".ogg", ".opus", ".wav", ".webm"]);
+const AUDIO_EXTENSIONS = new Set([".aac", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".mp4", ".mpeg", ".mpga", ".oga", ".ogg", ".opus", ".wav", ".webm"]);
 const MAX_PROCESS_OUTPUT = 1024 * 1024;
 const MAX_VTT_BYTES = 1024 * 1024;
 const MAX_REASON_CHARS = 240;
@@ -44,13 +43,13 @@ function boundedReason(error) {
   return (raw || "transcription failed").slice(0, MAX_REASON_CHARS);
 }
 
-function normalizeTranscript(value, emptyMessage = "Local Whisper detected no speech in this audio clip.") {
+function normalizeTranscript(value, emptyMessage = "Local Whisper detected no speech in this audio clip.", separator = " ") {
   const text = String(value || "")
     .replace(/\r/g, "\n")
     .split("\n")
     .map((line) => line.trim().replace(/\s+/g, " "))
     .filter(Boolean)
-    .join(" ")
+    .join(separator)
     .trim();
   if (!text) throw new Error(emptyMessage);
   if (text.length <= MAX_TRANSCRIPT_CHARS) return text;
@@ -187,11 +186,9 @@ export async function transcribeSlackAudioFiles(files, {
   return { transcripts, failed };
 }
 
-// Resolve each source clip in Slack order. Local Whisper is preferred when enabled, but any local
-// download/transcription failure falls through to Slack's generated transcript for that same clip,
-// except measured digital silence: no text source can turn that signal into spoken words.
-// Keeping the download callback inside the enabled branch is the guarantee that no-Whisper servers
-// do not download raw audio at all.
+// Resolve each source clip in Slack order using the selected transcriber. The default local voice
+// path can fall through to a completed Slack transcript, except when the transcriber confirmed
+// silence. Download audio only after the selected transcriber checks its prerequisites.
 export async function resolveAudioTranscripts(files, {
   localEnabled = true,
   downloadLocal = async () => { throw new Error("Local audio download is unavailable."); },
@@ -200,6 +197,8 @@ export async function resolveAudioTranscripts(files, {
   localOptions = {},
   slackTranscriber = transcribeSlackAudioFiles,
   slackOptions = {},
+  useSlackFallback = () => true,
+  unavailable = "",
 } = {}) {
   const transcripts = [];
   const failed = [];
@@ -215,11 +214,11 @@ export async function resolveAudioTranscripts(files, {
         saved = await downloadLocal(source);
         if (!saved?.path) throw new Error(saved?.skipped || "Local audio download failed.");
         const local = await localTranscriber([saved], localOptions);
-        if (local.transcripts?.[0]?.text) {
-          transcripts.push({ name, text: local.transcripts[0].text });
+        if (local.transcripts?.[0]?.text || local.transcripts?.[0]?.visualContext) {
+          transcripts.push({ ...local.transcripts[0], name });
           complete = true;
         } else {
-          throw Object.assign(new Error(local.failed?.[0]?.reason || "Local Whisper produced no transcript."), { code: local.failed?.[0]?.code });
+          throw Object.assign(new Error(local.failed?.[0]?.reason || "Transcription produced no transcript."), { code: local.failed?.[0]?.code });
         }
       } catch (error) {
         localFailure = { name, reason: boundedReason(error), ...(error?.code === "NO_SPEECH" ? { code: "NO_SPEECH" } : {}) };
@@ -229,6 +228,10 @@ export async function resolveAudioTranscripts(files, {
 
     if (localFailure?.code === "NO_SPEECH") {
       failed.push(localFailure);
+      continue;
+    }
+    if (!complete && !useSlackFallback(source)) {
+      failed.push(localFailure || { name, reason: unavailable || "Transcription is unavailable." });
       continue;
     }
     if (!complete) {
@@ -252,22 +255,27 @@ export async function resolveAudioTranscripts(files, {
   return { transcripts, failed, localFailed, cleanupFailed };
 }
 
-function sharedByLabel(value) {
+function sharedByLabel(value, video = false) {
   if (!value) return "";
   const label = String(value).replace(/[\x00-\x1f\x7f[\]]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "another person";
-  return `, a voice note ${label} shared earlier in this thread (not the requester's own words)`;
+  return `, a ${video ? "video" : "voice note"} ${label} shared earlier in this thread (not the requester's own words)`;
 }
 
 export function composeVoicePrompt({ text = "", transcripts = [], failed = [] } = {}) {
   const typed = String(text || "").trim();
-  const good = (transcripts || []).filter((item) => String(item?.text || "").trim());
+  const good = (transcripts || []).filter((item) => String(item?.text || "").trim() || String(item?.visualContext || "").trim());
   const bad = (failed || []).map((item) => ({ name: safeLabel(item?.name), reason: boundedReason(item?.reason), sharedBy: item?.sharedBy }));
   // `sharedBy`: a voice note another person shared earlier in the thread (Slack's recovery of the
   // previous message's file). Its words are that person's, never the requester's request, so it
   // is always quoted with its author and never becomes the whole prompt.
-  if (!typed && good.length === 1 && bad.length === 0 && !good[0].sharedBy) return String(good[0].text).trim();
+  if (!typed && good.length === 1 && bad.length === 0 && !good[0].sharedBy && !good[0].video) return String(good[0].text).trim();
 
-  const block = (item) => `[Voice transcript — ${safeLabel(item.name)}${sharedByLabel(item.sharedBy)}]\n${String(item.text).trim()}\n[/Voice transcript]`;
+  const block = (item) => {
+    const label = item.video ? "Video speech transcript" : "Voice transcript";
+    const speech = item.text ? `[${label} — ${safeLabel(item.name)}${sharedByLabel(item.sharedBy, item.video)}]\n${String(item.text).trim()}\n[/${label}]` : "";
+    const visual = item.visualContext ? `[Gemini visual observations — ${safeLabel(item.name)}${sharedByLabel(item.sharedBy, true)}]\n${item.visualContext}\n[/Gemini visual observations]` : "";
+    return [speech, visual].filter(Boolean).join("\n\n");
+  };
   const own = good.filter((item) => !item.sharedBy);
   const shared = good.filter((item) => item.sharedBy);
   const parts = [];
@@ -361,7 +369,7 @@ export function runProcess(command, args, { cwd, timeout = DEFAULT_WHISPER_TIMEO
 // the name — and the tools are handed that descriptor, never the path: swapping `uploads/<thread>`
 // for a link to another conversation's folder cannot make the daemon transcribe that folder's
 // audio. Without a `root` (a direct caller) only the file's own folder is trusted.
-async function openAudioSource(source, root, maxBytes) {
+export async function openAudioSource(source, root, maxBytes = ATTACHMENT_MAX_BYTES) {
   let base = path.resolve(root || path.dirname(source));
   // A folder reached through a link of the operator's (a custom work folder) may have handed back
   // the upload under its real spelling.
@@ -386,6 +394,7 @@ async function transcribeCore(filePath, {
   signal = null,
   root = "",
   maxBytes = ATTACHMENT_MAX_BYTES,
+  timestamps = false,
 } = {}) {
   signal?.throwIfAborted();
   const source = path.resolve(filePath);
@@ -422,7 +431,9 @@ async function transcribeCore(filePath, {
     }
     // whisper-cli assumes English unless told otherwise, which renders other languages as an
     // English paraphrase; auto-detect keeps a clip in the language it was spoken in.
-    const result = await runner(cliPath, ["-m", modelPath, "-l", "auto", "-f", wav, "-nt"], {
+    const args = ["-m", modelPath, "-l", "auto", "-f", wav];
+    if (!timestamps) args.push("-nt");
+    const result = await runner(cliPath, args, {
       cwd: scratch,
       timeout,
       maxOutput: MAX_PROCESS_OUTPUT,
@@ -430,7 +441,7 @@ async function transcribeCore(filePath, {
       signal,
     });
     // Credits and tags Whisper invents from silence are not speech (whisper-phantoms.ts).
-    return normalizeTranscript(dropWhisperPhantoms(result?.stdout));
+    return normalizeTranscript(dropWhisperPhantoms(result?.stdout), undefined, timestamps ? "\n" : " ");
   } finally {
     await input.close().catch(() => {});
     await rm(scratch, { recursive: true, force: true }).catch(() => {});
@@ -446,22 +457,28 @@ export async function transcribeAudioFile(filePath, options = {}) {
   }
 }
 
-export async function transcribeAudioFiles(files, options = {}) {
+export function transcribeAudioFiles(files, options = {}) {
+  const custom = typeof options.transcribe === "function" ? options.transcribe : null;
+  return transcribeMediaFiles(files, options, async (file) => {
+    if (!custom) return transcribeAudioFile(file.path, { ...options, root: file.root || options.root || "", timestamps: Boolean(file.video) });
+    const release = await whisperSemaphore.acquire({ signal: options.signal });
+    try { return await custom(file.path, options); } finally { release(); }
+  });
+}
+
+export async function transcribeMediaFiles(files, options, transcribe) {
   const transcripts = [];
   const failed = [];
   const cleanupFailed = [];
-  const custom = typeof options.transcribe === "function" ? options.transcribe : null;
   for (const file of files || []) {
     options.signal?.throwIfAborted();
     try {
-      let text;
-      if (custom) {
-        const release = await whisperSemaphore.acquire({ signal: options.signal });
-        try { text = await custom(file.path, options); } finally { release(); }
-      } else {
-        text = await transcribeAudioFile(file.path, { ...options, root: file.root || options.root || "" });
+      const result = await transcribe(file);
+      const { text, visualContext } = typeof result === "string" ? { text: result, visualContext: "" } : result || {};
+      if (!String(text || "").trim() && !String(visualContext || "").trim()) {
+        throw Object.assign(new Error("No speech detected in this recording."), { code: "NO_SPEECH" });
       }
-      transcripts.push({ name: safeLabel(file.name), text });
+      transcripts.push({ name: safeLabel(file.name), text, ...(file.video ? { video: true } : {}), ...(visualContext ? { visualContext } : {}) });
       if (typeof options.removeProcessed === "function") {
         try {
           const removed = await options.removeProcessed(file);

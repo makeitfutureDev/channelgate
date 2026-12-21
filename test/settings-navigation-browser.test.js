@@ -164,6 +164,16 @@ test("settings categories, targeted search and drafts work at desktop and mobile
   await navItem("messaging").click();
   assert.equal(await page.locator("#set-mention-reactions").isVisible(), true);
   assert.equal(await page.locator("#set-whisper-enabled").isVisible(), true);
+  const transcriptionProvider = page.locator("#set-transcription-provider");
+  const transcriptionModel = page.locator("#set-transcription-gemini-model");
+  const transcriptionKey = page.locator("#set-transcription-gemini-key");
+  const testTranscriptionKey = "fixture-browser-transcription-key";
+  assert.equal(await transcriptionProvider.inputValue(), "local");
+  assert.deepEqual(await transcriptionModel.locator("option").evaluateAll((options) => options.map((el) => el.value)),
+    ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-helium"]);
+  await transcriptionProvider.selectOption("cloud");
+  await transcriptionModel.selectOption("gemini-helium");
+  await transcriptionKey.fill(testTranscriptionKey);
   if (process.env.CG_UI_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.CG_UI_SCREENSHOTS, "settings-messages-desktop.png") });
   assert.equal(await voice.isVisible(), true);
   await page.locator("#set-mention-reactions").fill("rocket");
@@ -178,6 +188,12 @@ test("settings categories, targeted search and drafts work at desktop and mobile
   assert.equal(response.status(), 200, await response.text());
   assert.equal(settings.getPublicUrl(), publicUrl);
   assert.deepEqual(settings.getMentionReactions("slack"), ["rocket"]);
+  const savedSettings = await response.json();
+  assert.equal(savedSettings.transcriptionProvider, "cloud");
+  assert.equal(savedSettings.transcriptionGeminiModel, "gemini-helium");
+  assert.equal(savedSettings.hasTranscriptionGeminiApiKey, true);
+  assert.ok(!JSON.stringify(savedSettings).includes(testTranscriptionKey));
+  assert.match(await transcriptionKey.inputValue(), /^•+$/);
 
   await page.setViewportSize({ width: 390, height: 844 });
   const picker = page.locator("#settings-category");

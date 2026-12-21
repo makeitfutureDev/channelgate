@@ -35,8 +35,33 @@ export function messagingSection(ctx: SettingsContext): SettingsSection {
   const status = chat.statusReactions;
   const cost = declaredField(setting("showMessageCost", { kind: "boolean" }),
     { id: "set-show-message-cost", label: chat.replyCost ?? "Show cost or estimated API value in reply footers", fallback: true });
+  const provider = declaredField(setting("transcriptionProvider", { kind: "choice", values: ["local", "cloud"] }), {
+    id: "set-transcription-provider",
+    label: "Default transcription provider",
+    options: [{ value: "local", label: "Local · Whisper" }, { value: "cloud", label: "Cloud · Google Gemini" }],
+    fallback: "local",
+  });
+  const models = [
+    { value: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite" },
+    { value: "gemini-3.8-flash", label: "Gemini 3.8 Flash" },
+    { value: "gemini-helium", label: "Gemini Helium" },
+  ];
+  const model = declaredField(setting("transcriptionGeminiModel", { kind: "choice", values: models.map(({ value }) => value) }), {
+    id: "set-transcription-gemini-model",
+    label: "Gemini transcription model",
+    options: models,
+    fallback: models[0].value,
+  });
+  const key = declaredField(setting("transcriptionGeminiApiKey", { kind: "secret", clear: "clearTranscriptionGeminiApiKey" }, { has: "hasTranscriptionGeminiApiKey" }, "write-only"), {
+    id: "set-transcription-gemini-key",
+    label: "Gemini transcription API key",
+    maxlength: 256,
+    stateId: "transcription-gemini-key-state",
+    clearId: "clear-transcription-gemini-key",
+    ctx,
+  });
   const whisper = declaredField(setting("whisperEnabled", { kind: "boolean" }),
-    { id: "set-whisper-enabled", look: "switch", title: "Voice notes", label: "Enable local Whisper for voice notes", fallback: true });
+    { id: "set-whisper-enabled", look: "check", label: "Enable local Whisper", fallback: true });
   const approvalLinks = declaredField(setting("approvalLinks", { kind: "choice", values: ["auto", "always", "off"] }), {
     id: "set-approval-links",
     label: "When to add approval links",
@@ -47,7 +72,7 @@ export function messagingSection(ctx: SettingsContext): SettingsSection {
     ],
     fallback: "auto",
   });
-  const group = declaredGroup(ctx, [cost, whisper, approvalLinks]);
+  const group = declaredGroup(ctx, [cost, provider, model, key, whisper, approvalLinks]);
   const element = section("messaging", "Workspace", "Messages",
     reactions.length ? h("article", { class: "setcard" },
       h("h4", null, "Message activation reactions"),
@@ -68,8 +93,10 @@ export function messagingSection(ctx: SettingsContext): SettingsSection {
       h("h4", null, chat.repliesTitle ?? "Replies"),
       cost.element),
     h("article", { class: "setcard", dataset: { featureToggle: "set-whisper-enabled" } },
+      h("h4", null, "Audio and video transcription"),
+      h("p", { class: "desc" }, "Cloud sends attached media to Gemini for speech transcription and video analysis. It requires Allow network. Start a message with :tlocal or :tcloud to choose the provider for that message."),
+      h("div", { class: "setfield-grid" }, provider.element, model.element, key.element),
       whisper.element,
-      h("p", { class: "desc" }, "Transcribe voice messages locally with Whisper."),
       h("p", { class: "desc whisper-status warn", attrs: { id: "set-whisper-status", hidden: true } })),
     h("article", { class: "setcard", dataset: { setkey: "approve permissions" } },
       h("h4", null, "Approval links"),

@@ -14,12 +14,13 @@ import { effectiveWorkDir } from "../../gateway/folders.js";
 import { getUser } from "../../config/store.js";
 import { logEvent } from "../../util/logger.js";
 import { removeRegularFileWithin } from "../../gateway/safe-fs.js";
-import { composeVoicePrompt as composeVoicePromptJs, isAudioFile, resolveAudioTranscripts as resolveAudioTranscriptsJs } from "../../gateway/transcribe.js";
+import { composeVoicePrompt as composeVoicePromptJs, resolveAudioTranscripts as resolveAudioTranscriptsJs } from "../../gateway/transcribe.js";
 import { attachmentNote } from "../../gateway/attachment-note.ts";
 import type { AttachmentNoteFile, AttachmentSharer } from "../../gateway/attachment-note.ts";
 import { resolveSlackAuthorLabel } from "./thread-context.ts";
 import type { SlackHistoryClient } from "./thread-context.ts";
-import { WHISPER_REPAIR_HINT, whisperStatus, whisperUnavailableReason } from "../../gateway/whisper-status.ts";
+import { transcriptionDirective } from "../../config/transcription.ts";
+import { mediaKind, selectTranscription } from "../../gateway/media-transcription.ts";
 import { resolveSlackConfig } from "../../config/settings.js";
 import { ATTACHMENT_MAX_BYTES } from "../../util/bounded-bytes.js";
 import { attachmentPath, downloadSlackFiles, formatBytes, isAttachmentOnDisk, shouldAnnounceDownload, uploadsSubFor, wasAttachmentDelivered } from "../download.js";
@@ -51,6 +52,10 @@ type AudioTranscriptResolver = (files: SlackFile[], options: {
   downloadLocal: (file: SlackFile) => Promise<SavedFile>;
   removeProcessed: (file: SavedFile) => Promise<unknown>;
   slackOptions: { botToken: string };
+  localTranscriber: ReturnType<typeof selectTranscription>["transcribe"];
+  localOptions: { root: string };
+  useSlackFallback: (file: SlackFile) => boolean;
+  unavailable: string;
 }) => Promise<VoiceResult>;
 type VoicePromptComposer = (input: { text: string } & VoiceResult) => string;
 const resolveAudioTranscripts = resolveAudioTranscriptsJs as unknown as AudioTranscriptResolver;
@@ -145,7 +150,7 @@ export async function classifyCarriedRootFiles<T extends SlackFile>(
 export async function savedThreadFiles(files: unknown[], { root, sub }: AttachmentDest): Promise<AttachmentNoteFile[]> {
   const saved: AttachmentNoteFile[] = [];
   for (const file of files as SlackFile[]) {
-    if (!file || typeof file !== "object" || !file.id || isAudioFile(file)) continue;
+    if (!file || typeof file !== "object" || !file.id || mediaKind(file) === "audio") continue;
     if (!(await isAttachmentOnDisk(root, sub, file))) continue;
     const mimetype = typeof file.mimetype === "string" ? file.mimetype : null;
     saved.push({ path: attachmentPath(root, sub, file), mimetype, name: typeof file.name === "string" ? file.name : null });
@@ -175,9 +180,8 @@ export async function prepareSlackAttachments({
   client, event, entry, meta, threadKey, threadOpts, isDM, prompt, files, slackTables,
   compactPassthrough, threadClean, options: { activeViewContext, botUserId = "" },
 }: SlackAttachmentTurn) {
-  // Download accepted ordinary attachments into the gated folder. Audio is resolved local-first
-  // when Whisper is enabled, then through a completed Slack transcript. Raw audio never becomes
-  // an engine attachment; disabled mode does not download it at all.
+  // Download accepted ordinary attachments into the gated folder. Media is transcribed there
+  // before the engine runs. Raw voice clips stay out of the engine's attachment list.
   // uploads/<thread ts>/<slack file id>-<name>: the thread ts groups a conversation's files,
   // the file id keeps same-named attachments from different messages apart. A file carried in
   // from the thread root is wanted only while its bytes are missing and it was never delivered.
@@ -192,8 +196,11 @@ export async function prepareSlackAttachments({
   const earlierAttachments = threadClean ? [] : await savedThreadFiles(onDisk, dest);
   // Commands/selectors have already been recognized from native text. Resolve only the
   // actual request, before it is saved in the durable queue or used to create automation.
-  const namedPrompt = compactPassthrough ? prompt : await renderInboundMentions(prompt,
-    [...prompt.matchAll(SLACK_MENTION_RE)].map(([token, id]) => ({ token, id })), () => getDirectory(client));
+  const media = wantedFiles.filter(mediaKind);
+  const directive = media.length ? transcriptionDirective(prompt) : { text: prompt, override: "" };
+  const request = directive.text;
+  const namedPrompt = compactPassthrough ? request : await renderInboundMentions(request,
+    [...request.matchAll(SLACK_MENTION_RE)].map(([token, id]) => ({ token, id })), () => getDirectory(client));
   // A file recovered from someone else's earlier message is named as theirs, never as the
   // requester's attachment (the shared note's `sharedBy`).
   const sharers = await fileSharers(wantedFiles, { client, requester: event.user, botUserId });
@@ -212,9 +219,9 @@ export async function prepareSlackAttachments({
   let attachmentPaths: string[] = [];
   if (wantedFiles.length) {
     const botToken = resolveSlackConfig().botToken;
+    const selection = media.length ? selectTranscription({ override: directive.override, allowNetwork: Boolean(meta.allowNetwork) }) : null;
     const files = wantedFiles; // the deliverable set — carried root files already filtered above
-    const audio = files.filter(isAudioFile);
-    const ordinaryFiles = files.filter((file) => !isAudioFile(file));
+    const ordinaryFiles = files.filter((file) => mediaKind(file) !== "audio");
     let saved: SavedFile[] = [];
     if (ordinaryFiles.length) {
       // A large download is a waiting state, and every waiting state announces itself: the
@@ -232,39 +239,29 @@ export async function prepareSlackAttachments({
     }
     // downloadSlackFiles answers one entry per file, in order: entry i is ordinaryFiles[i].
     const ordinary = saved
-      .map((s, index) => ({ ...s, sharedBy: sharers.get(ordinaryFiles[index]) || null }))
+      .map((s, index) => ({ ...s, sharedBy: sharers.get(ordinaryFiles[index]) || null, mediaProcessing: mediaKind(ordinaryFiles[index]) === "video" ? selection?.provider : undefined }))
       .filter((s) => s.path) as Array<SavedFile & { path: string; sharedBy: AttachmentSharer | null }>;
     attachmentPaths = ordinary.map((s) => s.path);
     const failed = saved.filter((s) => s.skipped);
     let note = "";
-    if (audio.length) {
-      // "On" is not "installed": with a missing ffmpeg, runtime or model, skip the doomed local
-      // attempt (and its raw-audio download) and say exactly what is missing if Slack has no
-      // transcript either.
-      const whisper = whisperStatus();
-      const localEnabled = whisper.ready;
-      if (whisper.enabled && !whisper.ready) {
+    if (selection) {
+      const { unavailable, localStatus } = selection;
+      if (localStatus?.enabled && !localStatus.ready) {
         await logEvent("local_transcription_unavailable", {
-          channel: event.channel,
-          author: event.user,
-          slug: entry.slug,
-          reasons: `missing: ${whisper.missing.join(", ")}`,
+          channel: event.channel, author: event.user, slug: entry.slug, reasons: `missing: ${localStatus.missing.join(", ")}`,
         });
       }
-      setAssistantStatus(
-        client,
-        event.channel,
-        threadKey,
-        localEnabled ? "is transcribing voice locally…" : "is reading a Slack transcript…",
-        [localEnabled ? "Transcribing voice locally…" : "Reading Slack transcript…"],
-      );
+      const label = unavailable && selection.slackFallback ? "Reading Slack transcript" : selection.label;
+      if (!unavailable || selection.slackFallback) {
+        setAssistantStatus(client, event.channel, threadKey, `${label}…`, [`${label}…`]);
+      }
       let voice: VoiceResult = { transcripts: [], failed: [], localFailed: [], cleanupFailed: [] };
       try {
         // A voice note someone else shared earlier in the thread is resolved apart from the
         // requester's own, so its transcript is labelled as that person's words and never becomes
         // the request itself (composeVoicePrompt).
         const groups = new Map<string, { sharedBy?: string; files: SlackFile[] }>();
-        for (const file of audio) {
+        for (const file of media) {
           const sharer = sharers.get(file);
           const key = sharer ? `${sharer.from}\u0000${sharer.label}` : "";
           const group = groups.get(key) || { ...(sharer ? { sharedBy: sharer.label } : {}), files: [] };
@@ -273,13 +270,18 @@ export async function prepareSlackAttachments({
         }
         for (const group of groups.values()) {
           const result = await resolveAudioTranscripts(group.files, {
-            localEnabled,
+            localEnabled: !unavailable,
+            localTranscriber: selection.transcribe,
+            localOptions: { root: dest.root },
+            unavailable,
+            useSlackFallback: (file) => selection.slackFallback && mediaKind(file) === "audio",
             downloadLocal: async (file: SlackFile) => {
-              const [local] = await downloadSlackFiles([file], botToken, dest);
-              if (!local?.path) throw new Error(local?.skipped || "Slack audio download failed.");
-              return local;
+              const video = mediaKind(file) === "video";
+              const local = video ? saved[ordinaryFiles.indexOf(file)] : (await downloadSlackFiles([file], botToken, dest))[0];
+              if (!local?.path) throw new Error(local?.skipped || "Slack media download failed.");
+              return { ...local, mimetype: typeof file.mimetype === "string" ? file.mimetype : undefined, video };
             },
-            removeProcessed: (file: SavedFile) => removeRegularFileWithin(path.join(dest.root, "uploads"), file.path),
+            removeProcessed: (file: SavedFile) => file.video ? Promise.resolve(true) : removeRegularFileWithin(path.join(dest.root, "uploads"), file.path),
             slackOptions: { botToken },
           });
           const tag = <T,>(items: T[]) => group.sharedBy ? items.map((item) => ({ ...item, sharedBy: group.sharedBy })) : items;
@@ -295,7 +297,7 @@ export async function prepareSlackAttachments({
         setAssistantStatus(client, event.channel, threadKey, "");
       }
       if (voice.localFailed.length) {
-        await logEvent("local_attachment_transcription_failed", {
+        await logEvent(selection.provider === "local" ? "local_attachment_transcription_failed" : "cloud_attachment_transcription_failed", {
           channel: event.channel,
           author: event.user,
           slug: entry.slug,
@@ -318,13 +320,15 @@ export async function prepareSlackAttachments({
           reasons: voice.cleanupFailed.map((item) => `${item.name}: ${item.reason}`).join("; ").slice(0, 1000),
         });
       }
-      if (!voice.transcripts.length && !prompt.trim()) {
+      if (!voice.transcripts.length && !request.trim() && !ordinary.length) {
         await client.chat.postMessage({
           channel: event.channel,
           ...threadOpts,
           text: voice.failed.some((item) => item.code === "NO_SPEECH")
             ? "🎙️ No speech detected in the audio clip. Record a new clip with audible speech, or send your request as text."
-            : `🎙️ ${whisperUnavailableReason(whisper)}${whisper.enabled && !whisper.ready ? ` ${WHISPER_REPAIR_HINT}` : ""} Slack has no completed transcript yet either: click *Generate transcript* on the voice note, then mention me again or react 🤖.`,
+            : selection.slackFallback && media.every((file) => mediaKind(file) === "audio")
+              ? `🎙️ ${unavailable || "Local voice transcription failed for this clip."} Slack has no completed transcript yet either: click *Generate transcript* on the voice note, then mention me again or react 🤖.`
+              : `🎙️ ${voice.failed[0]?.reason || unavailable || "The recording could not be transcribed."}`,
         });
         return handledMessage();
       }
