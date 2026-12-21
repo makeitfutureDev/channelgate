@@ -15,9 +15,9 @@
 
 Each case below needs a fault, a clock, a host state or a second process that a served gateway
 cannot give on demand, so its acceptance is these automated tests. Nothing here is a live item
-executed or passed. Two tests are recorded as `todo` because the code does not do what the case
-expects. They wait for an owner decision, and their cases are not fully covered until then.
-The parts that need a real VM, systemd, a model or a fresh root install stay live (listed per case).
+executed or passed. Two of them first failed: the code did not do what the case expected. Both
+were fixed in the same branch (see CHANGELOG "Fixed:"), and their tests now pass. The parts that
+need a real VM, systemd, a model or a fresh root install stay live (listed per case).
 
 - **ONE-USER-15**: `test/stored-author-automation.test.ts`, "the documented queries list a former
   guest's schedule: enabled before its next fire, paused after it" (runs the two `sqlite3` queries
@@ -63,15 +63,15 @@ The parts that need a real VM, systemd, a model or a fresh root install stay liv
 - **CAP-UPDATE-PREFLIGHT-01**: `test/update-runner.test.js`, "the real preflight refuses a dirty
   tracked tree before any change", "the real preflight refuses when the disk has less free space
   than the update needs", "the real preflight stops before any change when npm is not installed,
-  naming it" and "a high advisory at the audit phase rolls the installed candidate back". Open:
-  "DEFECT (CAP-UPDATE-PREFLIGHT-01): a missing npm is recorded as a refusal, not a failure"
-  (`todo`: today the update is recorded `failed`). It stays live: a real systemd service and
-  a real Slack reconnect.
+  naming it", "a missing npm or git is recorded as a refusal; an npm that starts and fails stays a
+  failure" and "a high advisory at the audit phase rolls the installed candidate back". It stays
+  live: a real systemd service and a real Slack reconnect.
 - **CAP-DIAGNOSIS-01**: `test/diagnosis-skip.test.js`, "a channel spending-limit refusal is not
   diagnosable and posts nothing; the cooldown stays free for a crash";
-  `test/diagnosis-platforms.test.ts`, "the card hides a secret placeholder carried in the error".
-  Open: "DEFECT (CAP-DIAGNOSIS-01): a 50 kB error is bounded in the card and the prompt, and the
-  prompt hides a placeholder" (`todo`). It stays live: that the diagnosis writes no source file
+  `test/diagnosis-platforms.test.ts`, "the card hides a secret placeholder carried in the error",
+  "a 50 kB error is bounded in the card and the prompt, and the prompt hides a placeholder" and
+  "the prompt's error and stderr hide the failing channel's secret, the gateway's key and a
+  placeholder, even in the kept tail". It stays live: that the diagnosis writes no source file
   (only its prompt forbids it).
 - **EN-12**: `test/codex-failover-e2e.test.js`, "a Codex limit hands the attachment to Claude: the
   same path in both prompts, the file kept" and "a Claude limit hands the attachment to Codex: the
