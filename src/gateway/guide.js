@@ -25,6 +25,7 @@ import {
   gitAt, guideOverrideStatus, overrideStatusOf, beforeOverrideWrite, recordShippedBase, forgetOverrideBase,
   compareGuideOverride, logGuideOverrideStatus,
 } from "./guide-overrides.ts";
+import { guidePlaceholdersIn, lostGuidePlaceholders } from "./guide-placeholders.ts";
 
 const SKILL = "gateway-usage";
 const MARKER = ".gateway-usage-skill"; // ours to refresh/prune (≠ granted skills / library stubs)
@@ -347,19 +348,31 @@ export async function applyGatewayGuide(cwd, { platform = DEFAULT_PLATFORM, targ
 // The first save of a file records today's shipped page as its base; saving over an existing
 // override keeps the base it has (a page saved before bases were recorded is inferred first, while
 // its modification time is still the evidence). `status` is the file's state after the save;
-// `wasStale` says the page it replaced was older than the shipped page.
+// `wasStale` says the page it replaced was older than the shipped page; `lostPlaceholders` names
+// the placeholders the shipped page holds and the saved text does not (saved all the same).
 export async function updateGatewayGuide({ file, content, by = "" }) {
   const f = validGuideFile(file);
   if (!f) throw new Error(`Invalid guide file "${file}" — use "SKILL.md", "references/<name>.md", "scripts/<name>.py|.mjs", or "platforms/<platform>/<name>.md".`);
   const body = String(content ?? "");
   if (!body.trim()) throw new Error("Refusing to write empty content — pass the new file body.");
+  const lostPlaceholders = await guideLostPlaceholders({ file: f, content: body });
   const dirs = guideOverrideDirs();
   const { existed, wasStale } = await beforeOverrideWrite(dirs, f);
   const dest = path.join(overrideGuideDir(), f);
   await mkdir(path.dirname(dest), { recursive: true });
   await writeFile(dest, body.endsWith("\n") ? body : body + "\n");
   if (!existed) await recordShippedBase(dirs, f, "recorded", by).catch(() => null);
-  return { file: f, path: dest, status: await overrideStatusOf(dirs, f).catch(() => null), wasStale };
+  return { file: f, path: dest, status: await overrideStatusOf(dirs, f).catch(() => null), wasStale, lostPlaceholders };
+}
+
+// The placeholders ({{PLATFORM}} and the rest, ./guide-placeholders.ts) the SHIPPED page of `file`
+// holds that `content` does not: what a page built from a conversation folder's filled-in copy
+// loses. A page the shipped manual does not have, or an invalid name, loses none. Never throws.
+export async function guideLostPlaceholders({ file, content } = {}) {
+  const f = validGuideFile(file || "SKILL.md");
+  if (!f) return [];
+  const shipped = await readFile(path.join(defaultGuideDir(), f), "utf8").catch(() => null);
+  return lostGuidePlaceholders(shipped, String(content ?? ""));
 }
 
 // Restore the built-in default: one file (drop its override → falls back to default), or all of it
@@ -381,7 +394,8 @@ export async function resetGatewayGuide({ file } = {}) {
 }
 
 // Read the active guide for inspection: with `file`, that file's content + whether it's overridden
-// (+ its override status, null for a shipped page); without, the file list flagged default/override
+// (+ its override status, null for a shipped page), RAW — the placeholders a folder copy has filled
+// in are kept, listed in `placeholders`; without, the file list flagged default/override
 // + whether any override is active + one status entry per overridden file.
 export async function readGatewayGuide({ file } = {}) {
   const files = await activeFiles();
@@ -393,7 +407,7 @@ export async function readGatewayGuide({ file } = {}) {
     if (!entry) throw new Error(`No such guide file "${f}".`);
     const content = await readFile(entry.src, "utf8");
     const status = entry.overridden ? await overrideStatusOf(dirs, f).catch(() => null) : null;
-    return { file: f, overridden: entry.overridden, content, status };
+    return { file: f, overridden: entry.overridden, content, status, placeholders: guidePlaceholdersIn(content) };
   }
   const list = [...files.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))

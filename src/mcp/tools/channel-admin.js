@@ -27,6 +27,7 @@ import { allowedFsRoots, allowedRootFor, listSubfolderNames, resolveWithinRoots 
 import { formatUpdateResult, startUpdate } from "../../gateway/updater.js";
 import { updateGatewayGuide, resetGatewayGuide, readGatewayGuide, compareGatewayGuide, keepGatewayGuide } from "../../gateway/guide.js";
 import { FLAGGED_STATES, isBroken, needsLook, overrideFlag, day } from "../../gateway/guide-overrides.ts";
+import { lostPlaceholderWarning } from "../../gateway/guide-placeholders.ts";
 import { retiredMentionsWarning } from "../tool-names.ts";
 import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { listCustomMcps } from "../../gateway/custom-mcps.js";
@@ -383,7 +384,9 @@ export function register(server, ctx) {
       const r = await readGatewayGuide({ file: file || "" });
       if (r.content !== undefined) {
         const flag = await pageFlag(r.status);
-        return text(`📄 ${r.file}${r.overridden ? " (customized override)" : " (built-in default)"}:\n${flag}\n${r.content}`);
+        const tokens = (r.placeholders || []).map((token) => `\`${token}\``).join(", ");
+        const raw = tokens ? `Raw page: each conversation's folder copy has ${tokens} filled in for its chat system; keep ${r.placeholders.length === 1 ? "it" : "them"} in a new text of this page.\n` : "";
+        return text(`📄 ${r.file}${r.overridden ? " (customized override)" : " (built-in default)"}:\n${flag}${raw}\n${r.content}`);
       }
       const byFile = new Map((r.status || []).map((entry) => [entry.file, entry]));
       const lines = r.files.map((f) => `• ${f.file}${f.overridden ? `  — customized${byFile.has(f.file) ? ` (${statusLine(byFile.get(f.file))})` : ""}` : ""}`);
@@ -408,9 +411,10 @@ export function register(server, ctx) {
           ? ` ⚠️ The page this save replaced was older than the shipped page, and it is not known which shipped version it was based on: see the difference with gateway_guide action \`compare\`, or \`keep\` it once reviewed.`
           : "";
       const broken = retiredMentionsWarning(r.status?.retiredNames || [], "This saved page");
+      const lost = lostPlaceholderWarning(r.lostPlaceholders || [], r.file);
       return text(
         `✅ Updated the gateway-usage guide file \`${r.file}\`. It applies in every channel on the next message. ` +
-          `Restore the built-in default with gateway_guide action \`reset\` (file:"${r.file}" for just this file, or no file for the whole guide).${still}${broken ? `\n${broken}` : ""}`
+          `Restore the built-in default with gateway_guide action \`reset\` (file:"${r.file}" for just this file, or no file for the whole guide).${still}${broken ? `\n${broken}` : ""}${lost ? `\n${lost}` : ""}`
       );
     } catch (e) {
       return text(`Couldn't update the guide: ${e.message}`);
@@ -469,14 +473,15 @@ export function register(server, ctx) {
   actionTool(server, ctx, {
     name: "gateway_guide",
     header: "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system. Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message. " +
-      "Each admin-saved page records the shipped page it was based on, and the file list flags one that is older than today's shipped page.",
+      "The copy in a conversation's folder is GENERATED (overrides applied, placeholders such as {{PLATFORM}} replaced with that chat system's name) and shows neither which pages an admin saved nor whether one is out of date or broken: " +
+      "answer whether the manual is customized, out of date or broken with `get`, never from the folder's files.",
     actions: {
       get: {
         audience: "everyone",
         fields: { file: z.string().optional() },
-        line: "Show the guide. With no `file`, lists its files and flags whether the active version is the built-in " +
-          "default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read " +
-          "that file's current content.",
+        line: "Show the guide. With no `file`, lists its files, says which are admin-saved and flags a saved page older than " +
+          "the shipped one or naming a retired tool. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read " +
+          "that file's raw text, placeholders kept.",
         handler: guideGet,
       },
       compare: {
@@ -490,13 +495,12 @@ export function register(server, ctx) {
       update: {
         audience: "admin",
         fields: { file: z.string().optional(), content: z.string() },
-        line: "ADMIN ONLY. Customize the guide. Replaces one file's content in the override overlay on top of the built-in default; " +
-          "it propagates to every channel on the next message. `file` is the path within the skill — " +
-          "\"SKILL.md\" (the always-on overview; default) or \"references/<name>.md\" (a reference page; " +
-          "creating a new reference name is allowed). `content` is the full new Markdown for that file. " +
+        line: "ADMIN ONLY. Customize the guide: replaces one file's content in the override overlay; it applies in every " +
+          "channel on the next message. `file` is the path within the skill — \"SKILL.md\" (the always-on overview; default) " +
+          "or \"references/<name>.md\" (a reference page; a new name is allowed). `content` is the full new Markdown, built " +
+          "from the text `get` file:… returns (keep its placeholders such as {{PLATFORM}}), never from the folder's copy. " +
           "Keep it GENERAL (how to operate the gateway in chat) — org-specific facts belong in channel " +
-          "memory/instructions. An admin approves the change on a card before the file is written. Use action `reset` to " +
-          "restore the built-in default.",
+          "memory/instructions. An admin approves it on a card before the file is written. `reset` restores the built-in default.",
         handler: guideUpdate,
       },
       reset: {
