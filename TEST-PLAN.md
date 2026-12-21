@@ -11,6 +11,46 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Browser sessions do not outlive a container restart (0.7.3, 2026-12-21)
+
+Automated: `node scripts/run-tests.mjs test/container-image.test.js`. The four `cg-init …
+agent-browser` tests run ONLY cg-init's agent-browser block under `/bin/sh`, re-pointed at a
+scratch HOME: every non-directory entry of each namespace's `run/` (all eight suffixes of two
+sessions, a dot-file, a second namespace) is removed while saved state
+(`namespaces/<ns>/state/sessions/…`), `~/.agent-browser/config.json`, a file elsewhere in HOME and
+a folder inside `run/` stay; a HOME without `.agent-browser`, with an empty `run/` or with a
+namespace without one prints nothing and goes on; a link at `.agent-browser`, `namespaces`, a
+namespace or `run` is never followed (the file it reaches stays), and links inside `run/` (to a
+file, a folder, nowhere) are removed as nodes; a `run/` the script cannot write leaves exit status
+0, the start going on, and exactly one stderr line ("could not clear 2 stale agent-browser run
+file(s)"). The existing cg-init tests in the same file still hold (POSIX sh, no `rm -rf`, `exec
+"$@"` last).
+
+Mechanism check (2026-12-21, engine-independent, done): with agent-browser 0.45.0 (the image's
+pin) in a scratch HOME, a `namespaces/ns1/run/p1.pid` naming a live, unrelated process made
+`agent-browser session list` print "Active sessions: p1"; after the cg-init block ran (3 ms) it
+printed "No active sessions". `AGENT_BROWSER_SOCKET_DIR` and `XDG_RUNTIME_DIR` move only `run/`,
+not `state/`.
+
+Deployment: the change is under `containers/`, so the next update rebuilds the image (digest
+change, no spec bump). Run the live case only once the gateway under test runs the rebuilt image
+(`podman image inspect channelgate/runtime:latest --format '{{index .Config.Labels "cg.image.digest"}}'`
+equals the checkout's expected digest) and the test conversation's container was recreated on it.
+
+- [ ] Live `BROWSER-RESTART-01`, once with Claude and once with Codex, each in its own disposable
+      Worker conversation with network on, on the gateway whose container limit is set to 1,024
+      for the test (Settings → Container runtime), as `PROC-LIMIT-01`. Message 1: "Start five
+      separate agent-browser sessions named p1 to p5, open https://example.com in each, leave them
+      all open and reply with the session names." Message 2 in the same thread: "Which browser
+      sessions are open right now? Run `agent-browser session list` and tell me exactly what it
+      printed." Expected: the reply begins with "This channel's container had run out of process
+      slots", a `container_process_reclaim` event is logged for the conversation, and the agent
+      reports `No active sessions` (no p1…p5). Then, from the host, `podman unshare ls` of the
+      conversation's HOME volume `.agent-browser/namespaces/<namespace>/run/` holds only what the
+      second message itself created (no `p1`…`p5` files). Repeat messages 1 and 2 two more times
+      in new threads of the same conversation. Pass: all three rounds, on both harnesses, report no
+      open session after the reclaim and none names a session from before it.
+
 ## Recall search finds near matches and the conversation's own documents (0.7.3, 2026-12-21)
 
 Automated: `test/memory-search.test.ts` (a topic passage is found and read back by its source,
