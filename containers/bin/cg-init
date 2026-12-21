@@ -14,6 +14,32 @@ for d in /home/agent/.claude /home/agent/.codex /home/agent/.npm-global /home/ag
   mkdir -p "$d" 2>/dev/null || true
 done
 
+# agent-browser's daemon run-state. The image's `agent-browser` keeps one daemon per session and
+# records it in the persistent HOME volume, under ~/.agent-browser/namespaces/<namespace>/run/
+# (`<session>.pid`, `.sock`, `.lock`, `.version`, …; the gateway sets the namespace per conversation,
+# src/gateway/browser-env.js). No browser daemon survives a container start, so every file there is
+# a dead daemon's — and PIDs start again from 1 in the new PID namespace, so a stale `.pid` can name
+# a live, unrelated process and make `agent-browser session list` report a dead session as open
+# (live, 2026-12-21, after the process-slot reclaim restarted a container). Cleared here, on every
+# start, before anything else runs: only the non-directory entries of each namespace's own `run`
+# directory. A link on the way (`.agent-browser`, `namespaces`, a namespace, `run`) is never
+# followed, a link inside `run` is removed as a node, and directories, saved state
+# (`namespaces/<ns>/state`), profiles, config and everything else in HOME are left alone. A failure
+# is one line on the container's stderr, never a failed start.
+AB_NAMESPACES=/home/agent/.agent-browser/namespaces
+if [ -d "$AB_NAMESPACES" ] && [ ! -L "$AB_NAMESPACES" ] && [ ! -L "${AB_NAMESPACES%/*}" ]; then
+  ab_failed=0
+  for ab_run in "$AB_NAMESPACES"/*/run; do
+    [ -d "$ab_run" ] && [ ! -L "$ab_run" ] && [ ! -L "${ab_run%/run}" ] || continue
+    for ab_file in "$ab_run"/* "$ab_run"/.[!.]*; do
+      [ -e "$ab_file" ] || [ -L "$ab_file" ] || continue
+      if [ -d "$ab_file" ] && [ ! -L "$ab_file" ]; then continue; fi
+      rm -f "$ab_file" 2>/dev/null || ab_failed=$((ab_failed + 1))
+    done
+  done
+  [ "$ab_failed" -eq 0 ] || echo "cg-init: could not clear $ab_failed stale agent-browser run file(s)" >&2
+fi
+
 # VS Code: link the image's shared servers into this channel's volume, so an editor attach finds
 # its server already installed instead of downloading ~650 MB into the volume. Two layouts, because
 # the two ways in look in different places: attach-container (Dev Containers, `npm run vscode`)
