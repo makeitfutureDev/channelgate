@@ -63,3 +63,27 @@ test("a usage-limited run posts nothing in the diagnosis channel; a crash posts 
   assert.equal(posts[0].channel, "C_DEV");
   assert.match(posts[0].text, /Run error in <#C_FAIL>/);
 });
+
+test("a channel spending-limit refusal is not diagnosable and posts nothing; the cooldown stays free for a crash", async () => {
+  const { resetDiagnosisState } = await import("../src/gateway/diagnosis.js");
+  const { saveChannelMeta } = await import("../src/config/store.js");
+  const { assertChannelBudget } = await import("../src/gateway/channel-budget.js");
+  resetDiagnosisState();
+  await saveSettings({ errorDiagnosisChannel: "gateway-dev" });
+  await upsertChannelEntry("C_DEV", { name: "gateway-dev", type: "channel", isDM: false });
+  const channel = await upsertChannelEntry("C_BUDGET", { name: "budget-spent", type: "channel", isDM: false });
+  await saveChannelMeta(channel.slug, { channelId: "C_BUDGET", type: "channel", monthlySpendingLimitUSD: 1 });
+  const { getDb } = await import("../src/db/index.js");
+  getDb().prepare("INSERT INTO usage(channel_id, ts, cost_usd, task_kind) VALUES(?, ?, ?, 'interactive')").run("C_BUDGET", new Date().toISOString(), 2);
+  // The exact error the budget stage throws once the month's limit is reached.
+  const refusal = await assertChannelBudget("C_BUDGET", channel.slug).then(() => null, (error) => error);
+  assert.equal(refusal?.code, "channel_spending_limit", "the limit is reached");
+  assert.equal(isDiagnosableRunError(refusal), false);
+
+  const posts = [];
+  const client = { chat: { postMessage: async (p) => { posts.push(p); return { ok: true }; }, getPermalink: async () => ({}) } };
+  await maybeDiagnoseRunError({ client, err: refusal, channelId: "C_BUDGET", slug: channel.slug, threadKey: "1790061060.061140", authorId: "U1" });
+  assert.deepEqual(posts, [], "a spending limit must not notify the dev channel");
+  await maybeDiagnoseRunError({ client, err: err("Claude exited with code 1", { processEnded: true }), channelId: "C_BUDGET", slug: channel.slug, threadKey: "1790061060.061141", authorId: "U1" });
+  assert.equal(posts.length, 1, "the refusal did not take the half-hour cooldown");
+});

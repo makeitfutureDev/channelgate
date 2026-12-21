@@ -257,3 +257,35 @@ test("the hook never rejects, and does nothing while no dev channel is configure
   } finally { console.warn = warn; }
   assert.equal(warned.length, 1);
 });
+
+// CAP-DIAGNOSIS-01: the error and its context in the card and the prompt are bounded and redacted.
+// A hidden secret's egress placeholder (src/util/redact.js) is the one secret shape every surface
+// knows without a run's value list.
+const PLACEHOLDER = `cgph_c${"a".repeat(32)}`;
+const hugeError = () => crash(`Claude exited with code 1: ${PLACEHOLDER} ${"x".repeat(50_000)} tail-marker`);
+
+test("the card hides a secret placeholder carried in the error", async () => {
+  resetDiagnosisState();
+  await devChannel("C_DEV_RED", "diag-dev-redact");
+  const client = slackClient(), { run } = recordedRun();
+  await diagnose({ client, err: crash(`Claude exited with code 1: token ${PLACEHOLDER} refused`), channelId: "C_FAIL_RED", slug: "failing-red", threadKey: "1790061060.061131", authorId: "U1", run });
+  const card = String(client.posts[0].text);
+  assert.ok(!card.includes(PLACEHOLDER), "no placeholder in the card");
+  assert.match(card, /token \[REDACTED\] refused/);
+});
+
+test("DEFECT (CAP-DIAGNOSIS-01): a 50 kB error is bounded in the card and the prompt, and the prompt hides a placeholder", { todo: "src/gateway/diagnosis.js:116-117 and :139 put err.message in whole; the prompt is not redacted" }, async () => {
+  resetDiagnosisState();
+  await devChannel("C_DEV_BIG", "diag-dev-bounded");
+  const client = slackClient(), { runs, run } = recordedRun();
+  await diagnose({ client, err: hugeError(), channelId: "C_FAIL_BIG", slug: "failing-big", threadKey: "1790061060.061132", authorId: "U1", run });
+  const card = String(client.posts[0].text);
+  const prompt = String(runs[0]?.text || "");
+  assert.equal(runs.length, 1, "the diagnosis ran");
+  const problems = [
+    card.length < 4_000 ? "" : `the card is ${card.length} characters`,
+    prompt.length < 10_000 ? "" : `the prompt is ${prompt.length} characters`,
+    prompt.includes(PLACEHOLDER) ? "the prompt carries the placeholder" : "",
+  ].filter(Boolean);
+  assert.deepEqual(problems, []);
+});
