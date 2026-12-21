@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { launchUpdate } from "../scripts/update-launcher.mjs";
 import path from "node:path";
@@ -1129,6 +1129,136 @@ test("the preflight refuses a new version whose floor the service's own Node.js 
     assert.equal(error.message, "the new version requires Node.js >= 24.22.3, but this gateway runs Node.js 24.22.2 (/home/op/.local/node/bin/node). Install Node.js 24.22.3 or newer, point the service at it, restart the gateway, then run the update again.");
     assert.deepEqual(fx.gitState(), before);
   } finally { fx.cleanup(); }
+});
+
+// The real preflight's own refusals, run through the transaction as `update.sh` runs it: nothing
+// after the preflight (snapshot, checkout, install, restart, restore) is reached and Git is untouched.
+async function transactionWithRealPreflight(fx, deps = {}) {
+  const calls = [];
+  const reserved = reserve(fx.root);
+  const record = (name) => async () => { calls.push(name); };
+  const state = await executeUpdateTransaction({
+    root: fx.root,
+    owner: reserved.owner,
+    ops: {
+      claim: record("claim"),
+      preflight: () => defaultPreflight({ root: fx.root, repoRoot: fx.repo }, {
+        ...fx.deps, nodeVersion: () => ({ version: "24.22.3", binary: "/opt/node/bin/node" }),
+        serviceNode: async () => ({ version: "24.22.3", binary: "/opt/node/bin/node" }), log: () => {}, ...deps,
+      }),
+      snapshot: record("snapshot"), checkout: record("checkout"), install: record("install"),
+      restart: record("restart"), restore: record("restore"),
+    },
+  });
+  return { state, calls };
+}
+
+test("the real preflight refuses a dirty tracked tree before any change", async () => {
+  const fx = await nodeFloorFixture(null);
+  try {
+    writeFileSync(path.join(fx.repo, "package-lock.json"), "{\"edited\":true}\n");
+    const before = fx.gitState();
+    assert.match(before.status, /^M package-lock\.json$/m, "a tracked file is modified (git status, trimmed)");
+    const { state, calls } = await transactionWithRealPreflight(fx);
+    assert.equal(state.result, "refused");
+    assert.equal(state.reason, "tracked worktree is dirty; commit or revert tracked changes before updating");
+    assert.deepEqual(calls, ["claim"]);
+    assert.deepEqual(fx.gitState(), before, "the edit, the revision and the branch are left as they were");
+    assert.equal(fx.gitState().head, fx.boot);
+  } finally { fx.cleanup(); }
+});
+
+test("the real preflight refuses when the disk has less free space than the update needs", async () => {
+  const fx = await nodeFloorFixture(null);
+  try {
+    const before = fx.gitState();
+    const { state, calls } = await transactionWithRealPreflight(fx, { free: () => 512 * 1024 ** 2 });
+    assert.equal(state.result, "refused");
+    assert.match(state.reason, /^insufficient disk space: need \d+\.\d GiB, have 0\.5 GiB$/);
+    assert.deepEqual(calls, ["claim"], "no snapshot or checkout");
+    assert.deepEqual(fx.gitState(), before);
+    const enough = await preflightWith(fx, { free: () => 1e15, nodeVersion: () => ({ version: "24.22.3", binary: "/opt/node/bin/node" }), serviceNode: async () => ({ version: "24.22.3", binary: "/opt/node/bin/node" }) });
+    assert.equal(enough.error, undefined, "the same checkout with room passes");
+  } finally { fx.cleanup(); }
+});
+
+test("the real preflight stops before any change when npm is not installed, naming it", async () => {
+  const fx = await nodeFloorFixture(null);
+  const { execFileSync } = await import("node:child_process");
+  const bin = tempDir("cg-update-runner-path-");
+  const savedPath = process.env.PATH;
+  try {
+    // A PATH that has git and nothing else the preflight runs.
+    const git = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    symlinkSync(git, path.join(bin, "git"));
+    process.env.PATH = bin;
+    const before = fx.gitState();
+    const { state, calls } = await transactionWithRealPreflight(fx);
+    process.env.PATH = savedPath;
+    assert.notEqual(state.result, "updated");
+    assert.equal(state.reason, "Update command npm couldn't start because its executable was not found.", "the missing tool is named");
+    assert.deepEqual(calls, ["claim"], "nothing after the preflight ran");
+    assert.deepEqual(fx.gitState(), before);
+  } finally {
+    process.env.PATH = savedPath;
+    rmSync(bin, { recursive: true, force: true });
+    fx.cleanup();
+  }
+});
+
+// CAP-UPDATE-PREFLIGHT-01 says a missing tool REFUSES. The preflight's tool probe
+// (scripts/update-runner.mjs:418-419, runCommand without allowFailure) throws a plain error, so
+// the transaction records result "failed" / phase "failed" instead of "refused".
+test("DEFECT (CAP-UPDATE-PREFLIGHT-01): a missing npm is recorded as a refusal, not a failure", { todo: "the tool probe's error is not a refusal (scripts/update-runner.mjs:418-419)" }, async () => {
+  const fx = await nodeFloorFixture(null);
+  const { execFileSync } = await import("node:child_process");
+  const bin = tempDir("cg-update-runner-path-");
+  const savedPath = process.env.PATH;
+  try {
+    symlinkSync(execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim(), path.join(bin, "git"));
+    process.env.PATH = bin;
+    const { state } = await transactionWithRealPreflight(fx);
+    process.env.PATH = savedPath;
+    assert.equal(state.result, "refused");
+    assert.equal(state.phase, "refused");
+  } finally {
+    process.env.PATH = savedPath;
+    rmSync(bin, { recursive: true, force: true });
+    fx.cleanup();
+  }
+});
+
+test("a high advisory at the audit phase rolls the installed candidate back", async () => {
+  const root = tempRoot();
+  const calls = [];
+  try {
+    const reserved = reserve(root);
+    let phaseAtAudit = "";
+    const state = await executeUpdateTransaction({
+      root,
+      owner: reserved.owner,
+      ops: {
+        claim: async () => calls.push("claim"),
+        preflight: async () => ({ oldRevision: "old", targetRevision: "new", previousInstanceId: "instance-old", requireTransports: ["slack"], service: { kind: "systemd" } }),
+        snapshot: async () => calls.push("snapshot"),
+        checkout: async () => calls.push("checkout"),
+        install: async ({ rollback }) => calls.push(rollback ? "install-old" : "install-new"),
+        audit: async () => { calls.push("audit"); phaseAtAudit = readUpdateState({ root }).phase; return { moderate: 3, high: 1, critical: 0 }; },
+        test: async () => calls.push("test"),
+        provision: async () => calls.push("provision"),
+        restart: async ({ rollback }) => calls.push(rollback ? "restart-old" : "restart-new"),
+        verify: async ({ expectedRevision }) => { calls.push(`verify-${expectedRevision}`); return { instanceId: `instance-${expectedRevision}`, revision: expectedRevision }; },
+        restore: async () => calls.push("restore"),
+      },
+    });
+    assert.equal(phaseAtAudit, "auditing");
+    assert.equal(state.result, "rolled_back", "rolled back, not refused: the candidate was already installed");
+    assert.equal(state.candidateError, "npm audit blocks candidate: 1 high, 0 critical");
+    assert.equal(state.runningRevision, "old");
+    assert.deepEqual(calls, ["claim", "snapshot", "checkout", "install-new", "audit", "restore", "install-old", "restart-old", "verify-old"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("a service whose ExecStart is not a direct node binary is not probed; the preflight continues and says so", async () => {
