@@ -123,7 +123,8 @@ export async function applyCardResult(event: ChatCardEvent, result: CardActionRe
   }
   const settled = result.final ? (await look.done?.(event, result, data)) === true : false;
   if (result.final && result.replace) {
-    if (look.repaintsItself || settled) return;
+    // A card no longer decidable (`gone`) was repainted by no decision: it is repainted here.
+    if ((look.repaintsItself && !result.gone) || settled) return;
     const replace = result.replace;
     const line = look.lineWhenSettled === true;
     const repaint = look.repaint ? () => look.repaint!(event, result, data)
@@ -135,7 +136,10 @@ export async function applyCardResult(event: ChatCardEvent, result: CardActionRe
       warn(error);
       const sent = privately(result.text);
       await (look.strictReply ? sent : Promise.resolve(sent).catch(() => {}));
+      return;
     }
+    // The clicker of a card no longer decidable is also told why, privately.
+    if (result.gone && result.reply) await Promise.resolve(privately(result.reply.text)).catch(() => {});
     return;
   }
   const card = look.answer?.(event, result, data);

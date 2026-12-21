@@ -10,6 +10,15 @@
 //                      in a thread it is deleted and the answer posted in the thread, see answerPrivately)
 //   open               views.open of the dialog, remembered by its view id
 //   form               the form again with its error: views.update of the dialog, or privately
+//   replace + reply    both: the card for everyone, then the line to the clicker (a card replaced
+//                      by a newer one, CardActionResult.gone)
+//
+// Slack refuses chat.update, chat.delete and chat.postEphemeral in a conversation the app is no
+// longer in, but still delivers a click on a message it posted there. Where one of those calls on a
+// non-ephemeral card fails and the click carried a response_url, the answer goes through it instead
+// (valid 30 minutes, membership or not): the repaint as replace_original, the removal as
+// delete_original, the private reply as an ephemeral with replace_original false. Once, and only
+// after the first choice failed; ephemeral cards keep their own path below.
 //
 // - Every click is acked first, inside Slack's 3 s, and only then decided.
 // - Identity is Bolt's signed body only: the clicker is body.user.id, the conversation
@@ -101,6 +110,9 @@ export interface SlackLookClick {
   data: Record<string, unknown>;
   // Opens this card's dialog for the clicker (renderUiDialog); false when no dialog could open.
   openDialog: (card: UiCard) => Promise<boolean>;
+  // Shows an answer the look worked out itself as every routed answer is shown (applySlackCardResult,
+  // with the click's response_url as its fallback).
+  apply: (result: CardActionResult) => Promise<unknown>;
 }
 /** A dialog's submission, as a look sees it: it acks the view itself. */
 export interface SlackLookSubmission {
@@ -119,8 +131,9 @@ export interface SlackCardLook {
   before?: (click: SlackLookClick) => Promise<boolean>;
   // The dialog submission's own checks. The values to route, or null: answered here.
   submit?: (submission: SlackLookSubmission) => Promise<Record<string, unknown> | null>;
-  // What follows the decision, in Slack's words (the decision repaints its own card).
-  after?: (result: CardActionResult, click: { client: SlackUiClient; envelope: SlackClickEnvelope }) => Promise<unknown>;
+  // What follows the decision, in Slack's words (the decision repaints its own card). `apply` shows
+  // the router's answer as a click without a look would (a card no longer decidable, say).
+  after?: (result: CardActionResult, click: { client: SlackUiClient; envelope: SlackClickEnvelope; apply: () => Promise<unknown> }) => Promise<unknown>;
 }
 const looks = new Map<string, SlackCardLook>();
 /** Registers (or, with null, removes) the Slack look of one card action. */
@@ -221,10 +234,19 @@ async function dropEphemeral(respond: Respond, log: (message: string) => void): 
   catch (error) { log(`[slack] card answer (delete) failed: ${(error as any)?.data?.error || (error as Error)?.message}`); return false; }
 }
 
+// The click's response_url, as the fallback of a Web API call Slack refused (the app is no longer in
+// the conversation: not_in_channel, channel_not_found). It works for 30 minutes after the click
+// whether or not the app is still a member. True when Slack accepted it.
+async function respondOnce(respond: Respond, message: Record<string, unknown>, what: string, log: (message: string) => void): Promise<boolean> {
+  try { await respond(message); return true; }
+  catch (error) { log(`[slack] card answer (${what} via response_url) failed: ${(error as any)?.data?.error || (error as Error)?.message}`); return false; }
+}
+
 // The clicker's private answer: from an ephemeral card it replaces that card (in a thread: deletes it
-// and posts the answer in its place); otherwise an ephemeral message. Ephemeral delivery can fail
-// (scope or membership quirks) and a dead-looking button is the bug, so an answer that is not a
-// refusal falls back to a visible thread reply naming the clicker.
+// and posts the answer in its place); otherwise an ephemeral message, and where Slack refuses that
+// (the app left the conversation) an ephemeral answer through the click's response_url. Ephemeral
+// delivery can fail (scope or membership quirks) and a dead-looking button is the bug, so an answer
+// that is not a refusal falls back to a visible thread reply naming the clicker.
 async function answerPrivately(client: SlackUiClient, envelope: SlackClickEnvelope, message: { text: string; blocks?: SlackBlock[] },
   { respond, denied = false, log }: { respond?: Respond; denied?: boolean; log: (message: string) => void }) {
   if (envelope.ephemeral && respond) {
@@ -240,6 +262,9 @@ async function answerPrivately(client: SlackUiClient, envelope: SlackClickEnvelo
       ...(envelope.threadTs ? { thread_ts: envelope.threadTs } : {}), ...message });
   } catch (error) {
     log(`[slack] card answer (ephemeral) failed: ${(error as any)?.data?.error || (error as Error)?.message}`);
+    // Slack refuses chat.postEphemeral where the app is no longer a member, but still delivers a
+    // click on a message it posted there, with a response_url that answers the clicker privately.
+    if (respond && !envelope.ephemeral && await respondOnce(respond, { response_type: "ephemeral", replace_original: false, ...message }, "ephemeral", log)) return;
     if (!denied && envelope.threadTs) {
       await client.chat.postMessage({ channel: envelope.channel, thread_ts: envelope.threadTs, text: `<@${envelope.userId}> ${message.text}` }).catch(() => {});
     }
@@ -276,9 +301,13 @@ export async function applySlackCardResult(client: SlackUiClient, envelope: Slac
   }
   if (result.final && result.remove) {
     // Closed: Slack's delete leaves nothing behind, so the card goes (the busy-thread card's Added to queue).
-    const failed = (error: unknown) => log(`[slack] card removal failed: ${(error as any)?.data?.error || (error as Error)?.message}`);
+    const failed = (error: unknown) => { log(`[slack] card removal failed: ${(error as any)?.data?.error || (error as Error)?.message}`); return false; };
     if (envelope.ephemeral && respond) await respond({ delete_original: true }).catch(failed);
-    else if (envelope.messageTs && client.chat.delete) await client.chat.delete({ channel: envelope.channel, ts: envelope.messageTs }).catch(failed);
+    else if (envelope.messageTs && client.chat.delete) {
+      const deleted = await client.chat.delete({ channel: envelope.channel, ts: envelope.messageTs }).then(() => true, failed);
+      // Refused where the app is no longer in the conversation: the click's response_url still deletes it.
+      if (!deleted && respond) await respondOnce(respond, { delete_original: true }, "delete", log);
+    }
     return;
   }
   if (result.final && result.replace) {
@@ -289,10 +318,17 @@ export async function applySlackCardResult(client: SlackUiClient, envelope: Slac
     } else if (envelope.ephemeral && respond) {
       await respond({ replace_original: true, response_type: "ephemeral", ...rendered })
         .catch((error) => log(`[slack] card repaint failed: ${(error as any)?.data?.error || (error as Error)?.message}`));
+      return;
     } else if (envelope.messageTs) {
-      await client.chat.update({ channel: envelope.channel, ts: envelope.messageTs, ...rendered })
-        .catch((error) => log(`[slack] card repaint failed: ${(error as any)?.data?.error || (error as Error)?.message}`));
+      const updated = await client.chat.update({ channel: envelope.channel, ts: envelope.messageTs, ...rendered })
+        .then(() => true, (error) => { log(`[slack] card repaint failed: ${(error as any)?.data?.error || (error as Error)?.message}`); return false; });
+      // Refused where the app is no longer in the conversation: the click's response_url still
+      // rewrites the clicked message for everyone.
+      if (!updated && respond) await respondOnce(respond, { replace_original: true, ...rendered }, "replace", log);
     }
+    // A settled card that also carries a private line (a card replaced by a newer one): the clicker
+    // is told as well. An ephemeral card's replacement above is already the clicker's own answer.
+    if (result.reply) return answerPrivately(client, envelope, privateMessage(result), { respond, denied: result.denied === true, log });
     return;
   }
   if (result.reply || !result.final) return answerPrivately(client, envelope, privateMessage(result), { respond, denied: result.denied === true, log });
@@ -345,13 +381,14 @@ export async function decideSlackClick(client: SlackUiClient, envelope: SlackCli
       dialogs.remember(text(opened?.view?.id), envelope, click.action);
       return true;
     };
-    if (look?.before && !(await look.before({ client, envelope, ref: text(click.data.r), data: click.data, openDialog }))) return;
+    const apply = (result: CardActionResult) => applySlackCardResult(client, envelope, result, { respond, triggerId, dialogs, log, now: options.now });
+    if (look?.before && !(await look.before({ client, envelope, ref: text(click.data.r), data: click.data, openDialog, apply }))) return;
     const result = await routeClick(client, click.action, envelope, click.data, click.values, options);
     if (look?.after) {
       if (result.failed) return answerPrivately(client, envelope, { text: CLICK_FAILED }, { respond, log });
-      return await look.after(result, { client, envelope });
+      return await look.after(result, { client, envelope, apply: () => apply(result) });
     }
-    return await applySlackCardResult(client, envelope, result, { respond, triggerId, dialogs, log, now: options.now });
+    return await apply(result);
   } catch (error) {
     log(`[slack] card click failed: ${(error as Error)?.message || error}`);
     return answerPrivately(client, envelope, { text: CLICK_FAILED }, { respond, log });
@@ -442,8 +479,9 @@ export async function decideSlackSubmission(client: SlackUiClient, envelope: Sla
   try {
     const result = await routeClick(client, click.action, envelope, click.data, click.values, options);
     if (result.failed) return answerPrivately(client, envelope, { text: CLICK_FAILED }, { log });
-    if (look?.after) return await look.after(result, { client, envelope });
-    return await applySlackCardResult(client, envelope, result, { dialogs: options.dialogs, log, now: options.now });
+    const apply = () => applySlackCardResult(client, envelope, result, { dialogs: options.dialogs, log, now: options.now });
+    if (look?.after) return await look.after(result, { client, envelope, apply });
+    return await apply();
   } catch (error) {
     log(`[slack] card dialog failed: ${(error as Error)?.message || error}`);
     return answerPrivately(client, envelope, { text: CLICK_FAILED }, { log });

@@ -17,7 +17,7 @@
 // carry (`q`/`e`, `h`, `q`, `id`, `id`, `a`) is read, so their buttons answer the same way. Either
 // way the action's pattern checks the value.
 import { getUser } from "../config/store.js";
-import { CLOSED_CARD_NOTICE, handlePlatformApproval } from "./approvals.ts";
+import { handlePlatformApproval } from "./approvals.ts";
 import { BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobStatus, backgroundStatusUi } from "./background-status.js";
 import { REMINDER_ACK_ACTION, REMINDER_ACK_REASONS, acknowledgeReminder, closeReminderCards } from "./reminder-acks.ts";
 import { QUEUE_ACTIONS, QUEUE_REF, answerQueueChoice, parseQueueRef, queueChoiceResult, rosterMembership } from "../platforms/queue-choice.ts";
@@ -127,8 +127,12 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
       const result = await approve({ id: click.ref, decision: input(click, "decision") as string, scope: input(click, "scope") as string,
         comment: input(click, "comment") as string, conversationId: click.conversationId, messageId: click.messageId, actorId: click.actorId });
       if (result.ok) return settled("Approval recorded", String(result.outcome || "Handled."));
-      // A card closed because the call waiting on it ended: repainted as closed, and the clicker told why.
-      if (result.error === CLOSED_CARD_NOTICE) return { ...settled("Approval closed", CLOSED_CARD_NOTICE), reply: { text: CLOSED_CARD_NOTICE, privately: true } };
+      // A card replaced by a newer one, or closed because the call waiting on it ended: the clicked
+      // card is rewritten to say so (its repaint at the time may not have reached it), and the
+      // clicker is told why.
+      if (result.gone && result.error) {
+        return { final: true, gone: true, text: result.error, replace: result.gone, reply: { text: result.error, privately: true } };
+      }
       // A refusal is the clicker's own: the card stays live for whoever may still decide it.
       const reason = String(result.error || "this request cannot be decided here.");
       return { final: false, denied: true, text: reason, reply: { text: `Approval unavailable: ${reason}`, privately: true } };
