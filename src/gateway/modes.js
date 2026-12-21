@@ -38,6 +38,13 @@ export const MODE_NOTES = Object.freeze({
 // block, whose worst case is held at its byte ceiling (test/folders-generator-paths.test.js).
 export const READ_ONLY_FILE_TOOLS = "List, search and read files with your own file listing, search and read tools, not a shell command "
   + "(which asks for approval here), and name a file in an additional folder by its full path.";
+// The same fact for a harness whose file tools ARE its shell (engine fact `readsFilesWithShell`):
+// its read-only sandbox refuses writes, not reads, so read-only commands run without approval.
+// Telling it "not a shell command" left it with no reader at all: a read-only review on it
+// answered that no permitted file reader was exposed and audited nothing it could not see.
+export const READ_ONLY_SHELL_READS = "List, search and read files with read-only shell commands: this attempt's read-only sandbox "
+  + "refuses writes, not reads, so they run without approval. Run nothing that writes or changes state, and name a file in an "
+  + "additional folder by its full path.";
 
 export function autoNote(on) {
   return on ? "tool requests are automatically approved for every authorized member" : "tools outside the mode allowlist require approval";

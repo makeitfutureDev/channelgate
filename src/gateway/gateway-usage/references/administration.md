@@ -190,6 +190,8 @@ connectors; in Admin mode it applies to non-admins while admins keep full contex
 Worker/Admin preserves these options. Choosing Read-only clears Auto; enabling Auto selects Worker.
 In Read-only, list, search and read files with your own file tools, not a shell command (a shell
 command asks for approval there), and name a file in an additional folder by its full path.
+Where your only file reader is your shell, run in a read-only sandbox that refuses writes but not
+reads, read with read-only shell commands instead; each attempt's access facts say which applies.
 These channel modes do not leave the container. The separate organization-admin-only Slack
 `/sudo` thread control described below deliberately does.
 **Who changes them:** a shared conversation's mode, Auto, Lean and network switch are an

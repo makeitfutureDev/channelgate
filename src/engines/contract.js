@@ -125,6 +125,14 @@ export function validateEngineAdapter(adapter) {
   if (adapter.licenseOnly !== undefined && typeof adapter.licenseOnly !== "boolean") {
     throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed licenseOnly fact`);
   }
+  // OPTIONAL: `readsFilesWithShell` true says the harness's own file tools ARE its shell: it lists,
+  // reads and searches with read-only commands (Codex in its read-only sandbox, where they run
+  // without approval), so the per-attempt posture facts tell it to read that way instead of
+  // steering it to separate file tools it does not have (gateway/runtime-access.js). Omitted reads
+  // as false: separate file tools, and a shell command in Read-only asks for approval.
+  if (adapter.readsFilesWithShell !== undefined && typeof adapter.readsFilesWithShell !== "boolean") {
+    throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed readsFilesWithShell fact`);
+  }
   // OPTIONAL: `supports.hostRuntime` false says the harness cannot run on the daemon's own host (a
   // `/sudo` thread); omitted reads as true, which is what every harness before it could do.
   if (adapter.supports?.hostRuntime !== undefined && typeof adapter.supports.hostRuntime !== "boolean") {

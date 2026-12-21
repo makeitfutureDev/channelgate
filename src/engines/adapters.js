@@ -357,6 +357,9 @@ const codex = validateEngineAdapter({
   // not reads, so listing, reading and searching (ls, cat, rg) run there without a card, in the
   // additional folders too. Its variants and licenses inherit this by spreading.
   nativeFileRead: true,
+  // ... and those commands ARE its file tools: it has no reader beside the shell, so a Read-only
+  // attempt is told to read with read-only commands (contract.js `readsFilesWithShell`).
+  readsFilesWithShell: true,
   efforts: ["none", "low", "medium", "high", "xhigh", "max", "ultra"], models: [
     // GPT-6.3 Astra (2026-12-11): OpenAI's model page lists low through max reasoning; live CLI
     // discovery replaces this fallback list when the signed-in account reports its own, minus the

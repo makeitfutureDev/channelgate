@@ -32,6 +32,7 @@ import { perplexityResearchPreamble } from "../perplexity-research.js";
 import { annotateProcessLimit } from "../process-limit.js";
 import { runtimeAccessPreamble } from "../runtime-access.js";
 import { channelMode } from "../modes.js";
+import { readsFilesWithShell } from "../../engines/registry.js";
 import { planInstructionsRefresh, recordInstructionsDigest } from "../session-instructions.ts";
 import type { InstructionsRefresh } from "../session-instructions.ts";
 import { runtimeIdentityPreamble } from "../runtime-identity.ts";
@@ -162,7 +163,12 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan, instruct
     + ctx.approvalDecisions.text
     + instructions.preamble
     + runtimeNote(turn, plan)
-    + runtimeAccessPreamble(plan.target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip, mode: channelMode(meta), autoMode: Boolean(meta.autoMode) })
+    + runtimeAccessPreamble(plan.target, {
+      clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip, mode: channelMode(meta), autoMode: Boolean(meta.autoMode),
+      // How THIS attempt's harness reads files, and whether the request is held read-only (the
+      // same two facts the posture stage held it by: a side question or a review intent).
+      shellReads: readsFilesWithShell(plan.engine), heldReadOnly: ctx.sideQuestion || Boolean(workIntent(ctx.chatInput)?.review),
+    })
     + (perplexityResearchPreamble as Untyped)(plan.target, { clean })
     + codeChannelPreamble(meta)
     + (plan.kind === "takeover" && plan.handOver ? handOverPreamble(plan.handOver) : "")

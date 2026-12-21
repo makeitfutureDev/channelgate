@@ -16,6 +16,9 @@ export const adapterFor = (engine) => engineRegistry.get(engine);
 export function requireAdapter(engine) { return engineRegistry.require(engine); }
 export function adapterOr(engine, fallbackId = "claude") { return adapterFor(engine) || requireAdapter(fallbackId); }
 export function engineSupports(engine, capability) { return Boolean(adapterFor(engine)?.supports?.[capability]); }
+// The harness reads files through its shell (contract.js `readsFilesWithShell`): an unknown
+// engine reads as false, the wording every harness got before the fact existed.
+export function readsFilesWithShell(engine) { return adapterFor(engine)?.readsFilesWithShell === true; }
 export function mintsOwnSessionId(engine) { return Boolean(adapterFor(engine)?.mintsOwnSessionId); }
 // A resumed session of this license keeps the instruction text it started with (contract.js
 // `resumeKeepsInstructions`): a changed instruction file must be told to it in the prompt.
