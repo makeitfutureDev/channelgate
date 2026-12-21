@@ -18712,7 +18712,17 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   still discovers the conversation's shared skills in `.agents/skills` natively (the CLI has no
   switch for it here); the reviewer's read-only sandbox and one-tool server leave a skill nothing
   to act with. A conversation that approves an enabled Claude Code is reviewed by Claude Code,
-  and is skipped (not moved to Codex) where Claude Code is not signed in. Memory activity is
+  and is skipped (not moved to Codex) where Claude Code is not signed in. The review prompt
+  reaches the engine as one command-line argument, which Linux refuses over 128 KiB, so the whole
+  prompt stays within 100,000 UTF-8 bytes whatever the memory's size (0.7.3, 2026-12-21): the
+  transcript keeps its 16,000-character tail, the topic-file list is bounded (the rest counted),
+  and the `MEMORY.md` index gets what they leave. An index that does not fit is shown in part
+  (`src/gateway/memory-review-index.ts`), in whole lines and their original order: the section
+  headings, the lines sharing the most words with the conversation, then the newest lines, every
+  omitted stretch marked and a first line saying how much is shown; the reviewer is told to add
+  only what the conversation newly established and replace only text it can see. The stored
+  memory is never cut. A start failure the operating system refuses for its length now says
+  "couldn't start because its command line was too long". Memory activity is
   measured: `memory_saved` (with a review flag), `memory_review`, `memory_review_error` audit
   events and usage rows with `task_kind = memory_review`. The review and the run audit events
   (`run_start`, `run_done`, `run_error`, and `unauthorized_message` for a refused message) are

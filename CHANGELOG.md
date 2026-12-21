@@ -2,6 +2,13 @@
 
 ## 0.7.3 — in development
 
+- Fixed: the background memory review failed with "couldn't start" in every conversation whose
+  `MEMORY.md` was larger than about 128 KB, because its prompt went to the engine as one
+  command-line argument and Linux refuses one that long. The prompt now stays within 100,000
+  bytes: a large memory index is shown in part (whole lines: the headings, the lines related to
+  the conversation and the newest ones), and the reviewer is told so. The saved memory is
+  unchanged. A start refused for a too-long command line now says so.
+
 - Changed: `search_channel_memory` finds what a conversation already knows on the first lookup.
   It returns one hit per saved fact or passage with its line, shows near matches (marked with
   the words they lack) instead of requiring every word in one file, folds case and accents,
