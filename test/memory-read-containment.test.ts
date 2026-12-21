@@ -1,7 +1,7 @@
 // Reads the daemon makes beneath an agent-writable work folder stay inside that folder even when a
 // PARENT component is a link. O_NOFOLLOW refuses a link only at the last component, so a channel's
 // agent that replaced its `memory` folder with a link to another conversation's folder used to get
-// that folder's files back from read_channel_memory, search_channel_memory, the FTS index and the
+// that folder's files back from read_channel_memory, search_channel_memory and the
 // session catalog. The same gap was open in the plugin copy of `.claude/agents` and of the
 // gateway-generated skills, in the Antigravity workspace guard's card previews, and `.driveignore`
 // was read through a link at its own name. The helpers in src/gateway/safe-fs.js check the
@@ -17,10 +17,8 @@ import { ensureTestEnv, tempDir } from "./helpers.js";
 
 ensureTestEnv();
 const safeFs: any = await import("../src/gateway/safe-fs.js");
-const { searchChannelMemory, readChannelMemorySource, rebuildMemoryIndex }: any = await import("../src/gateway/memory-search.js");
+const { searchChannelMemory, searchChannelRecall, readChannelMemorySource, memoryDocuments }: any = await import("../src/gateway/memory-search.ts");
 const { readMemorySnapshot, memorySnapshotPrefix }: any = await import("../src/gateway/channel-memory.js");
-const { getDb }: any = await import("../src/db/index.js");
-const { memoryFtsPresent }: any = await import("../src/db/fts.js");
 const { createRunGrantArtifacts }: any = await import("../src/gateway/run-grant-artifacts.js");
 const { createFakeRuntimeBackend, fakeTarget }: any = await import("./runtime-fake.js");
 const { buildDriveFilters }: any = await import("../src/gateway/drivesync.js");
@@ -105,25 +103,22 @@ test("an opened directory keeps naming the directory after its name is swapped f
 
 // ── Channel memory: the reproduction ────────────────────────────────────────────────────────
 
-test("a memory folder linked to another conversation: read, search, catalog and the FTS index return nothing from it", async () => {
+test("a memory folder linked to another conversation: read, search and catalog return nothing from it", async () => {
   const { cwd, other } = await twoFolders("cg-contain-memory-");
   await plantMemoryLink(cwd, other);
-  const slug = "contain-memory";
 
   assert.equal(await readChannelMemorySource(cwd, "memory/secret.md"), null);
   assert.equal(await readChannelMemorySource(cwd, "memory/MEMORY.md"), null);
   // The channel's own index is still served.
   assert.match(await readChannelMemorySource(cwd, "MEMORY.md"), /Our own fact/);
 
-  assert.deepEqual(await searchChannelMemory(cwd, slug, SECRET, 20), []);
-  const docs = await rebuildMemoryIndex(cwd, slug);
+  assert.deepEqual(await searchChannelMemory(cwd, SECRET, 20), []);
+  // The whole recall search (memory and the work folder's documents) finds nothing of it either.
+  const recall = await searchChannelRecall(cwd, SECRET, { limit: 20 });
+  assert.deepEqual([...recall.memory, ...recall.files], []);
+  const docs = await memoryDocuments(cwd);
   assert.deepEqual(docs.map((doc: any) => doc.source), ["MEMORY.md"]);
   assert.ok(!JSON.stringify(docs).includes(SECRET));
-  if (memoryFtsPresent(getDb())) {
-    const rows = getDb().prepare("SELECT source, body FROM channel_memory_fts WHERE channel_slug = ?").all(slug);
-    assert.deepEqual(rows.map((row: any) => row.source), ["MEMORY.md"]);
-    assert.ok(!JSON.stringify(rows).includes(SECRET));
-  }
 
   const snapshot = await readMemorySnapshot(cwd, {});
   assert.deepEqual(snapshot.topics, []);
@@ -134,9 +129,8 @@ test("a memory folder linked to another conversation: read, search, catalog and 
 
 test("the unchanged happy path: a real memory folder is read, searched and catalogued", async () => {
   const { cwd } = await twoFolders("cg-contain-happy-");
-  const slug = "contain-happy";
   assert.equal(await readChannelMemorySource(cwd, "memory/ours.md"), "Our own topic about deployments.\n");
-  const hits = await searchChannelMemory(cwd, slug, "deployments", 20);
+  const hits = await searchChannelMemory(cwd, "deployments", 20);
   assert.deepEqual(hits.map((hit: any) => hit.source).sort(), ["MEMORY.md", "memory/ours.md"]);
   assert.deepEqual((await readMemorySnapshot(cwd, {})).topics, ["ours"]);
   assert.match(await memorySnapshotPrefix(cwd, { memory: true }), /memory\/ours\.md/);
@@ -177,7 +171,7 @@ test("a memory folder swapped for a link during reads never yields the other fol
       const body = await readChannelMemorySource(cwd, "memory/ours.md").catch(() => null);
       if (body?.includes(SECRET)) leaks.push(`read ${n}`);
       if (n % 10 === 0) {
-        const hits = await searchChannelMemory(cwd, "contain-race", SECRET, 20).catch(() => []);
+        const hits = await searchChannelMemory(cwd, SECRET, 20).catch(() => []);
         if (hits.length) leaks.push(`search ${n}`);
         const snap = await readMemorySnapshot(cwd, {}).catch(() => ({ topics: [] }));
         if (snap.topics.includes("secret")) leaks.push(`catalog ${n}`);

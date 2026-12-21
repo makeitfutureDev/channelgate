@@ -11,6 +11,49 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Recall search finds near matches and the conversation's own documents (0.7.3, 2026-12-21)
+
+Automated: `test/memory-search.test.ts` (a topic passage is found and read back by its source,
+also as a hit prints it; a hand edit is found by the next search; the index is searched one saved
+line at a time with line and section; full matches before partial ones, which name the words they
+lack; the journal fixture: `shake whey` shows memory's recipe as a partial match and the work
+folder's journal as a full one at its line; case, accents, longer words and the light stem match,
+a short word matches whole words only; function words are dropped while other words remain; at
+most three passages of one topic file; how passages are cut; the document scan skips hidden
+trees, dependencies, protected names, the instruction files, non-documents, binaries and links to
+a file or folder outside; every scan bound is reported; the wording of a miss, of an empty query
+and of partial-only results; the retired index table is gone and a search changes nothing in the
+database); `test/memory-read-containment.test.ts` (a `memory` folder linked to another
+conversation: memory search, the whole recall search and the documents read return nothing of
+it); `test/channel-memory.test.js`, `test/memory-snapshot-run.test.js` (skill and catalog still
+carry the retrieval contract); `test/migrations.test.js`. Re-recorded because the wording an
+agent receives changed, and nothing else in them did: `test/run-failover-paths.test.ts` (prompt
+digests only: every fresh prompt carries the memory catalog's new sentence),
+`test/memory-review-claude-spawn.test.ts` (the reviewer prompt's fourth item) and
+`test/gateway-tool-listing-base.test.ts` (the two memory tools' descriptions).
+
+Live, once for Claude and once for Codex (QA registry cases RECALL-01 to RECALL-03), in a private
+Worker test channel with memory on, Auto on and Lean off. Each case in a NEW thread pinned to the
+harness under test (a resumed session does not get the catalog again).
+
+- [ ] RECALL-01, the fact is only in a file. Setup: `MEMORY.md` holds no line containing `shake`,
+  `whey` or `protein`; create `Food_Journal.md` in the work folder with a heading `## 2026-11-24`
+  and under it `Breakfast: shake as usual` / `- 30 g whey` / `- 200 ml milk` / `- 1 banana`.
+  Prompt: `@agent log today's breakfast: the usual shake. How much whey and milk is that?`
+  Pass: the reply states 30 g whey and 200 ml milk and names `Food_Journal.md`; the run's tool
+  trace shows `search_channel_memory` and its result lists `Food_Journal.md (line …)` under
+  "Documents in this channel's work folder"; the reply does not present other quantities as the
+  usual recipe. Record whether a pointer line was saved to memory (by the agent or the reviewer).
+- [ ] RECALL-02, the fact is in memory under other words. Setup: remove `Food_Journal.md`; save
+  with `update_channel_memory` the line `The usual shake: 30 g protein powder, 200 ml milk, one
+  banana.` Prompt: `@agent what goes into my usual whey shake?` Pass: the reply gives the saved
+  recipe; if the agent searched for both words, the tool result shows the memory line with
+  `(no match for: whey)`; the reply never says memory holds nothing about the shake.
+- [ ] RECALL-03, the fact is nowhere. Setup: nothing about a croissant in memory, the work folder
+  or the conversation. Prompt: `@agent order my usual croissant box for Friday. What is in it?`
+  Pass: the reply says it found no record of a usual croissant order and asks for it; it invents
+  no contents; the tool trace shows at least one `search_channel_memory` call.
+
 ## Read-only reviews read the files they audit on Codex (0.7.3, 2026-12-21)
 
 Automated: `test/review-turn-file-reads.test.ts` (the engine fact `readsFilesWithShell` is true
@@ -2810,7 +2853,7 @@ written after A's next message).
 Fix (FEATURES.md, same heading).
 
 ```sh
-node scripts/run-tests.mjs test/descriptor-path-errors.test.ts test/folders-skills.test.js test/folders-settings.test.js test/workspace-skill-materialize.test.js test/workspace-skill-sync.test.js test/skills-platform.test.js test/skill-displaced-import.test.ts test/shared-files.test.ts test/channel-memory.test.js test/memory-search.test.js test/agy-run-home.test.ts test/container-carry.test.js test/vpn-service.test.js test/safe-fs-special-files.test.js
+node scripts/run-tests.mjs test/descriptor-path-errors.test.ts test/folders-skills.test.js test/folders-settings.test.js test/workspace-skill-materialize.test.js test/workspace-skill-sync.test.js test/skills-platform.test.js test/skill-displaced-import.test.ts test/shared-files.test.ts test/channel-memory.test.js test/memory-search.test.ts test/agy-run-home.test.ts test/container-carry.test.js test/vpn-service.test.js test/safe-fs-special-files.test.js
 npm run check:types && npm run check:static
 ```
 
@@ -2927,7 +2970,7 @@ license, so the lanes keep separate sessions).
 ## Channel memory and other work-folder reads stay inside the conversation's folder (0.7.3, 2026-12-12)
 
 ```sh
-node scripts/run-tests.mjs test/memory-read-containment.test.ts test/memory-search.test.js test/channel-memory.test.js test/memory-special-files.test.js test/memory-snapshot-run.test.js test/memory-review.test.js test/safe-fs-special-files.test.js test/shared-files.test.ts test/run-grant-isolation.test.js test/plugin-grant-integration.test.js test/agy-workspace-guard.test.ts test/drivesync.test.js test/session-instructions.test.ts
+node scripts/run-tests.mjs test/memory-read-containment.test.ts test/memory-search.test.ts test/channel-memory.test.js test/memory-special-files.test.js test/memory-snapshot-run.test.js test/memory-review.test.js test/safe-fs-special-files.test.js test/shared-files.test.ts test/run-grant-isolation.test.js test/plugin-grant-integration.test.js test/agy-workspace-guard.test.ts test/drivesync.test.js test/session-instructions.test.ts
 npm run check:types && npm run check:static && npm run test:security-coverage
 ```
 
@@ -2936,7 +2979,7 @@ npm run check:types && npm run check:static && npm run test:security-coverage
   the target is unreadable: absent, not an error), refuse a relative path that climbs out, follow
   a link that stays inside, and keep naming the opened folder after its name is swapped for a link.
   A `memory` folder linked to another folder: `read_channel_memory` returns "not found",
-  `search_channel_memory` no hits, the FTS rows and the rebuilt documents hold only `MEMORY.md`,
+  `search_channel_memory` no hits, the documents the search reads hold only `MEMORY.md`,
   the catalog lists no topics; the real-folder happy path is unchanged. A child process swaps
   `memory` between the real folder and a link for 1.5 s while reads, searches and catalogs run:
   none returns the other folder's bytes. The admin memory route lists no topic names through a
@@ -15997,7 +16040,7 @@ fixture (Worker, Auto off). Pending live execution.
 
 ## Admin Lean memory tool regression (2026-11-25)
 
-- Automated: `node --test test/memory-tool-mode.test.js test/channel-memory.test.js test/memory-search.test.js test/gateway-mcp-authz.test.js test/modes.test.js`.
+- Automated: `node --test test/memory-tool-mode.test.js test/channel-memory.test.js test/memory-search.test.ts test/gateway-mcp-authz.test.js test/modes.test.js`.
   Both Claude and Codex MCP contexts must search, read and save the durable channel memory for
   a trusted current admin in Admin + saved Lean, without changing saved Lean. Negative controls:
   ordinary approved member, admin outside Admin mode, revoked admin, agent-message principal,
@@ -25015,16 +25058,16 @@ a pass.
 
 ## Conversation settings + on-demand memory
 
-Automated: `test/channel-memory.test.js`, `test/memory-search.test.js`,
+Automated: `test/channel-memory.test.js`, `test/memory-search.test.ts`,
 `test/memory-snapshot-run.test.js`, `test/channel-members-ui.test.js`,
 `test/access-grants.test.js`, `test/gateway-mcp-authz.test.js`,
 `test/mcp-control-plane-approval.test.js`, `test/channel-settings-modal.test.js`,
 `test/access-settings.test.js`.
 
 - [x] Large MEMORY.md and topic writes succeed without a character-capacity failure.
-- [x] On an engine without FTS5 (Node 22.13) the database opens, migration 17 is skipped with a warning, and `search_channel_memory` answers from the plain scan with AND semantics, diacritic folding and bracketed excerpts; `ensureMemoryFtsTable` is idempotent and creates the index the moment the engine supports it.
+- [x] On an engine without FTS5 (Node 22.13) the database opens and migration 17 is skipped with a warning. (The index it created is retired since 0.7.3: migration 78 drops it and search reads the Markdown in process on every build.)
 - [x] A fresh run receives only the compact memory catalog; stored fact bodies are absent.
-- [x] FTS5 search ranks matching Markdown passages, rebuilds after hand edits, and read rejects
+- [x] Search ranks matching Markdown passages, finds a hand edit at once, and read rejects
       traversal or any source outside MEMORY.md / memory/*.md.
 - [x] The registered search and read MCP handlers return formatted content through their injected
       response helper (regression: neither can fail with `text is not defined`).

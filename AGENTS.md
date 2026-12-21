@@ -114,11 +114,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   after their own authority check).
 - `src/db/` — `index.js` (the one lazy `node:sqlite` connection: WAL, `busy_timeout`,
   `foreign_keys`, migrations on open, the one-time legacy JSON import behind `_meta` flags),
-  `migrations.js` (versioned on `PRAGMA user_version`, currently 77 — append, never edit), the
+  `migrations.js` (versioned on `PRAGMA user_version`, currently 78 — append, never edit), the
   data rewrites a numbered migration calls (`*-migration.ts`; `retired-tool-cards-migration.ts` is
   the one-time pass that translates or closes approval cards saved under a retired gateway tool
-  name and removes "approve forever" grants of one), `import-legacy.js`, `fts.js` (the optional
-  FTS5 `channel_memory_fts` index; without FTS5 memory search degrades to a scan).
+  name and removes "approve forever" grants of one), `import-legacy.js`, `fts.js` (only what
+  migration 17 needs: the memory search index it created is retired, dropped by migration 78).
 - `src/gateway/run.ts` — the run orchestrator, the heart of a turn and its typed entry:
   `runMessage(request: TurnRequest)` (`turn-request.ts`). It keeps the ORDER of a turn's steps;
   the steps themselves are typed modules beside it. `src/gateway/run.js` is the logic-free door
@@ -338,11 +338,16 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   receive is judged on its organization and channel tiers only, never on the author's own. The
   catalog's own MCP endpoint (`POST /mcp/skills`, `src/web/skills-mcp.js`) and its
   access tokens sit outside the admin session.
-- `src/gateway/channel-memory.js` + `memory-search.js` + `memory-review.js` — channel memory:
+- `src/gateway/channel-memory.js` + `memory-search.ts` + `memory-review.js` — channel memory:
   `MEMORY.md` + `memory/<topic>.md` are the UNCAPPED, portable source of truth (I/O bounds only),
   written atomically in batches behind `update_channel_memory`; a fresh session gets a **catalog**
   prepended (fact and topic counts, topic file names — never the contents) and retrieves on demand
-  via `search_channel_memory` (FTS5-backed when available) and `read_channel_memory`; the
+  via `search_channel_memory` and `read_channel_memory`. The search keeps no index: it reads the
+  Markdown on every call and ranks it in process, one hit per saved line or topic passage, full
+  matches before partial ones (`recall-text.ts`: query words, passages, matching, ranking and the
+  answer's wording, a miss's next steps included), and scans the work folder's text documents
+  beside memory (`channel-file-search.ts`: contained on opened descriptors, links never followed,
+  bounded, a reached bound reported). The
   post-reply background reviewer is the engine contract's restricted utility turn in the same
   gated folder (`CG_TOOLSET=memory-review`, origin `memory_review`, only the save tool exposed,
   a fresh session on ONE fixed review model per harness, never the thread's session): a
@@ -915,7 +920,7 @@ through the control MCP.
   dashboard data (`usage`, `usage_components`, `usage_requests`, `usage_repair_batches`,
   `events` — typed, indexed columns for day/week/month/channel/user rollups); system telemetry
   (`system_health_resources`, `system_health_storage`, `system_health_hardware`, `system_health_changes`); plus `_meta`
-  (key/value, created at open) and the optional FTS5 `channel_memory_fts`. Config-shaped rows
+  (key/value, created at open). Config-shaped rows
   (`channel_meta`, `users`, `bg_jobs`) keep their full record in a JSON `data` blob so every field
   survives without a migration; `dead-fields.js` strips retired fields on write.
 

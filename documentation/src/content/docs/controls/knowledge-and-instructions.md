@@ -42,12 +42,12 @@ Search request-relevant persistent memory in this conversation.
 
 | Argument | Required | Meaning and default |
 | --- | --- | --- |
-| `query` | Yes | Search terms. |
+| `query` | Yes | One to three distinctive words. Case and accents are folded; a word also matches longer words that begin with it. |
 | `limit` | No | Integer 1–20; default 8. |
 
 **Authority and scope:** Current conversation, memory enabled. No cross-conversation search.
 
-**Result:** Ranked source paths and excerpts using FTS5 when available, otherwise a bounded document scan.
+**Result:** One line per saved fact or topic passage, with its source and line. Passages holding every word rank first; partial matches follow, marked with the words they lack. Matching text documents of the work folder (journals, notes, tables) are listed separately. A miss names what to try next.
 
 **Restrictions:** Retrieve only relevant sources. Disabled memory returns a diagnostic rather than loading files.
 

@@ -132,6 +132,7 @@ export function buildMemoryReviewPrompt({ snapshot, transcript, channelName = ""
     `1. Corrections and preferences — how the people here want things done, phrased, formatted, delivered (highest value: they stop people repeating themselves).\n` +
     `2. Stable decisions — names, owners, accounts, and chosen tools.\n` +
     `3. Stable environment facts — ids, paths, accounts, conventions, gotchas that cost effort to rediscover.\n` +
+    `4. Where a recurring fact lives — when the conversation had to look something up that people refer to as known ("as usual", "the usual one": a recipe, a price, a template) in a file of the folder or an earlier thread, save one line naming that place and using the words people say for it, in each language they use.\n` +
     `Sections available for add: ${MEMORY_SECTIONS.join(" | ")}.\n` +
     `Scope: reusable procedures belong in skills; changes to an automation belong in its schedule instructions; channel-wide behavior belongs in channel instructions. ` +
     `Do not rephrase these as preferences to save them in memory, including rules already saved or proposed elsewhere. This reviewer can only save facts; for those instructions, choose "Nothing to save." instead.\n` +

@@ -910,7 +910,7 @@ export function createChannelsRouter({
   });
 
   // ── Channel memory (MEMORY.md index + memory/ topic files) ──────────────────
-  // Markdown is the source of truth; SQLite FTS is a derived cache rebuilt on search. The UI
+  // Markdown is the source of truth and the only thing memory search reads. The UI
   // edits MEMORY.md directly and lists topic files. Storage is uncapped; prompt recall is not.
   router.get("/channels/:channelId/memory", async (req, res, next) => {
     try {

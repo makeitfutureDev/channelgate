@@ -11,7 +11,7 @@ import { getChannelMeta } from "../../config/store.js";
 import { effectiveWorkDir, updateChannelInstructions } from "../../gateway/folders.js";
 import { authorModeMeta } from "../../gateway/modes.js";
 import { memoryEnabled, applyMemoryOperations, MEMORY_SECTIONS } from "../../gateway/channel-memory.js";
-import { searchChannelMemory, readChannelMemorySource } from "../../gateway/memory-search.js";
+import { searchChannelRecall, recallText, readChannelMemorySource } from "../../gateway/memory-search.ts";
 import { logEvent } from "../../util/logger.js";
 // Every connection change below rewrites the channel's policy, so every successful one leaves an
 // audit row naming the chat author who made it (config/channel-audit.js).
@@ -537,7 +537,10 @@ export function registerMemoryReadTools(server, ctx) {
   server.registerTool(
     "search_channel_memory",
     audience("everyone", {
-      description: "Search THIS channel's uncapped persistent memory. Use request-relevant terms; returns ranked source paths and excerpts without loading the whole memory library.",
+      description:
+        "Search what THIS channel already knows: its persistent memory (every saved fact and topic passage) and the text documents kept in its work folder (journals, notes, tables). " +
+        "Pass one to three distinctive words, not a sentence. Passages holding every word rank first; partial matches follow, marked with the words they lack. " +
+        "Search before answering from an estimate something this channel may have established (“as usual”, “like last time”, a recurring recipe, price, account or procedure).",
       inputSchema: { query: z.string(), limit: z.number().int().min(1).max(20).optional() },
     }),
     async ({ query, limit }) => {
@@ -545,9 +548,7 @@ export function registerMemoryReadTools(server, ctx) {
       const meta = await memoryToolMeta(ctx);
       if (!memoryEnabled(meta)) return text("Channel memory is disabled here.");
       try {
-        const hits = await searchChannelMemory(effectiveWorkDir(slug, meta), slug, query, limit);
-        if (!hits.length) return text(`No channel memory matched “${String(query).slice(0, 120)}”.`);
-        return text(hits.map((hit) => `• ${hit.source} — ${hit.excerpt}`).join("\n"));
+        return text(recallText(await searchChannelRecall(effectiveWorkDir(slug, meta), query, { limit }), query));
       } catch (error) {
         return text(`Couldn't search channel memory: ${error.message}`);
       }
@@ -556,7 +557,7 @@ export function registerMemoryReadTools(server, ctx) {
   server.registerTool(
     "read_channel_memory",
     audience("everyone", {
-      description: "Read one source returned by search_channel_memory. Accepts MEMORY.md or memory/<topic>.md; never use it to load every source preemptively.",
+      description: "Read one memory source returned by search_channel_memory. Accepts MEMORY.md or memory/<topic>.md; never use it to load every source preemptively. A document of the work folder that the search returned is opened with your own file tools, not with this one.",
       inputSchema: { source: z.string() },
     }),
     async ({ source }) => {

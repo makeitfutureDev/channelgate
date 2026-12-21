@@ -84,10 +84,6 @@
       "kind": "value",
       "reason": "durable approval kind (src/gateway/approval-requests.js)"
     },
-    "channel_memory_fts": {
-      "kind": "value",
-      "reason": "optional FTS5 memory index table, created only where FTS5 exists (src/db/fts.js)"
-    },
     "channel_meta": {
       "kind": "table",
       "reason": "a gateway.db table the schema and store descriptions name"
