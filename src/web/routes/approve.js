@@ -325,9 +325,10 @@ export function createApprovalLinkRouter({
     // Still open (a form to correct, an answer that could not be queued yet, a click already being
     // handled): the same person gets a fresh link to the card as it stands now, since this one is spent.
     const again = await route.open(claims.id);
+    const mintedAt = now(); // one reading for the lifetime and the mint, so the link never outlives the card's record
     const fresh = again && again.requesterId === requesterId ? buildCardLinks({
       baseUrl: approvalLinkBase({ capabilities: connector.capabilities, requester: requesterId }), platform: claims.scope, ref: claims.id,
-      requester: requesterId, choices: [{ action: claims.action, label: button.label }], ttlMs: cardLinkTtl(again.expiresAt || 0, now()) })[0] : null;
+      requester: requesterId, choices: [{ action: claims.action, label: button.label }], now: mintedAt, ttlMs: cardLinkTtl(again.expiresAt || 0, mintedAt) })[0] : null;
     if (!fresh) return page(res, 409, "Card link", cardLinkDoneBody({ title: "Not applied", text: why, ok: false }));
     return cardPage(res, { ...claims, expiresAt: fresh.expiresAt }, { ...resolved, target: again }, fresh.token, why);
   };
