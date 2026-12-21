@@ -50,8 +50,8 @@ test("the description keeps every statement of the three tools and names the cha
     const { description } = ((await client.listTools()).tools as { name: string; description: string }[]).find((candidate) => candidate.name === "gateway_guide")!;
     assert.match(description, /^The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system\. Its built-in default ships with the gateway/);
     assert.doesNotMatch(description, /Slack operating manual|operate the gateway in Slack/);
-    assert.match(description, /^- `get`: Show the guide\. With no `file`, lists its files and flags whether the active version is the built-in default or a customized override\. Pass `file` \(e\.g\. "SKILL\.md" or "references\/reminders\.md"\) to read that file's current content\.$/m);
-    assert.match(description, /^- `update`: ADMIN ONLY\. Customize the guide\. Replaces one file's content in the override overlay on top of the built-in default; it propagates to every channel on the next message\. `file` is the path within the skill — "SKILL\.md" \(the always-on overview; default\) or "references\/<name>\.md" \(a reference page; creating a new reference name is allowed\)\. `content` is the full new Markdown for that file\. Keep it GENERAL \(how to operate the gateway in chat\) — org-specific facts belong in channel memory\/instructions\. An admin approves the change on a card before the file is written\. Use action `reset` to restore the built-in default\.$/m);
+    assert.match(description, /^- `get`: Show the guide\. With no `file`, lists its files, says which are admin-saved and flags a saved page older than the shipped one or naming a retired tool\. Pass `file` \(e\.g\. "SKILL\.md" or "references\/reminders\.md"\) to read that file's raw text, placeholders kept\.$/m);
+    assert.match(description, /^- `update`: ADMIN ONLY\. Customize the guide: replaces one file's content in the override overlay; it applies in every channel on the next message\. `file` is the path within the skill — "SKILL\.md" \(the always-on overview; default\) or "references\/<name>\.md" \(a reference page; a new name is allowed\)\. `content` is the full new Markdown, built from the text `get` file:… returns \(keep its placeholders such as \{\{PLATFORM\}\}\), never from the folder's copy\. Keep it GENERAL \(how to operate the gateway in chat\) — org-specific facts belong in channel memory\/instructions\. An admin approves it on a card before the file is written\. `reset` restores the built-in default\.$/m);
     assert.match(description, /^- `reset`: ADMIN ONLY\. Restore the guide to its built-in default \(the version shipped in the repo\)\. Pass `file` \(e\.g\. "SKILL\.md" or "references\/reminders\.md"\) to reset just that file; omit `file` to drop ALL customizations and restore the entire guide\. Takes effect in every channel on the next message\.$/m);
     assert.doesNotMatch(description, /Replaces:/, "the description names no older tool");
   });
@@ -82,6 +82,7 @@ test("an admin's update waits for an admin's card; applied, get shows the overri
     const [card] = approvals;
     assert.deepEqual([card.toolName, card.requiredTier, card.durableAction.tool], ["gateway_guide", "admin", "gateway_guide"]);
     assert.match(String(card.toolInput?.details || ""), /Overwrite gateway-usage guide file references\/guide-tool-test\.md for EVERY channel\./);
+    assert.doesNotMatch(String(card.toolInput?.details || ""), /has lost/, "a page the shipped manual does not have gets no placeholder warning");
     assert.deepEqual(card.durableAction.args, { action: "update", file: FILE, content: "# Guide tool test\n\nGeneral text." });
     assert.equal(await overridden(FILE), false, "nothing is written before the click");
 
@@ -89,6 +90,7 @@ test("an admin's update waits for an admin's card; applied, get shows the overri
     const applied = await server.invokeApproved(card.durableAction.tool, card.durableAction.args);
     assert.equal(applied.ok, true);
     assert.match(applied.text, /Updated the gateway-usage guide file `references\/guide-tool-test\.md`.*Restore the built-in default with gateway_guide action `reset`/s);
+    assert.doesNotMatch(applied.text, /has lost/);
     assert.equal(await overridden(FILE), true);
     const read = bodyText(await client.callTool({ name: "gateway_guide", arguments: { action: "get", file: FILE } }));
     assert.match(read, /^📄 references\/guide-tool-test\.md \(customized override\):\n\n# Guide tool test/);
@@ -118,5 +120,95 @@ test("a call by each older name, on every chat system, is refused with gateway_g
       }, { handlers: { approval: (body: unknown) => { approvals.push(body); return { pending: true }; } } });
       assert.deepEqual(approvals, [], `${place.platform}: no card`);
     }
+  }
+});
+
+// ── The folder copy is not the source of truth (0.7.3, 2026-12-21) ─────────────────────────────
+// A conversation's folder holds a GENERATED copy of the manual: overrides applied and the
+// placeholders ({{PLATFORM}} …) filled in for its chat system. The tool says so where every caller
+// reads it, `get` file:… answers the raw page, and an `update` whose text lost a placeholder the
+// shipped page holds is warned about on the card and in the answer — never refused.
+const REMINDERS = "references/reminders.md";
+const { readFile } = await import("node:fs/promises");
+const path = await import("node:path");
+const { defaultGuideDir } = await import("../src/gateway/guide.js");
+const { retiredMentionsWarning } = await import("../src/mcp/tool-names.ts");
+const { guidePlaceholdersIn, lostGuidePlaceholders, lostPlaceholderWarning } = await import("../src/gateway/guide-placeholders.ts");
+const shippedReminders = () => readFile(path.join(defaultGuideDir(), REMINDERS), "utf8");
+
+test("the tool text says the folder copy is generated and sends customized/out-of-date/broken questions and new page text to `get`", async () => {
+  for (const place of places) {
+    for (const authorId of [LISTING_ADMIN, LISTING_MEMBER]) {
+      await withGatewayClient({ ...place.channel, authorId }, async (client) => {
+        const { description } = ((await client.listTools()).tools as { name: string; description: string }[]).find((candidate) => candidate.name === "gateway_guide")!;
+        const header = description.split("\nActions:")[0];
+        assert.match(header, /copy in a conversation's folder is GENERATED \(overrides applied, placeholders such as \{\{PLATFORM\}\} replaced with that chat system's name\)/, `${place.platform} / ${authorId}`);
+        assert.match(header, /shows neither which pages an admin saved nor whether one is out of date or broken/);
+        assert.match(header, /answer whether the manual is customized, out of date or broken with `get`, never from the folder's files/);
+        assert.match(description, /raw text, placeholders kept/);
+        if (authorId === LISTING_ADMIN) assert.match(description, /built from the text `get` file:… returns \(keep its placeholders such as \{\{PLATFORM\}\}\), never from the folder's copy/);
+      });
+    }
+  }
+});
+
+test("get with a file answers the raw page: placeholders kept, and the answer says to keep them", async () => {
+  const shipped = await shippedReminders();
+  assert.ok(shipped.includes("{{PLATFORM}}"), "the fixture page holds a placeholder");
+  const r = await readGatewayGuide({ file: REMINDERS }) as { content: string; placeholders: string[] };
+  assert.equal(r.content, shipped, "readGatewayGuide returns the page's bytes, nothing substituted");
+  assert.deepEqual(r.placeholders, ["{{PLATFORM}}"]);
+  for (const place of places) {
+    await withGatewayClient({ ...place.channel, authorId: LISTING_MEMBER }, async (client) => {
+      const read = bodyText(await client.callTool({ name: "gateway_guide", arguments: { action: "get", file: REMINDERS } }));
+      assert.match(read, /^📄 references\/reminders\.md \(built-in default\):\nRaw page: each conversation's folder copy has `\{\{PLATFORM\}\}` filled in for its chat system; keep it in a new text of this page\.\n/, place.platform);
+      assert.ok(read.endsWith(shipped), `${place.platform}: the page itself follows, unsubstituted`);
+    });
+  }
+  assert.deepEqual(((await readGatewayGuide({ file: "references/approvals.md" })) as { placeholders: string[] }).placeholders, ["{{PLATFORM}}"]);
+});
+
+test("the placeholder helpers: what a page holds, what a new text lost, and the warning's words", () => {
+  assert.deepEqual(guidePlaceholdersIn("a {{PLATFORM}} b {{PLATFORM_ID}} c {{CONTAINER_ACCESS}}"), ["{{PLATFORM}}", "{{PLATFORM_ID}}", "{{CONTAINER_ACCESS}}"]);
+  assert.deepEqual(lostGuidePlaceholders("x {{PLATFORM}} {{PLATFORM_ID}}", "x {{PLATFORM_ID}}"), ["{{PLATFORM}}"], "{{PLATFORM_ID}} does not count as {{PLATFORM}}");
+  assert.deepEqual(lostGuidePlaceholders("x {{PLATFORM}}", "x {{PLATFORM}} y"), []);
+  assert.deepEqual(lostGuidePlaceholders(null, "anything"), [], "no shipped page: nothing lost");
+  assert.equal(lostPlaceholderWarning([], REMINDERS), "");
+  assert.equal(lostPlaceholderWarning(["{{PLATFORM}}"], REMINDERS),
+    "⚠️ The new text of `references/reminders.md` has lost `{{PLATFORM}}`, which the shipped page uses: the gateway fills it in for each chat system, " +
+    "so without it the saved page reads the same on every chat system. The page text from gateway_guide action `get` file:\"references/reminders.md\" keeps it.");
+  assert.match(lostPlaceholderWarning(["{{PLATFORM}}", "{{PLATFORM_ID}}"], "SKILL.md"), /has lost `\{\{PLATFORM\}\}` and `\{\{PLATFORM_ID\}\}`.*fills them in.*without them.*keeps them\./);
+});
+
+test("an update that lost a shipped placeholder is warned about on the card and in the answer, saved all the same; one that keeps it is not", async () => {
+  const shipped = await shippedReminders();
+  // What a page built from a Slack folder's copy looks like: the placeholder filled in, a line
+  // added — and an older tool name, whose own warning must stay as it was.
+  const fromFolder = `${shipped.replaceAll("{{PLATFORM}}", "Slack")}\nAsk create_schedule for a one-time reminder.\n`;
+  const fromGet = `${shipped}\nOne more general line.\n`;
+  const approvals: any[] = [];
+  try {
+    await withGatewayClient({ ...places[0].channel, authorId: LISTING_ADMIN }, async (client, server) => {
+      await client.callTool({ name: "gateway_guide", arguments: { action: "update", file: REMINDERS, content: fromFolder } });
+      const lostCard = String(approvals.at(-1)?.toolInput?.details || "");
+      assert.match(lostCard, /^Overwrite gateway-usage guide file references\/reminders\.md for EVERY channel\.\n⚠️ The new text of `references\/reminders\.md` has lost `\{\{PLATFORM\}\}`, which the shipped page uses: .*reads the same on every chat system\. The page text from gateway_guide action `get` file:"references\/reminders\.md" keeps it\.$/s);
+      assert.equal(await overridden(REMINDERS), false, "nothing is written before the click");
+      const applied = await server.invokeApproved("gateway_guide", approvals.at(-1).durableAction.args);
+      assert.equal(applied.ok, true);
+      assert.match(applied.text, /^✅ Updated the gateway-usage guide file `references\/reminders\.md`\./, "the save is not blocked");
+      assert.ok(applied.text.includes(lostPlaceholderWarning(["{{PLATFORM}}"], REMINDERS)), "the answer carries the placeholder warning");
+      assert.ok(applied.text.includes(retiredMentionsWarning(["create_schedule"], "This saved page")), "the retired-tool warning is unchanged beside it");
+      assert.equal(((await readGatewayGuide({ file: REMINDERS })) as { content: string }).content, fromFolder, "saved as sent, nothing rewritten");
+
+      await client.callTool({ name: "gateway_guide", arguments: { action: "update", file: REMINDERS, content: fromGet } });
+      const keptCard = String(approvals.at(-1)?.toolInput?.details || "");
+      assert.equal(keptCard, "Overwrite gateway-usage guide file references/reminders.md for EVERY channel.");
+      const keptAnswer = await server.invokeApproved("gateway_guide", approvals.at(-1).durableAction.args);
+      assert.equal(keptAnswer.ok, true);
+      assert.doesNotMatch(keptAnswer.text, /has lost|refused since/);
+    }, { handlers: { approval: (body: any) => { approvals.push(body); return { pending: true, approvalId: `guide-ph-${approvals.length}` }; } } });
+    assert.equal(approvals.length, 2, "one card per update");
+  } finally {
+    await resetGatewayGuide({ file: REMINDERS });
   }
 });

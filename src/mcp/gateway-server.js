@@ -74,6 +74,8 @@ import { platformOr } from "../platforms/registry.js";
 import { register as registerThreadForks } from "./tools/thread-forks.js";
 import { prepareThreadForkApproval, describeThreadForks } from "../gateway/thread-fork-approvals.js";
 import { prepareInstructionApproval } from "../gateway/instruction-approvals.js";
+import { guideLostPlaceholders, validGuideFile } from "../gateway/guide.js";
+import { lostPlaceholderWarning } from "../gateway/guide-placeholders.ts";
 import { buildControlPlaneAction, describeControlPlaneTier } from "../gateway/control-plane-approvals.js";
 import { CREDENTIAL_NOTICE_IPC } from "../gateway/credential-tools.ts";
 import { APP_CONNECTIONS_IPC } from "../gateway/app-connection-tools.ts";
@@ -827,10 +829,16 @@ export function buildControlPlane(ctx) {
     // `compare` only reads (a diff of shipped manual text and the saved page every turn already
     // receives). `keep` changes no page anywhere — it records that an admin reviewed a saved page
     // against today's shipped one, so it stops being flagged — and is an admin's, automatic like `reset`.
+    // An `update` whose text lost a placeholder the shipped page holds (a page built from a
+    // folder's filled-in copy) says so on the card, before the click; it is never refused.
     ["gateway_guide", gateByAction({
       get: { authz: "any", details: AUTOMATIC },
       compare: { authz: "any", details: AUTOMATIC },
-      update: { authz: "admin", details: ({ file }) => `Overwrite gateway-usage guide file ${file || "SKILL.md"} for EVERY channel.` },
+      update: { authz: "admin", details: async ({ file, content }) => {
+        const page = validGuideFile(file || "SKILL.md") || file || "SKILL.md";
+        const lost = lostPlaceholderWarning(await guideLostPlaceholders({ file: page, content }), page);
+        return `Overwrite gateway-usage guide file ${file || "SKILL.md"} for EVERY channel.${lost ? `\n${lost}` : ""}`;
+      } },
       reset: { authz: "admin", details: AUTOMATIC },
       keep: { authz: "admin", details: AUTOMATIC },
     })],

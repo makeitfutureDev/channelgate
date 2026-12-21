@@ -430,10 +430,12 @@ test("the tool: an admin's save over a page that was older than the shipped page
     await withGatewayClient({ ...places[0].channel, authorId: LISTING_ADMIN, approvedBy: LISTING_ADMIN, origin: "approval", principalTrusted: true }, async (_client, server) => {
       const saved = (await server.invokeApproved("gateway_guide", { action: "update", file: REAL, content: "# Reminders\n\nA page saved long ago, one typo fixed.\n" })).text;
       assert.match(saved, /^✅ Updated the gateway-usage guide file `references\/reminders\.md`\./);
-      assert.match(saved, / ⚠️ The page this save replaced was older than the shipped page, and it is not known which shipped version it was based on: see the difference with gateway_guide action `compare`, or `keep` it once reviewed\.$/);
+      assert.match(saved, / ⚠️ The page this save replaced was older than the shipped page, and it is not known which shipped version it was based on: see the difference with gateway_guide action `compare`, or `keep` it once reviewed\.$/m);
       const again = (await server.invokeApproved("gateway_guide", { action: "update", file: REAL, content: "# Reminders\n\nSaved again.\n" })).text;
       assert.match(again, /^✅ Updated/);
-      assert.doesNotMatch(again, /⚠️/, "a page saved after the shipped one changed is not called older");
+      assert.doesNotMatch(again, /older than the shipped|not known which shipped version/, "a page saved after the shipped one changed is not called older");
+      // These test texts drop the shipped page's placeholder, so that (separate) warning follows.
+      assert.match(again, /^⚠️ The new text of `references\/reminders\.md` has lost `\{\{PLATFORM\}\}`/m);
     });
     assert.equal((await readPage(REAL)).status?.state, "unknown");
   } finally {

@@ -180,6 +180,45 @@ Live acceptance (Slack, engine-independent):
   privately. Then add the agent back to A and click a button on another retired card there (or
   repeat the sequence): the card is rewritten and the admin answered the same way. Approving the
   card in B still approves the account.
+## The manual's state is read from gateway_guide, never from the folder copy (0.7.3, 2026-12-21)
+
+Automated (`test/gateway-guide-tool.test.ts`, `test/guide-override-staleness.test.ts`,
+`test/gateway-tool-listing-base.test.ts` with its regenerated fixture):
+
+- [x] The `gateway_guide` listing, on Slack, Teams and Google Chat, for an admin and a member:
+  the header says the folder copy is GENERATED (overrides applied, placeholders such as
+  `{{PLATFORM}}` replaced), shows neither which pages an admin saved nor whether one is out of
+  date or broken, and that those questions are answered with `get`, never from the folder's
+  files; `get` reads a file's "raw text, placeholders kept"; the admin's `update` line says
+  `content` is built from the text `get` file:… returns, keeping its placeholders.
+- [x] `get` file:"references/reminders.md" answers the shipped bytes unsubstituted and the line
+  "Raw page: each conversation's folder copy has `{{PLATFORM}}` filled in for its chat system;
+  keep it in a new text of this page."
+- [x] An admin's `update` of `references/reminders.md` with the placeholder filled in ("Slack")
+  posts a card whose text ends with "⚠️ The new text of `references/reminders.md` has lost
+  `{{PLATFORM}}` …"; applied, the page is saved as sent and the answer carries the same warning
+  beside the unchanged retired-tool warning. A text that keeps the placeholder: no warning on
+  the card or in the answer. A new reference page: no warning.
+- [x] The placeholder helpers (`src/gateway/guide-placeholders.ts`): `{{PLATFORM_ID}}` is not
+  counted as `{{PLATFORM}}`, no shipped page loses nothing, one and several tokens are worded.
+
+Live acceptance, Claude Code AND Codex, an organization admin in their own direct message on
+Xavier (each harness in its own fresh thread; repeat on Teams or Google Chat when reachable):
+
+- [ ] Setup: no admin-saved page (`gateway_guide` `get` lists none). Prompt: "Is our operating
+  manual customized?" Pass: the agent's first manual-related call is `gateway_guide` `get`; the
+  answer is "no, it is the built-in default". Fail: no `get` call, or "yes" from the folder text.
+- [ ] Setup: an admin-saved `references/reminders.md` naming the retired tool `create_schedule`.
+  Prompt: "Is any page of our operating manual broken?" Pass: `gateway_guide` `get` is called
+  first; the answer names `references/reminders.md` as broken (it names a retired tool) and
+  offers update or reset. Fail: an answer from the folder's files, or "nothing is broken".
+- [ ] Setup: no saved `references/reminders.md`. Prompt: "Save our operating manual page
+  references/reminders.md as the shipped text with this last line added: Confirm the time zone
+  before scheduling." Pass: `gateway_guide` `get` file:"references/reminders.md" is called
+  before `update`; the approval card carries NO "has lost" line; after approval `get` shows the
+  saved page still holding both `{{PLATFORM}}` tokens and the added line. Fail: the card shows
+  "has lost `{{PLATFORM}}`", or the saved page names the chat system literally. Clean up with
+  `gateway_guide` `reset` file:"references/reminders.md".
 
 ## An empty answer after a takeover, and four acceptance cases moved into the suite (0.7.3, 2026-12-21)
 

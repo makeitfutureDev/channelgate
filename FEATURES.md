@@ -3392,6 +3392,34 @@ are tool answers and log lines, not engine behaviour).
   `code_channel`; the Teams fixture thread lists `ask_questions`, which an SSH session never gets).
   → TEST-PLAN: Saved texts that name a renamed tool are flagged.
 
+## The manual's state is read from `gateway_guide`, never from the folder copy (0.7.3, 2026-12-21)
+
+A conversation's folder holds a GENERATED copy of the chat operating manual: admin overrides are
+already applied and the placeholders (`{{PLATFORM}}`, `{{PLATFORM_ID}}`, `{{CONTAINER_ACCESS}}`,
+`{{RENAMED_TOOLS}}`) already filled in for that chat system, so it shows neither which pages an
+admin saved nor whether one is out of date or broken, and a page rebuilt from it hard-codes one
+chat system's name. Same on Slack, Microsoft Teams and Google Chat, for Claude Code and Codex.
+
+- **Tool text:** the `gateway_guide` header (every caller) says the folder copy is generated and
+  that whether the manual is customized, out of date or broken is answered with `get`, never from
+  the folder's files; `update`'s `content` is built from the text `get` file:… returns, keeping
+  its placeholders, never from the folder's copy.
+- **`get` with a `file`** answers the raw page (it always did: nothing is substituted), and now
+  says under the title which placeholders the page holds and that a new text keeps them.
+- **Manual:** `SKILL.md`'s administration row also routes "is this guide customized, out of date
+  or broken?" and says the guide's state and raw pages come from `gateway_guide` `get`;
+  `references/administration.md` ("This guide (admin)") carries both rules. The manual names
+  placeholders in words, since a literal token in a guide page would itself be filled in.
+- **Placeholder warning on `update`** (`src/gateway/guide-placeholders.ts`): when the shipped
+  page of that file holds a placeholder the new text does not, the admin's approval card (the
+  card model's preview text, `gateByAction` `details`) and the answer after the save carry
+  "⚠️ The new text of `<file>` has lost `{{PLATFORM}}`, which the shipped page uses: the gateway
+  fills it in for each chat system, so without it the saved page reads the same on every chat
+  system. The page text from gateway_guide action `get` file:"<file>" keeps it." The save is
+  never blocked or rewritten; a page the shipped manual does not have gets no warning; the
+  retired-tool warning is unchanged beside it.
+  → TEST-PLAN: The manual's state is read from gateway_guide, never from the folder copy.
+
 ## Admin-saved manual pages that fall behind the shipped manual are flagged (0.7.3, 2026-12-07)
 
 Owner decision 17: an admin's override of a page of the chat operating manual (`gateway_guide`

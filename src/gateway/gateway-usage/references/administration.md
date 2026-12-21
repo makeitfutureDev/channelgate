@@ -805,14 +805,20 @@ matters (`docs/RELEASE-CHECKLIST.md` tracks that). Then stop and ask.
 This whole usage guide (the `gateway-usage` skill) can be customized live and restored to the
 built-in default at any time. The default ships in the repo (in git); overrides are applied on
 top and propagate to every channel on its next message.
-- `gateway_guide` action `get` — show the guide's files and whether the active version is the
-  built-in default or a customized override. Pass `file` to read one file (e.g. `SKILL.md`,
-  `references/reminders.md`).
+- **The copy in this folder cannot answer questions about the guide.** It is generated: admin
+  overrides already applied, placeholders (names in double curly braces) already filled in with
+  this chat system's name and facts. Whether the guide is customized, out of date or broken:
+  `gateway_guide` `get`, never these files.
+- `gateway_guide` action `get` — show the guide's files, which are admin-saved and which saved
+  pages are flagged. Pass `file` to read one file's raw text (e.g. `SKILL.md`,
+  `references/reminders.md`), placeholders kept.
 - `gateway_guide` action `update` (admin) — replace a guide file's content. `file` is the path
   within the skill (default `SKILL.md`; references are `references/<name>.md`, one chat system's
-  own page `platforms/<id>/<name>.md`), `content` is the new Markdown. An admin approves it on a
-  card; it takes effect on the next message in every channel. A saved page that names a retired
-  gateway tool is answered with a warning naming the tools to replace.
+  own page `platforms/<id>/<name>.md`), `content` is the new Markdown — built from the text `get`
+  `file` returns, keeping its placeholders, never from this folder's copy. An admin approves it on
+  a card; it takes effect on the next message in every channel. A saved page that names a retired
+  gateway tool is answered with a warning naming the tools to replace; one that lost a placeholder
+  the shipped page has is warned about on the card and in the answer (saved all the same).
 - `gateway_guide` action `reset` (admin) — restore the built-in default. Pass `file` to reset just
   one file, or omit it to restore the entire guide.
 - **Stale pages.** Each admin-saved page records the shipped page it was based on. When the shipped
