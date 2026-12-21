@@ -102,6 +102,37 @@ test("strict (the new-install default): an unruled secret is withheld from the c
   assert.match(promptOf(call), /Withheld by the gateway's strict egress setting[^\n]*: RAW_THING_PASSWORD \[readable by kind \(not pinned\)\]\./);
 });
 
+test("codex, strict: an unruled readable secret and a path-shaped one are withheld from the Codex engine too", async () => {
+  const { secretExposure } = await import("../src/gateway/egress/catalog-rules.js");
+  const REAL_PATH = "/qa-only/cdx09/dummy";
+  // A name that says nothing, with a path for a value and no hosts: readable by its value.
+  assert.deepEqual(secretExposure("RAW_THING", { provider: "local", value: REAL_PATH }), { exposure: "readable", reason: "value" });
+  assert.equal(secretExposure("RAW_THING", { provider: "local", value: "opaque-value-1234" }).exposure, "hidden", "the same name with an opaque value is not");
+  saveSettings({ engine: "codex", defaultCodexModel: "gpt-6.2-sol", engineFallback: false,
+    engineEnabled: { claude: true, codex: true }, agentMemory: false, memoryReviewEvery: 0, composioMode: "personal",
+    containerClaudeOauthToken: SETUP_TOKEN, containerEgressSecretsStrict: true });
+  const channelId = "C_EGRUN_STRICT_CODEX";
+  const authorId = "U_EGRUN_STRICT_CODEX";
+  await setUser(authorId, { name: "Egress strict codex", approved: true });
+  const channel = await upsertChannelEntry(channelId, { name: "egrun-strict-codex", type: "channel" });
+  await saveChannelMeta(channel.slug, { channelId, type: "channel", engine: "codex", memory: false, cleanMode: false, allowNetwork: false,
+    env: { GITHUB_TOKEN: { provider: "local", value: REAL_GH }, RAW_THING_PASSWORD: { provider: "local", value: REAL_RAW },
+      RAW_THING: { provider: "local", value: REAL_PATH } } });
+  const start = backend.calls.spawn.length;
+  await runMessage({ channelId, authorId, threadKey: "egrun-strict-codex.1", origin: "slack_foreground", preferCold: true, text: "status?" });
+  const call = backend.calls.spawn.slice(start).find(promptOf);
+  assert.ok(call, "the engine was spawned");
+  assert.equal(path.basename(String(call.cmd)), "codex");
+  assert.match(call.env.GITHUB_TOKEN, /^cgph_c[a-z2-7]{32}$/, "a ruled secret is still its placeholder");
+  assert.equal(call.env.RAW_THING_PASSWORD, undefined, "the unruled secret is withheld, not raw");
+  assert.equal(call.env.RAW_THING, undefined, "the path-shaped one too");
+  assert.ok(!JSON.stringify(call.env).includes(REAL_RAW) && !JSON.stringify(call.env).includes(REAL_PATH));
+  const prompt = promptOf(call);
+  assert.match(prompt, /Withheld by the gateway's strict egress setting[^\n]*RAW_THING_PASSWORD \[readable by kind \(not pinned\)\]/);
+  assert.match(prompt, /Withheld by the gateway's strict egress setting[^\n]*RAW_THING \[readable by kind \(not pinned\)\]/);
+  assert.ok(!prompt.includes(REAL_RAW) && !prompt.includes(REAL_PATH), "no value is printed");
+});
+
 
 for (const engine of ["claude", "codex"]) {
   test(`${engine}: readable URLs survive runMessage streaming and final output`, async () => {
