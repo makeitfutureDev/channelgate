@@ -2,6 +2,13 @@
 
 ## 0.7.3 — in development
 
+- Fixed: every time the agent was removed from a Slack channel, Slack's own notice about it
+  ("You have been removed from #…", written into the agent's Slackbot conversation) was treated
+  as a message from a person who is not allowed: it left an `unauthorized_message` audit row and
+  a failed handler in the log, because the agent cannot post a refusal there. Messages from
+  Slack's system account are now ignored, and a refusal Slack will not let the agent post is one
+  log line instead of a failed handler.
+
 - Fixed: on Codex, `/doctor instructions`, `/doctor prompt-audit`, `/doctor fix`, `/plan` and
   `/learn` said they could not read the workspace and audited only what was pasted into the
   prompt, missing stale paths and duplicated rules. Read-only attempts on Codex are now told to
