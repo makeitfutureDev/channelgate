@@ -36,7 +36,7 @@ const { getApprovalLinkToken } = await load("../src/gateway/approval-link-tokens
 const { readEvents } = await load("../src/util/logger.js");
 const { createApprovalLinkRouter } = await load("../src/web/routes/approve.js");
 const { mintApprovalLinkToken, verifyApprovalLinkToken, buildCardLinks } = await load("../src/web/approval-links.js");
-const { CARD_LINK_ACTIONS, cardAllowsLinks, planFor, cardLinkRoute, addCardLinkRoute, cardLinksAvailable } = await load("../src/platforms/ui-plan.ts");
+const { CARD_LINK_ACTIONS, cardAllowsLinks, planFor, cardLinkRoute, addCardLinkRoute, cardLinksAvailable, sendCardLinks } = await load("../src/platforms/ui-plan.ts");
 const { uiActionButton, uiCard, uiLinkButton, uiTextField } = await load("../src/platforms/ui-intent.ts");
 const { QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION } = await load("../src/platforms/question-forms.ts");
 const { HARNESS_SWITCH_ACTION, HARNESS_RETRY_ACTION, harnessSwitchChoices } = await load("../src/platforms/harness-switch-choice.ts");
@@ -363,6 +363,31 @@ test("Google Chat over Pub/Sub: the harness-switch ask goes to the sender as lin
   // Over the endpoint connection the card is clickable again.
   connector.capabilities = HTTP;
   assert.equal(controls.available(), true);
+});
+
+// The lifetime and the mint read ONE clock. Read twice, a link expired later than its record by the
+// milliseconds between the two readings (seen as a rare failure of the test above on a loaded
+// machine). Here every clock reading is 7 ms after the one before.
+test("no card link outlives its record, however far the clock moves while the links are minted", async (t) => {
+  const dms: any[] = [];
+  const connector: any = { platform: "googlechat", capabilities: PUBSUB, openDm: realOpenDm,
+    async post(payload: any) { dms.push(payload); return { messageId: "spaces/DM1/messages/m1" }; } };
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => (clock += 7);
+  t.after(() => { Date.now = realNow; });
+  const recordExpiresAt = clock + 15 * 60 * 1000;
+  const sent = await sendCardLinks(connector, { platform: "googlechat", conversationId: "gchat:spaces/CLK1", threadKey: "spaces/CLK1/threads/t",
+    ref: `clock-${randomUUID()}`, requester: "users/9201", expiresAt: recordExpiresAt, title: "Harness choice",
+    choices: [{ action: HARNESS_SWITCH_ACTION, label: "Switch" }, { action: HARNESS_RETRY_ACTION, label: "Retry" }] });
+  Date.now = realNow;
+  assert.equal(sent, 2);
+  const links = linksIn(dms[0].text);
+  assert.equal(links.length, 2);
+  for (const link of links) {
+    const expiresAt = verifyApprovalLinkToken(tokenOf(link.url)).claims.expiresAt;
+    assert.ok(expiresAt <= recordExpiresAt, `the link expires ${expiresAt - recordExpiresAt} ms after its record`);
+  }
 });
 
 test("Google Chat over Pub/Sub: a queued message keeps the plain line, and its sender gets Steer and Cancel as single-use links", async (t) => {

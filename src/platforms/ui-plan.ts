@@ -43,7 +43,7 @@ import type { UiActionButton, UiCard } from "./ui-intent.ts";
 // The JavaScript helpers as this module calls them (their parameters are inferred from defaults).
 type CardLink = { action: string; label: string; url: string; token: string; expiresAt: number };
 const approvalLinkBase = linkBase as unknown as (options: { capabilities?: unknown; requester?: string }) => string;
-const mintCardLinks = buildCardLinks as unknown as (options: { baseUrl: string; platform: string; ref: string; requester: string; choices: { action: string; label: string }[]; ttlMs?: number }) => CardLink[];
+const mintCardLinks = buildCardLinks as unknown as (options: { baseUrl: string; platform: string; ref: string; requester: string; choices: { action: string; label: string }[]; now?: number; ttlMs?: number }) => CardLink[];
 const linksMessage = approvalLinksMessage as unknown as (options: { toolName: string; links: CardLink[]; expiresAt: number; native: boolean }) => string;
 const privately = postPrivately as unknown as (target: unknown, message: { conversationId: string; threadKey: string; userId: string; text: string }) => Promise<unknown>;
 
@@ -143,8 +143,11 @@ export async function sendCardLinks(connector: LinkConnector, { platform, conver
   choices: { action: string; label: string }[];
 }): Promise<number> {
   if (!cardLinksAvailable(connector.capabilities) || !(recipient || requester)) return 0;
+  // ONE clock reading for the lifetime and for the mint: read twice, a link outlives its record by
+  // the milliseconds between the two.
+  const now = Date.now();
   const links = mintCardLinks({ baseUrl: approvalLinkBase({ capabilities: connector.capabilities, requester }), platform, ref, requester,
-    choices: choices.filter((choice) => CARD_LINK_ACTIONS.includes(choice.action)), ttlMs: cardLinkTtl(expiresAt) });
+    choices: choices.filter((choice) => CARD_LINK_ACTIONS.includes(choice.action)), now, ttlMs: cardLinkTtl(expiresAt, now) });
   if (!links.length) return 0;
   const text = linksMessage({ toolName: title, links, expiresAt: links[0].expiresAt, native: false });
   const sent = await privately(connector, { conversationId, threadKey, userId: recipient || requester, text }).catch(() => null);
