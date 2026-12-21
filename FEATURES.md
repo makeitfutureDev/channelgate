@@ -1,5 +1,33 @@
 # ChannelGate — Features
 
+## Browser sessions do not outlive a container restart (0.7.3, 2026-12-21)
+
+The image's `agent-browser` records each browser session's daemon (`<session>.pid`, `.sock`,
+`.lock`, `.version` and a few more) in the conversation's persistent HOME volume, under
+`~/.agent-browser/namespaces/<namespace>/run/`. A container restart — the process-slot reclaim, an
+idle stop and start, a recreation after an image or configuration change — ends every daemon but
+left those files behind, and because process ids start again from 1 in the new container, a
+stale `.pid` could name a live, unrelated process: `agent-browser session list` then reported a
+dead session as open, and the agent contradicted the gateway's own "the container was restarted"
+note.
+
+- **Cleared on every container start.** `cg-init` (`containers/bin/cg-init`, which runs on every
+  create and start before anything else) removes the non-directory entries of every namespace's
+  `run/` folder. Nothing else in HOME is touched: saved browser state
+  (`namespaces/<namespace>/state`), the user config, profiles and downloads stay, and so does any
+  folder inside `run/`. A link anywhere on the way (`.agent-browser`, `namespaces`, a namespace,
+  `run`) is never followed; a link inside `run/` is removed as a link. A failure is one line on
+  the container's stderr and never fails the start. Same for the admin and project lanes (each
+  has its own HOME volume) and for the proxy and legacy bridge egress modes.
+- **Limit:** only the namespaced run folders are cleared. `agent-browser` run without a namespace
+  (by hand in an SSH session, which sets none) keeps its run files directly in `~/.agent-browser`
+  beside its config, and those are left alone.
+- **Deployment:** the change is in `containers/`, so the image digest moves and the next update
+  rebuilds the channel image (no spec bump: the image contract is unchanged); each container picks
+  it up when it is next recreated.
+
+→ TEST-PLAN: Browser sessions do not outlive a container restart (0.7.3, 2026-12-21).
+
 ## Recall search finds near matches and the conversation's own documents (0.7.3, 2026-12-21)
 
 A person asked for "the usual shake" and the agent estimated one: its memory search for two
@@ -12002,6 +12030,9 @@ and aborts the same way, and the agent cannot run `kill` to help itself.
 - **A background job recovered after a daemon restart is leased again.** "Is anyone else inside?"
   is asked of leases, and the recovered job's lease died with the old daemon; without one, a
   rebuild or a reclaim would have seen an empty container and ended the job.
+- **Since 2026-12-21 a reclaim also forgets the browser sessions it ended:** `cg-init` clears
+  `agent-browser`'s stale run files at every start (see "Browser sessions do not outlive a
+  container restart").
 
 → TEST-PLAN: Container process limit (2026-11-19).
 

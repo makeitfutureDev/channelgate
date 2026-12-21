@@ -621,6 +621,149 @@ test("cg-init removes a pre-relay Codex login (one with a refresh token) under t
   }
 });
 
+// Run ONLY cg-init's agent-browser block, re-pointed at a scratch HOME, under /bin/sh (dash on the
+// image's Debian base). Followed by a marker so a test sees that the start would go on to exec.
+function runBrowserRunStateBlock(home) {
+  const init = readFileSync(path.join(repoRoot, "containers", "bin", "cg-init"), "utf8");
+  const marker = "AB_NAMESPACES=/home/agent/.agent-browser/namespaces";
+  const start = init.indexOf(marker);
+  const end = init.indexOf("\nfi\n", start) + 4;
+  assert.ok(start > 0 && end > start, "the block exists");
+  const block = init.slice(start, end).replace(marker, `AB_NAMESPACES=${path.join(home, ".agent-browser", "namespaces")}`);
+  return spawnSync("/bin/sh", ["-c", `${block}\necho started`], { env: { PATH: process.env.PATH }, encoding: "utf8" });
+}
+
+test("cg-init clears agent-browser's dead daemon run-state on every start, and nothing else", () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "cg-init-browser-"));
+  const ab = path.join(home, ".agent-browser");
+  const run = path.join(ab, "namespaces", "cg-slack-qa", "run");
+  const other = path.join(ab, "namespaces", "picked-by-hand", "run");
+  try {
+    mkdirSync(run, { recursive: true });
+    mkdirSync(other, { recursive: true });
+    mkdirSync(path.join(ab, "namespaces", "cg-slack-qa", "state", "sessions"), { recursive: true });
+    const stale = [];
+    for (const session of ["p1", "p2"]) {
+      for (const suffix of ["pid", "sock", "lock", "version", "engine", "config", "target", "stream"]) {
+        const file = path.join(run, `${session}.${suffix}`);
+        writeFileSync(file, suffix === "pid" ? "276\n" : "x");
+        stale.push(file);
+      }
+    }
+    writeFileSync(path.join(run, ".hidden-lock"), "x");
+    stale.push(path.join(run, ".hidden-lock"));
+    writeFileSync(path.join(other, "default.pid"), "1\n");
+    stale.push(path.join(other, "default.pid"));
+    // What must stay: saved state, the user config, a namespace's other folders, a folder in run/.
+    const kept = [
+      path.join(ab, "namespaces", "cg-slack-qa", "state", "sessions", "site.json"),
+      path.join(ab, "config.json"),
+      path.join(home, "notes.pid"),
+    ];
+    for (const file of kept) writeFileSync(file, "{}");
+    mkdirSync(path.join(run, "a-folder"));
+    writeFileSync(path.join(run, "a-folder", "inside.pid"), "1");
+    kept.push(path.join(run, "a-folder", "inside.pid"));
+
+    const result = runBrowserRunStateBlock(home);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), "started");
+    assert.equal(result.stderr, "");
+    for (const file of stale) assert.ok(!existsSync(file), `${path.relative(home, file)} is a dead daemon's and is removed`);
+    for (const file of kept) assert.ok(existsSync(file), `${path.relative(home, file)} is kept`);
+    assert.ok(existsSync(run), "the run directory itself stays");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("cg-init's agent-browser cleanup is a no-op on a HOME without it", () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "cg-init-browser-"));
+  try {
+    let result = runBrowserRunStateBlock(home);
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout.trim(), "started");
+    assert.equal(result.stderr, "");
+    mkdirSync(path.join(home, ".agent-browser", "namespaces", "empty", "run"), { recursive: true });
+    mkdirSync(path.join(home, ".agent-browser", "namespaces", "no-run"), { recursive: true });
+    result = runBrowserRunStateBlock(home);
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout.trim(), "started");
+    assert.equal(result.stderr, "");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("cg-init's agent-browser cleanup never follows a link out of the run directory", () => {
+  // The HOME volume is the agent's to write: any component on the way may be a planted link.
+  const root = mkdtempSync(path.join(os.tmpdir(), "cg-init-browser-"));
+  const outside = path.join(root, "outside");
+  const outsideRun = path.join(outside, "ns", "run");
+  const outsideFile = path.join(outsideRun, "p1.pid");
+  const reset = () => {
+    mkdirSync(outsideRun, { recursive: true });
+    writeFileSync(outsideFile, "1\n");
+  };
+  const plant = (name, build) => {
+    const home = path.join(root, name);
+    mkdirSync(home, { recursive: true });
+    build(path.join(home, ".agent-browser"));
+    return home;
+  };
+  try {
+    const cases = {
+      // ~/.agent-browser itself is a link
+      "agent-browser-link": plant("a", (ab) => symlinkSync(outside, ab)),
+      // ~/.agent-browser/namespaces is a link
+      "namespaces-link": plant("b", (ab) => { mkdirSync(ab); symlinkSync(outside, path.join(ab, "namespaces")); }),
+      // one namespace is a link
+      "namespace-link": plant("c", (ab) => { mkdirSync(path.join(ab, "namespaces"), { recursive: true }); symlinkSync(path.join(outside, "ns"), path.join(ab, "namespaces", "ns")); }),
+      // the run directory is a link
+      "run-link": plant("d", (ab) => { mkdirSync(path.join(ab, "namespaces", "ns"), { recursive: true }); symlinkSync(outsideRun, path.join(ab, "namespaces", "ns", "run")); }),
+    };
+    for (const [label, home] of Object.entries(cases)) {
+      reset();
+      const result = runBrowserRunStateBlock(home);
+      assert.equal(result.status, 0, label);
+      assert.equal(result.stdout.trim(), "started", label);
+      assert.ok(existsSync(outsideFile), `${label}: the file the link reaches is untouched`);
+    }
+
+    // A link INSIDE a real run directory is removed as a node; what it points at stays.
+    reset();
+    const home = plant("e", (ab) => mkdirSync(path.join(ab, "namespaces", "ns", "run"), { recursive: true }));
+    const runDir = path.join(home, ".agent-browser", "namespaces", "ns", "run");
+    symlinkSync(outsideFile, path.join(runDir, "p9.pid"));
+    symlinkSync(outsideRun, path.join(runDir, "p9.dir"));
+    symlinkSync(path.join(outside, "missing"), path.join(runDir, "p9.dangling"));
+    const result = runBrowserRunStateBlock(home);
+    assert.equal(result.status, 0);
+    assert.deepEqual(readdirSync(runDir), [], "every link node is gone");
+    assert.ok(existsSync(outsideFile), "the file a link pointed at stays");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("cg-init's agent-browser cleanup failing is one line on stderr, never a failed start", { skip: process.getuid?.() === 0 ? "root ignores directory permissions" : false }, () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "cg-init-browser-"));
+  const run = path.join(home, ".agent-browser", "namespaces", "ns", "run");
+  try {
+    mkdirSync(run, { recursive: true });
+    writeFileSync(path.join(run, "p1.pid"), "1\n");
+    writeFileSync(path.join(run, "p1.sock"), "");
+    chmodSync(run, 0o555);
+    const result = runBrowserRunStateBlock(home);
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout.trim(), "started", "the start goes on");
+    assert.equal(result.stderr.trim(), "cg-init: could not clear 2 stale agent-browser run file(s)");
+  } finally {
+    chmodSync(run, 0o755);
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 
 test("fresh HOME has agent-owned XDG state parents for CLI logins", () => {
   const ownership = containerfile.indexOf('RUN install -d -o agent -g agent -m 0755 /home/agent/.local /home/agent/.local/share');
