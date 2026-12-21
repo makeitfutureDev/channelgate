@@ -4,8 +4,9 @@
 
 - Fixed: the self-diagnosis card and the diagnosis turn's prompt carried a failed run's whole
   error message, however long, and the prompt carried it unredacted. Both now keep the last 1,500
-  characters of the message (and of stderr), say how many were left out, and hide the failing
-  channel's secrets, the gateway's engine keys and every egress placeholder.
+  characters of the message (and of stderr), say how many were left out, and hide the secrets
+  the failed run could hold (the organization's, its author's own and the failing channel's),
+  the gateway's engine keys and every egress placeholder.
 - Fixed: an update on a host where git or npm is not installed was recorded as a failed update.
   It is now refused before anything changes, and the reason names the missing tool and says
   nothing was changed. A tool that starts and then fails is still reported as a failure.

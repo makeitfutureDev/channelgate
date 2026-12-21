@@ -15,6 +15,7 @@
 import { runMessage } from "./run.js";
 import { getChannelMeta, listChannels } from "../config/store.js";
 import { resolveChannelEnv } from "../config/channel-env.js";
+import { resolveOrgEnv, resolveUserEnv } from "../config/scoped-env.js";
 import { serviceSecretValues } from "../engines/child-env.js";
 import { redactSecretValues } from "../util/redact.js";
 import { getErrorDiagnosisChannel } from "../config/settings.js";
@@ -60,14 +61,20 @@ function boundedErrorText(text, max = ERROR_TEXT_MAX) {
 }
 
 // The values a failure's text must not carry into the card or the diagnosis turn: the gateway's
-// own engine keys and the failing channel's secrets, besides every egress placeholder, which the
-// redactor hides without a list. Best effort: a channel whose secrets cannot be resolved now still
-// gets the placeholders and the gateway's keys hidden.
-async function failureSecretValues(slug) {
+// own engine keys and every secret the failed run could hold (the organization's, its author's
+// own and the failing channel's), besides every egress placeholder, which the redactor hides
+// without a list. Best effort per scope: one that cannot be resolved now leaves the others, the
+// placeholders and the gateway's keys hidden.
+async function failureSecretValues(slug, authorId) {
   const values = [...serviceSecretValues()];
-  try {
-    values.push(...Object.values(await resolveChannelEnv((await getChannelMeta(slug)) || {})));
-  } catch { /* the placeholders and the gateway's own keys are still hidden */ }
+  const scopes = [
+    () => resolveOrgEnv(),
+    () => resolveUserEnv(authorId),
+    async () => resolveChannelEnv((await getChannelMeta(slug)) || {}),
+  ];
+  for (const scope of scopes) {
+    try { values.push(...Object.values(await scope())); } catch { /* the other scopes still count */ }
+  }
   return values;
 }
 
@@ -127,7 +134,7 @@ export async function maybeDiagnoseRunError({ client, err, channelId, slug, thre
   const label = platformLabel(platformOfConversation(channelId));
   const name = plainConversationName(channels.find((c) => c.channelId === channelId)?.name || slug);
   const slackSource = slackNotifyMarkup(channelId);
-  const secrets = await failureSecretValues(slug);
+  const secrets = await failureSecretValues(slug, authorId);
   const errorText = safeFailureText(err.message, secrets);
 
   // Recent gateway events for the failing channel — cheap context the diagnosis can't reach from

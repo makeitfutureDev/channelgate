@@ -70,8 +70,8 @@ need a real VM, systemd, a model or a fresh root install stay live (listed per c
   diagnosable and posts nothing; the cooldown stays free for a crash";
   `test/diagnosis-platforms.test.ts`, "the card hides a secret placeholder carried in the error",
   "a 50 kB error is bounded in the card and the prompt, and the prompt hides a placeholder" and
-  "the prompt's error and stderr hide the failing channel's secret, the gateway's key and a
-  placeholder, even in the kept tail". It stays live: that the diagnosis writes no source file
+  "the prompt's error and stderr hide the failing channel's secret, its author's own secret, the
+  gateway's key and a placeholder, even in the kept tail". It stays live: that the diagnosis writes no source file
   (only its prompt forbids it).
 - **EN-12**: `test/codex-failover-e2e.test.js`, "a Codex limit hands the attachment to Claude: the
   same path in both prompts, the file kept" and "a Claude limit hands the attachment to Codex: the
