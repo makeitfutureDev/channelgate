@@ -36,6 +36,14 @@ test("inbound subtype and trusted-bot gating fails closed", () => {
   assert.equal(isIgnorable({ user: "U1", bot_id: "APP1", subtype: "bot_message" }, "B123", ["APP1"]), false);
 });
 
+test("a notice from Slack's own system account is never a message to answer", () => {
+  // "You have been removed from #…" arrives in the bot's Slackbot conversation as a plain message.
+  for (const user of ["USLACKBOT", "USLACK"]) {
+    assert.equal(isIgnorable({ type: "message", channel_type: "im", user, text: "You have been removed from #general" }, "B123"), true, user);
+  }
+  assert.equal(isIgnorable({ type: "message", channel_type: "im", user: "USLACKER1", text: "hello" }, "B123"), false, "a person whose id only starts the same way");
+});
+
 test("the gateway's own post under a person's name never starts a turn, even from a trusted app", async () => {
   // Slack delivers a post with a custom username as a bot_message with our bot id and no `user`.
   const { rememberSlackBot } = await import("../src/gateway/slack-own-posts.ts");

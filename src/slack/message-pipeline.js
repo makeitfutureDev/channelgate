@@ -384,12 +384,16 @@ export async function processMessageEvent(event, client, options = {}) {
             channelId: event.channel, slug: entry.slug, meta, isDM, threadKey,
             requesterId: event.user, requesterName: (await getUser(event.user))?.name || "",
           });
+          // The refusal is already audited. Where Slack lets the bot post nothing (a read-only
+          // conversation), saying so is one log line, never a failed handler.
           await client.chat.postMessage({
             channel: event.channel,
             ...threadOpts,
             text: accessRequestReply(`<@${event.user}>`, asked) || `Sorry <@${event.user}>, ${authorizationDenialReason(meta, isDM, {
               authorId: event.user, isAdminUser: await isAdmin(event.user), isApprovedUser: await isApproved(event.user),
             })}`,
+          }).catch((error) => {
+            console.warn(`[slack] could not post the refusal in ${entry.slug}: ${error?.data?.error || error?.message || error}`);
           });
           return;
         }

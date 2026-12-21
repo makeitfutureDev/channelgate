@@ -144,6 +144,18 @@ it needs no change; its leg below only confirms that.
 - [ ] Live, Codex (same channel, Codex harness): set and clear the Codex default model the same
   way. Pass: after clearing, the existing thread and a new one both run the Codex CLI default (no
   change in behaviour expected).
+## Slack's own notices are not messages to answer (0.7.3, 2026-12-21)
+
+The engine cannot affect this: the notice is dropped at Slack intake before any turn
+(engine-independent; QA registry case CARD-CLICK-BOT-ABSENT-01, its "no failed handler" clause,
+and SLACK-SYSTEM-NOTICE-01).
+
+- `test/message-normalize.test.js`: a message authored by `USLACKBOT` or `USLACK` is ignorable; a
+  person whose id only starts the same way is not.
+- [ ] Live: remove the agent from a private test channel. Pass: within a minute the gateway log
+  has no `handler error` line and the audit has no `unauthorized_message` row whose author is
+  Slack's system account; the channel is still recorded as archived by the membership sweep.
+
 ## A card clicked where the agent is no longer present, and a replaced approval card (0.7.3, 2026-12-21)
 
 The engine cannot affect this: no turn runs, the click is answered by the gateway's card router

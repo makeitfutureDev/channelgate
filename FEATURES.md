@@ -6800,6 +6800,12 @@ both intake paths call).
   ephemeral that replaces nothing, a settled card's repaint as `replace_original`, a removal as
   `delete_original`. Only after the usual call failed, and once; an ephemeral card keeps its own
   path. Without a `response_url` (or when it fails too) the failure is logged as before.
+- **Slack's own notices are not messages to answer.** Slack's system account (`USLACKBOT`, also
+  delivered as `USLACK`) writes notices such as "You have been removed from #…" into the agent's
+  Slackbot conversation. They are dropped at intake (`isIgnorable`,
+  `src/slack/message-normalize.js`): no audit row, no refusal. A refusal the agent cannot post
+  because Slack makes the conversation read-only for it is one log line; the refusal itself is
+  already audited.
 - **An organization admin decides the card wherever it was posted**, on every chat system: also
   in a locked conversation that names the person and not the admin. Every other card there is
   still decided only by someone who may talk in that conversation.

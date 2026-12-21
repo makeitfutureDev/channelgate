@@ -72,10 +72,16 @@ export function stripMentions(text, botUserId) {
   return (text ?? "").replace(SLACK_MENTION_RE, (full, id) => (id === botUserId ? "" : full)).trim();
 }
 
+// Slack's own system account. It writes notices into the bot's Slackbot conversation ("You have
+// been removed from #…") under either id; it is never a person, the conversation is read-only for
+// the bot, and a refusal posted there fails.
+const SLACK_SYSTEM_AUTHORS = new Set(["USLACKBOT", "USLACK"]);
+
 export function isIgnorable(event, botUserId, trustedApps = []) {
   // Our own posts never start a turn — including a request posted under a person's name, which
   // Slack delivers with our bot id and no `user` (and which a trusted-apps entry must not admit).
   if (isOwnSlackPost(event, botUserId)) return true;
+  if (SLACK_SYSTEM_AUTHORS.has(event.user)) return true;
   const trusted =
     (event.bot_id && trustedApps.includes(event.bot_id)) ||
     (event.app_id && trustedApps.includes(event.app_id));
