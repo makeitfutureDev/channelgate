@@ -32171,3 +32171,36 @@ Feature (FEATURES.md, "Retired models"). Owner decision 2026-12-19.
       saved shortcut list. Pass: the thread switches to Haiku 5.5 / GPT-6 Luna and answers. QA
       case `MODEL-RETIRE-02` (Claude and Codex).
 
+## A very long message starts its Claude Code or Codex turn (0.7.3, 2026-12-21)
+
+Feature (FEATURES.md, "A very long message starts its Claude Code or Codex turn"). Hardening: a
+cold turn's prompt over 120 KiB goes to the engine's stdin instead of one argument (E2BIG).
+
+- [x] `test/prompt-handover.test.ts`: the limit is below the kernel's single-argument limit (an
+      argument at the limit spawns, a 140,000-byte one fails with E2BIG on this host); up to the
+      limit the handover is exactly `argvSafePrompt` and stdin stays ignored, above it (counted in
+      UTF-8 bytes) the text goes to stdin, flag-safe; Claude's argv loses only the prompt argument
+      (`-p` alone), new session and resume alike; Codex's prompt argument becomes `-`, still before
+      `-i`, for `exec`, `exec resume` and `exec fork`, and the skill catalogs count toward the
+      limit (Lean carries none); `runClaude` and `runCodex` pipe stdin and write the whole
+      multi-byte text for a large prompt and leave stdin ignored for a small one; a real child
+      process receives the whole text (SHA-256 compared); Codex's "Reading prompt from stdin..."
+      notice is not a failure's cause.
+- [x] Unchanged: `test/claude-args.test.js`, `test/codex-args.test.js` (the recorded argv matrix,
+      `test/fixtures/codex-args-argv.json`), the Claude and Codex completion, auth, event-stream,
+      message-to-reply, memory-review, Bedrock and Qwen suites.
+- [ ] Live, Codex (not executed): in the QA fixture channel set to Codex, `POST /api/runs` with
+      the channel token, `harness: "codex"`, no thread, and a `message` of about 150,000 bytes:
+      the line "START-MARKER-ALPHA", then a long pasted plain-text document (for example 1,500
+      lines of 100 characters), then "Reply with only the first and the last line of this
+      message, nothing else. END-MARKER-OMEGA". Expected: 200, the job reads `completed`, and the
+      answer names both START-MARKER-ALPHA and END-MARKER-OMEGA (the whole prompt arrived). Then a
+      second run on the same conversation with another 150,000-byte message ending "…reply with
+      RESUMED-OK" (a resumed session). Pass: both complete; the gateway's events and journal show
+      no spawn failure, no "command line was too long" and no E2BIG; a 2,000-byte message in the
+      same conversation still answers as before. QA case `PROMPT-ARGV-01` (Codex).
+- [ ] Live, Claude Code (not executed): the same two runs with `harness: "claude"` and
+      `licenses` naming a Claude sign-in license (a sign-in license runs the cold `claude -p`
+      path; the gateway's built-in Claude may answer from the warm process, which already reads
+      stdin). Pass: the same evidence. QA case `PROMPT-ARGV-01` (Claude).
+
