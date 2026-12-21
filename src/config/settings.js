@@ -645,6 +645,15 @@ export function getWhisperEnabled() {
   return declaredValue("whisperEnabled", getSettings());
 }
 
+export function getMediaTranscriptionConfig() {
+  const s = getSettings();
+  return {
+    provider: declaredValue("transcriptionProvider", s),
+    model: declaredValue("transcriptionGeminiModel", s),
+    apiKey: isGeminiApiKey(s.transcriptionGeminiApiKey) ? s.transcriptionGeminiApiKey : "",
+  };
+}
+
 // Global agent-run admission is independent of the number of running containers.
 export function getRunConcurrency() {
   const s = getSettings();
@@ -1449,6 +1458,9 @@ export const GATEWAY_SETTING_READERS = Object.freeze({
   aiTestingUsers: () => getAiTestingUsers(),
   showMessageCost: () => getShowMessageCost(),
   whisperEnabled: () => getWhisperEnabled(),
+  transcriptionProvider: () => getMediaTranscriptionConfig().provider,
+  transcriptionGeminiModel: () => getMediaTranscriptionConfig().model,
+  transcriptionGeminiApiKey: () => getMediaTranscriptionConfig().apiKey,
   progressView: () => getProgressView(),
   googleChatServiceAccountJson: () => resolveGoogleChatConfig().serviceAccountJson,
   googleChatConnection: () => resolveGoogleChatConfig().connection,

@@ -62,7 +62,7 @@ const ALL_TOPICS = [
     'Use `/files [folder]` to browse folders and open files. Browser downloads, editing and uploads require the gateway Public URL. Editing and uploading also require write access.',
     '`/sendfile <path>` opens a protected browser download. It does not upload a copy of the file to Chat.',
     'Attach a downloadable voice note. Mention me in spaces/groups; personal chats need no mention. Any typed text stays as instructions.',
-    'Voice notes need local Whisper enabled and installed. Raw audio is never sent to Claude or Codex. If transcription is unavailable, send text or ask an administrator to check Whisper.',
+    'Audio and video use the configured transcription provider. Start your message with `:tlocal` for Whisper or `:tcloud` for Gemini.',
   ] },
   { title: 'Settings, connections & access', rows: [
     '`/settings` opens private controls in this conversation. **Agent** manages conversation defaults, session overrides, and Read-only, Worker or Admin mode; **Access** sets who may use and manage the conversation.',

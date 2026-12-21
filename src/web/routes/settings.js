@@ -67,6 +67,7 @@ import { parseTextTriggers } from "../../platforms/text-triggers.js";
 import { logEvent } from "../../util/logger.js";
 import { checkForUpdate, startUpdate } from "../../gateway/updater.js";
 import { isValidModel } from "../../engines/model-shape.ts";
+import { transcriptionOverride } from "../../config/transcription.ts";
 import { MODEL_SHORTCUT_NAME_RE, MAX_MODEL_SHORTCUTS, effortShortcut } from "../../config/model-shortcuts.js";
 // Organization-wide environment secrets. WRITE-ONLY, exactly like the per-channel ones:
 // listOrgEnv is the only shape that may leave the process (config/scoped-env.js).
@@ -388,6 +389,7 @@ export function createSettingsRouter({
           const name = rawName.toLowerCase();
           if (!MODEL_SHORTCUT_NAME_RE.test(name) || Object.hasOwn(shortcuts, name)) return res.status(400).json({ error: `invalid or duplicate model shortcut "${rawName}"` });
           if (effortShortcut(name)) return res.status(400).json({ error: `model shortcut "${rawName}" is reserved for effort (:low, :mid, :medium, :high)` });
+          if (transcriptionOverride(name)) return res.status(400).json({ error: `model shortcut "${rawName}" is reserved for transcription (:tlocal, :tcloud)` });
           if (!target || !ENGINES.includes(target.engine) || typeof target.model !== "string" || !(isValidModel(target.model) || isLicenseListedModel(target.model, target.engine)) || !modelBelongsToEngine(target.model, target.engine))
             return res.status(400).json({ error: `invalid model target for shortcut "${rawName}"` });
           shortcuts[name] = { engine: target.engine, model: target.model };

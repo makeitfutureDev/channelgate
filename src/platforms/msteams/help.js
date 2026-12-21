@@ -74,7 +74,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
       ] },
       { title: 'Send a voice note', rows: [
         'Attach a downloadable voice note. Mention me in channels/groups; personal chats need no mention. Any typed text stays as instructions.',
-        'Voice notes need local Whisper enabled and installed; raw audio is never sent to Claude or Codex. Without it, send text or ask an administrator.',
+        'Audio and video use the configured transcription provider. Start your message with `:tlocal` for Whisper or `:tcloud` for Gemini.',
       ] },
     ] },
     { id: 'settings', title: 'Settings, connections & access', sections: [

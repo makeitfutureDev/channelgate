@@ -3,6 +3,10 @@
 Treat a video as two synchronized evidence streams: image and sound. Do not infer a complete
 workflow from the transcript alone or from a few evenly spaced screenshots.
 
+When the gateway supplies Gemini visual observations, use them with any supplied speech transcript
+to answer the request, including when a silent video has visual observations only. Use the local
+workflow below for locally processed videos or when the requester asks to inspect local frames.
+
 ## Workflow
 
 1. Locate the attached video and inspect its duration, resolution, frame rate, and audio.
@@ -14,7 +18,8 @@ workflow from the transcript alone or from a few evenly spaced screenshots.
    ```
 
    Useful options are `--max-frames 32`, `--model medium`, `--language ro`, and
-   `--skip-transcription`.
+   `--skip-transcription`. Use `--skip-transcription` when the gateway has already handled
+   speech transcription and use the transcript supplied with the message, if available.
 3. Read `manifest.json` and `transcript.txt`. Inspect `contact-sheet.jpg`, then open the original
    selected frames where text, clicks, dialogs, or state changes matter.
 4. Correlate speech and image by timestamp. For “this”, “here”, “aici”, “asta”, “după”, and similar

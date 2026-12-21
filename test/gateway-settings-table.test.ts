@@ -365,6 +365,7 @@ test("every family matches the live keys: engine defaults, provider credentials,
 // (has/last4 of a secret, a grouped connection field), or DERIVED (computed from other keys,
 // option lists, live state).
 const LISTED_AS: Record<string, string> = {
+  hasTranscriptionGeminiApiKey: "transcriptionGeminiApiKey",
   hasGoogleWorkspaceOAuthClientSecret: "googleWorkspaceOAuthClientSecret",
   "tokens.hasBotToken": "slackBotToken", "tokens.botTokenLast4": "slackBotToken",
   "tokens.hasAppToken": "slackAppToken", "tokens.appTokenLast4": "slackAppToken",

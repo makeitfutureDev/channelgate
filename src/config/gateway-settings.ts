@@ -17,6 +17,8 @@
 // This module imports nothing, so ./settings.js, the web layer and the admin pages under ui/ can
 // all read it without closing a cycle (as ./channel-settings.ts does for a conversation's record).
 
+export const GEMINI_TRANSCRIPTION_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-helium"] as const;
+
 /** The shape of a stored value. Describes; validates nothing. */
 export type GatewaySettingType = "string" | "boolean" | "integer" | "number" | "list" | "record" | "mixed";
 
@@ -339,6 +341,9 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "aiTestingUsers", type: "list", writer: "form", write: { kind: "list", of: "string", trim: true, pattern: AI_TESTING_USER_ID_RE, unique: true, wrongType: "refuse", message: "Testing with AI must be a list of Slack user IDs" }, authority: admin, applies: "live", section: "messaging" },
   { name: "showMessageCost", type: "boolean", default: true, writer: "form", write: flag, authority: admin, applies: "next-turn", section: "messaging" },
   { name: "whisperEnabled", type: "boolean", default: true, writer: "form", write: flag, alsoWrittenBy: ["installer"], authority: admin, applies: "live", section: "messaging" },
+  { name: "transcriptionProvider", type: "string", default: "local", writer: "form", write: { kind: "choice", values: ["local", "cloud"], wrongType: "refuse" }, authority: admin, applies: "live", section: "messaging" },
+  { name: "transcriptionGeminiModel", type: "string", default: GEMINI_TRANSCRIPTION_MODELS[0], writer: "form", write: { kind: "choice", values: GEMINI_TRANSCRIPTION_MODELS, wrongType: "refuse" }, authority: admin, applies: "live", section: "messaging" },
+  { name: "transcriptionGeminiApiKey", type: "string", secret: "write-only", writer: "form", write: { ...secretBox, shape: "gemini-key", wrongType: "refuse" }, authority: admin, applies: "live", section: "messaging", listing: { has: "hasTranscriptionGeminiApiKey" } },
   // The retired progress view: the getter is a constant now.
   { name: "progressView", type: "string", writer: "legacy", authority: admin, applies: "live", section: "internal" },
 
@@ -572,7 +577,7 @@ export const GATEWAY_SETTINGS_LISTING_ORDER: readonly string[] = Object.freeze([
   "voiceCalls.chatgpt.enabled", "voiceCalls.chatgpt.login", "voiceCalls.chatgpt.model", "voiceCalls.chatgpt.allowanceMinutes",
   "voiceCalls.chatgpt.models", "voiceCalls.chatgpt.logins", "voiceCalls.chatgpt.meter",
   "modelShortcuts", "engineEnabled", "enginePool", "engineFallback", "engineFallbackMode", "codexFallback",
-  "showMessageCost", "whisperEnabled", "maxConcurrentRuns", "reservedInteractiveRuns",
+  "showMessageCost", "whisperEnabled", "transcriptionProvider", "transcriptionGeminiModel", "hasTranscriptionGeminiApiKey", "maxConcurrentRuns", "reservedInteractiveRuns",
   "containerCli", "containerImage", "containerIdleMinutes", "containerMaxRunning", "containerPidsLimit", "containerMemory",
   "containerCpus", "containerFullAccessHome", "fsRoots", "privateMcpHosts", "containerEgressMode",
   "containerEgressSecretsStrict", "hasContainerClaudeOauthToken", "containerClaudeOauthTokenLast4",

@@ -208,11 +208,12 @@ export function conversationTurn({
       signal.throwIfAborted();
       const saved = await saveInboundAttachments(message, { slug: entry.slug, meta, log });
       signal.throwIfAborted();
-      if (hasVoiceAttachments(message)) lane.progress.phase('Transcribing voice locally');
       const promptText = await renderInboundMentions(message.promptText ?? message.text, message.mentions,
         () => connector.directory?.(message.rawConversationId) ?? Promise.resolve({ map: new Map(), maxWords: 1 }));
       const voicePrompt = await voice({ ...message, text: promptText }, saved.paths, {
         signal,
+        allowNetwork: Boolean(meta.allowNetwork),
+        onTranscribing: (label) => lane.progress.phase(label),
         root: effectiveWorkDir(entry.slug, meta),
         removeProcessed: (file: { path: string }) => removeRegularFileWithin(
           path.join(effectiveWorkDir(entry.slug, meta), "uploads"),
@@ -230,7 +231,7 @@ export function conversationTurn({
       }
       if (voicePrompt.hasVoice && !voicePrompt.hasPrompt && !voicePrompt.paths.length) {
         await lane.progress.stop();
-        await deliver(connector, message, lane.placeholder, voicePrompt.failureNotice || 'Could not transcribe this audio. Please send text or ask an administrator to check local Whisper.', rememberReply);
+        await deliver(connector, message, lane.placeholder, voicePrompt.failureNotice || 'Could not transcribe this recording. Please send text or ask an administrator to check transcription settings.', rememberReply);
         return handledMessage({ skipped: 'voice-unavailable' });
       }
       const transcriptReplies = voiceTranscriptReplies(voicePrompt.transcripts);
@@ -273,7 +274,8 @@ export function conversationTurn({
       // is withheld: its transcript is already in the prompt). Without this only Codex learned of
       // an image (its native -i flag) and no engine learned of any other file.
       const kept = new Set(voicePrompt.paths);
-      const filesNote = attachmentNote(saved.files.filter((file) => kept.has(file.path)));
+      const filesNote = attachmentNote(saved.files.filter((file) => kept.has(file.path))
+        .map((file) => ({ ...file, mediaProcessing: voicePrompt.videoPaths?.has(file.path) ? voicePrompt.provider : undefined })));
       // From here a stop saves the request as the engine was about to receive it.
       lane.stoppable({ stoppedPrompt: voicePrompt.text + filesNote, attachments: voicePrompt.paths });
       // The request a person stopped in this session, once, ahead of this message (as on Slack).
