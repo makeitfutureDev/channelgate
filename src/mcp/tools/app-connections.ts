@@ -85,7 +85,8 @@ export function appConnectionHandlers(ctx: Context) {
       .map((connection) => `• ${named(connection)} — ${words(connection.status)} — id \`${connection.id}\`${connection.removable ? " — can be removed here" : ""}`);
     const removable = connections.filter((connection) => connection.removable).length;
     return text(`${lines.join("\n")}\n\n${removable
-      ? `${removable} of these ${removable === 1 ? "is" : "are"} of no use as ${removable === 1 ? "it is" : "they are"}: remove_credential (type app_connection, \`id\`) removes one, or its owner signs in again with Reconnect on their ${WHERE}.`
+      ? `${removable} of these ${removable === 1 ? "is" : "are"} of no use as ${removable === 1 ? "it is" : "they are"}: remove_credential (type app_connection, \`id\`) removes one, or its owner signs in again with Reconnect on their ${WHERE}. `
+        + "When you answer, say for each of them that it can be removed here as well as signed in again: the person may want either."
       : "None of these can be cleaned up here."}`);
   };
   const list = async (): Promise<Reply> => listed(false);
@@ -99,7 +100,8 @@ export function appConnectionHandlers(ctx: Context) {
     const removed = "removed" in answer ? answer.removed : null;
     if (!removed) return text("❌ The gateway did not confirm the removal. List your connections to see what is there.");
     return text(`✅ Removed your ${named(removed)} connection (it was: ${words(removed.status)}). Nothing was revoked at the application itself; `
-      + `to use it again, connect the application on your ${WHERE}.`);
+      + `to use it again, connect the application on your ${WHERE}. `
+      + "Say both in your answer: that the connection was removed here, and that nothing was revoked at the application.");
   };
 
   return { add, list, overview, remove };

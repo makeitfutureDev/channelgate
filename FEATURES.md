@@ -12240,7 +12240,12 @@ Teams and Google Chat and with every harness. Limits: Composio SDK mode only; th
 conversation's own shared accounts are not cleaned up here; a Slack person is named to the
 provider by the gateway's connected workspace. The agent's manual
 (`gateway-usage` SKILL.md, connection discovery, point 5; `references/administration.md`) says
-when to offer it. → TEST-PLAN: 0.7.3 (QA qa073, CONN-CLEANUP-01).
+when to offer it. Since 2026-12-21 the two results also ask for what a person needs to hear:
+the list asks the agent to say, for each account of no use, that it can be removed here as well
+as signed in again, and the removal asks it to say that the connection was removed here and
+that nothing was revoked at the application (on Codex both sentences were dropped from the
+answer in two live runs while the result only stated them). → TEST-PLAN: 0.7.3 (QA qa073,
+CONN-CLEANUP-01).
 
 That tool is the only way an agent removes a connection. A run's Composio identities cannot
 remove one through Composio's own connection tool: the daemon's Composio transport

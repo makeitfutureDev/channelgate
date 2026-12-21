@@ -209,6 +209,9 @@ test("the tool's wording: the person's own connections with a state in words, an
     assert.match(listed, /2 of these are of no use as they are: remove_credential \(type app_connection, `id`\) removes one/);
     const removed = said(await handlers.remove({ id: "ca_old" }));
     assert.match(removed, /^✅ Removed your gmail “old U1” connection \(it was: expired, needs a new sign-in\)\. Nothing was revoked at the application itself/);
+    // A harness that summarizes hard drops what a result only states, so both results ask for the facts a person needs.
+    assert.match(listed, /say for each of them that it can be removed here as well as signed in again/);
+    assert.match(removed, /Say both in your answer: that the connection was removed here, and that nothing was revoked at the application\.$/);
     assert.match(said(await handlers.remove({ id: "ca_ok" })), /^❌ This connection works, so it is not removed here\. Nothing was removed\./);
     assert.match(said(await handlers.remove({ id: "ca_nobody" })), /^❌ No private connection of yours has this id\. Nothing was removed\./);
     // The author and the conversation are the run's own, whatever the model sends.
