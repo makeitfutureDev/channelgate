@@ -11,6 +11,88 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Seventeen acceptance cases a served gateway cannot run, now asserted by the suite (0.7.3, 2026-12-21)
+
+Each case below needs a fault, a clock, a host state or a second process that a served gateway
+cannot give on demand, so its acceptance is these automated tests. Nothing here is a live item
+executed or passed. Two tests are recorded as `todo` because the code does not do what the case
+expects. They wait for an owner decision, and their cases are not fully covered until then.
+The parts that need a real VM, systemd, a model or a fresh root install stay live (listed per case).
+
+- **ONE-USER-15**: `test/stored-author-automation.test.ts`, "the documented queries list a former
+  guest's schedule: enabled before its next fire, paused after it" (runs the two `sqlite3` queries
+  of docs/OPERATIONS.md against the schema).
+- **UI-KIT-01**: `test/dashboard-update.test.ts`, "a kit-only commit ships on the dashboard path,
+  serves the new kit bytes under a new revision and keeps the old one".
+- **UI-RELEASE-02**: `test/dashboard-update.test.ts`, "check-ui-only reports a dashboard-only
+  commit and names the first path of any other" (now the exact `ui-only: yes (ui)` line), and the
+  UI-KIT-01 test above.
+- **SEC-AUDIT-15**: `test/skills-standalone.test.js`, "a well-formed but wrong webhook signature is
+  refused after the body is read, and a body past the parser's limit is 413".
+- **TURN-PARITY-03**: `test/process-death.test.ts`, "a Claude watchdog silence
+  (ENGINE_SILENCE_BUDGET) is resumed with a continue turn, on every Claude Code license" and "a
+  Codex watchdog silence is reported as its error and not resumed".
+- **AUT-ATTENTION-BADGE-02**: `test/automation-attention.test.js`, "the legacy badge asks again
+  every minute while the page is visible, so a new failure shows within a minute" and "the release
+  badge asks again every minute until it is stopped"; `test/automation-health-board.test.js`, "a
+  task the scheduler ran and that failed twice reaches the admin badge's count; acknowledging it
+  clears the count at once".
+- **IMG-BUNDLE-02**: `test/container-image.test.js`, "a built image whose bundle label is stale
+  reads as needing a rebuild, and Settings says so"; `test/container-lifecycle.test.js`, "state
+  machine: an image whose bundle label is stale still creates and starts the container";
+  `test/update-runner.test.js`, "a staged helper change rebuilds the image automatically, without a
+  spec bump" (now also the "is current … no rebuild needed." log line).
+- **BUDGET-03-B**: `test/channel-budget-attempts.test.ts`, "a retry in place of a transient failure
+  rechecks the limit before its spawn and is refused", "the retry on the gateway default model
+  rechecks the limit before its spawn and is refused", "the cross-harness takeover of an unpinned
+  default rechecks the limit before its spawn and is refused", "usage whose price is unknown,
+  landing between attempts, fails the takeover closed too" and "control: with no spend between
+  attempts the same failures are recovered".
+- **ACTIVITY-HISTORY-100-01-B**: `test/home-threads.test.js`, "the Home footer counts the indexed
+  threads and offers Load older threads only while more history exists" and "indexed history
+  survives a gateway restart: a new process lists the same rows and rediscovers nothing";
+  `test/activity.test.js`, "rows the native Home indexed (Load older threads) appear in the private
+  browser dashboard, the viewer's own only".
+- **CDX-09**: `test/egress-run.test.js`, "codex, strict: an unruled readable secret and a
+  path-shaped one are withheld from the Codex engine too"; `test/strict-secrets-boot-pin.test.ts`,
+  "src/server.js reads 'configured' before the boot writes, then pins the strict default from it",
+  "a pre-P4 root (an operator's settings, no stored strict choice) boots pinned OFF; a second boot
+  leaves it" and "a fresh install (only the installer's own key) boots strict; a stored choice is
+  never touched"; `test/ui-settings-declared-fields.test.ts`, "Settings → Container runtime paints
+  the stored strict-secrets choice on its switch and saves it back".
+- **CAP-UPDATE-PREFLIGHT-01**: `test/update-runner.test.js`, "the real preflight refuses a dirty
+  tracked tree before any change", "the real preflight refuses when the disk has less free space
+  than the update needs", "the real preflight stops before any change when npm is not installed,
+  naming it" and "a high advisory at the audit phase rolls the installed candidate back". Open:
+  "DEFECT (CAP-UPDATE-PREFLIGHT-01): a missing npm is recorded as a refusal, not a failure"
+  (`todo`: today the update is recorded `failed`). It stays live: a real systemd service and
+  a real Slack reconnect.
+- **CAP-DIAGNOSIS-01**: `test/diagnosis-skip.test.js`, "a channel spending-limit refusal is not
+  diagnosable and posts nothing; the cooldown stays free for a crash";
+  `test/diagnosis-platforms.test.ts`, "the card hides a secret placeholder carried in the error".
+  Open: "DEFECT (CAP-DIAGNOSIS-01): a 50 kB error is bounded in the card and the prompt, and the
+  prompt hides a placeholder" (`todo`). It stays live: that the diagnosis writes no source file
+  (only its prompt forbids it).
+- **EN-12**: `test/codex-failover-e2e.test.js`, "a Codex limit hands the attachment to Claude: the
+  same path in both prompts, the file kept" and "a Claude limit hands the attachment to Codex: the
+  same path in both prompts, the file kept"; `test/turn-lifecycle-characterization.test.ts`,
+  "Slack: a Codex limit on a message with a file is answered once by Claude in the same thread,
+  the file downloaded once".
+- **VOICE-INSTALL-02**: `test/whisper-install.test.js`, "a second run over the pinned runtime
+  reports it already installed and downloads no runtime archive". It stays live: a real
+  `install-systemd.sh --with-whisper` run on a fresh root machine.
+- **CTO-01**: `test/server-boot-no-cli.test.ts`, "with no podman or docker the daemon exits 1 with
+  the remedy, before the web server or any chat system starts" (the real `src/start.js` in a
+  scratch HOME and runtime root with a PATH holding only `node`). It stays live: the same under a
+  real systemd unit.
+- **UPDATE-QUICK-03**: `test/update-runner-checks.test.ts`, "a failing boot smoke: the old revision
+  answers its health at every step until the rollback's one restart of itself". The rollback
+  restarts the old revision once, because the candidate's install replaced its dependencies.
+  That restart is the only window in which it does not answer.
+- **ACTIVITY-SHELL-03**: `test/activity-shell-browser.test.ts`, "a same-epoch release shows a
+  reload notice without reloading; a raised epoch reloads an idle tab and blocks a tab with an open
+  dialog" (now also: a manual reload of the same open tab shows the new revision and its style).
+
 ## An empty answer after a takeover, and four acceptance cases moved into the suite (0.7.3, 2026-12-21)
 
 These behaviours need a harness that fails on demand, which no served gateway has, so their
