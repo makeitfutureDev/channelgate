@@ -21,7 +21,11 @@ const review = {
   doctor: "Audit project and channel instructions and relevant skills. Find conflicting or outdated rules, duplicates, stale paths and content better loaded on demand. Give file and line evidence, estimated savings and a proposed diff for review. For fix, include exact corrective changes. Do not copy private guidance into public files.",
 };
 export function reviewDirective(name: string): string {
-  return "[Read-only review. Do not make changes, run writes or perform external actions. "
+  // What the review may do, not only what it may not: told only "do not run writes", a harness
+  // whose file reader is its shell concluded it could read nothing and audited from memory.
+  return "[Read-only review. Change nothing: no file writes, no commands that change state and no external actions. "
+    + "Do read what you review: open, list and search the files themselves (with read-only shell commands where you read files "
+    + "through a shell) and base every finding on what you read there. "
     + review[name as keyof typeof review]
     + " Respect managed blocks. When CLAUDE.md is assembled, target AGENTS.md, AGENTS.local.md and channel instructions separately. Do not edit generated files.]\n\n";
 }

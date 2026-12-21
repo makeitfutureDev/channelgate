@@ -2,6 +2,14 @@
 
 ## 0.7.3 — in development
 
+- Fixed: on Codex, `/doctor instructions`, `/doctor prompt-audit`, `/doctor fix`, `/plan` and
+  `/learn` said they could not read the workspace and audited only what was pasted into the
+  prompt, missing stale paths and duplicated rules. Read-only attempts on Codex are now told to
+  read files with read-only shell commands (its read-only sandbox runs them without approval)
+  instead of "not a shell command", and a review is told it may read what it reviews and change
+  nothing. Ordinary Read-only Codex conversations get the same correction. Claude Code is
+  unchanged.
+
 - Fixed: when another harness or license took over a turn and came back with nothing, the
   takeover note ("… — using Claude.") was posted as the answer. The person is now told the run
   failed and which harness returned an empty result, as for any other empty result.

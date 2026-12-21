@@ -29,7 +29,13 @@ change is needed.
 - `/doctor instructions`, `/doctor prompt-audit` and `/doctor fix` request a read-only audit with a
   proposed diff against the authoritative sources of assembled instructions. `/learn` proposes
   reusable lessons. `/plan <task>` drafts a plan. These reviews run without optional connections
-  or injected environment secrets. Applying a proposal requires a separate request.
+  or injected environment secrets. They read the files they review on every harness — with its
+  own file tools, or on Codex with read-only shell commands in its read-only sandbox — and change
+  nothing; the turn is told that the Mode, Auto and Lean values in the instruction file are the
+  conversation's, not the review's. Applying a proposal requires a separate request.
+- A Read-only attempt is told how its harness reads files: Claude Code, Qwen and Antigravity with
+  their own file tools (a shell command asks for approval there), Codex with read-only shell
+  commands, which its read-only sandbox runs without approval (engine fact `readsFilesWithShell`).
 - `/btw <question>` asks a read-only side question without changing the main session. It uses
   an isolated fork where supported, otherwise the caller's recent text checkpoint. One question
   per thread can run at a time, for up to five minutes.

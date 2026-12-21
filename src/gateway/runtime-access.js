@@ -7,7 +7,7 @@ import { networkEnforcedFor } from "../engines/network-policy.js";
 import { describeExtraFolders, extraFolderDirectories } from "./extra-folders.js";
 import { agentSshDir } from "../config/agent-ssh.js";
 import { describePidsUse } from "../runtimes/container/pids-pressure.js";
-import { MODE_NOTES, READ_ONLY_FILE_TOOLS, autoNote } from "./modes.js";
+import { MODE_NOTES, READ_ONLY_FILE_TOOLS, READ_ONLY_SHELL_READS, autoNote } from "./modes.js";
 
 function canonicalHostPath(value) {
   try { return realpathSync(value); } catch { return path.resolve(value); }
@@ -57,13 +57,21 @@ function cleanModeNote(clean) {
 // lines. A resumed Claude Code session keeps the instruction file's managed block from the turn it
 // started on (engines/contract.js `resumeKeepsInstructions`), so without this a switch changed
 // mid-thread was answered with its old value; the per-attempt fact supersedes that copy.
-export function postureSwitchesNote(mode, autoMode) {
+//
+// `shellReads`: the harness reads files through its shell (engine fact `readsFilesWithShell`), so
+// Read-only tells it to read with read-only commands rather than with file tools it does not have.
+// `heldReadOnly`: this request runs read-only whatever the conversation's switches are (a side
+// question, a `/plan`, `/learn` or `/doctor` review), so the switches the instruction file lists
+// are named as the conversation's, not this request's.
+export function postureSwitchesNote(mode, autoMode, { shellReads = false, heldReadOnly = false } = {}) {
   if (!Object.hasOwn(MODE_NOTES, mode || "") || typeof autoMode !== "boolean") {
     return "Mode and Auto for this attempt are unknown because the resolved switches were not supplied. Do not infer them from earlier turns or from the tools you see.";
   }
   return `Mode for THIS attempt: **${mode}** — ${MODE_NOTES[mode]}. Auto for THIS attempt: **${autoMode ? "on" : "off"}** — ${autoNote(autoMode)}. `
-    + (mode === "read" && !autoMode ? `${READ_ONLY_FILE_TOOLS} ` : "")
-    + "These are this conversation's current switches; they supersede earlier turns and any earlier copy of the gateway instructions in this session.";
+    + (mode === "read" && !autoMode ? `${shellReads ? READ_ONLY_SHELL_READS : READ_ONLY_FILE_TOOLS} ` : "")
+    + (heldReadOnly
+      ? "This request is held read-only and without skills or connectors whatever this conversation's switches are: the Mode, Auto and Lean values in the gateway instructions are the conversation's own and still apply to its other turns, not to this one. These facts supersede them for this request."
+      : "These are this conversation's current switches; they supersede earlier turns and any earlier copy of the gateway instructions in this session.");
 }
 
 export function agentSshAccessNote(target) {
@@ -158,7 +166,7 @@ export function permissionBypassNote(dangerouslySkip) {
     + "Permission bypass and filesystem mount reach are separate facts.\n";
 }
 
-export function runtimeAccessPreamble(target, { clean, allowNetwork, dangerouslySkip, mode, autoMode } = {}) {
+export function runtimeAccessPreamble(target, { clean, allowNetwork, dangerouslySkip, mode, autoMode, shellReads, heldReadOnly } = {}) {
   return "[Gateway container access for THIS attempt]\n"
     + "These current access facts supersede earlier turns and generic claims about host isolation. "
     + "Answer access questions from this resolved runtime, even when the conversation previously said otherwise.\n"
@@ -168,7 +176,7 @@ export function runtimeAccessPreamble(target, { clean, allowNetwork, dangerously
     + gatewayStoreAccessNote(target) + "\n"
     + agentSshAccessNote(target) + "\n"
     + "Respect the user's requested scope when checking access. For requests limited to existence, metadata or permission checks, use resolved mount facts and non-mutating metadata checks only. Do not read file contents or create, modify, or delete probe files, even temporarily. If metadata cannot establish write access, report it as unverified; do not upgrade an access-check request into a write test.\n"
-    + postureSwitchesNote(mode, autoMode) + "\n"
+    + postureSwitchesNote(mode, autoMode, { shellReads: shellReads === true, heldReadOnly: heldReadOnly === true }) + "\n"
     + cleanModeNote(clean) + "\n"
     + networkPolicyNote(allowNetwork, { host: target?.backend === "host", enforced: networkEnforcedFor(target), rawNetwork: target?.container?.egress?.rawNetwork === true }) + "\n"
     + "Environment secrets, when injected into a run, are usable by its process and CLI. Write-only means masked listing/reveal surfaces and redacted outputs; it does not mean the process cannot read its environment. Do not print secret values.\n"
