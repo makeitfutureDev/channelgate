@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Fixed: Activity → Settings → Voice calls sometimes stayed empty after the page was reloaded.
+  When the conversation list answered after the settings, re-drawing the open voice form failed,
+  because the form holds a field named `style` and the dashboard read that field in place of the
+  form's own style. Forms with a field of that name are now re-drawn correctly.
+
 - Fixed: the background memory review failed with "couldn't start" in every conversation whose
   `MEMORY.md` was larger than about 128 KB, because its prompt went to the engine as one
   command-line argument and Linux refuses one that long. The prompt now stays within 100,000
