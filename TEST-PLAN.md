@@ -11510,6 +11510,32 @@ structural invariants are automated; rendered navigation and feature claims also
       replies to that pending mention in-thread. Adding the bot with no recent mention → stays quiet;
       a leave/re-join doesn't resurrect an old mention (window + existing-session guard).
 
+### Audio and video transcription providers
+
+- [x] Regression: `test/gemini-transcription.test.js` covers the write-only key, model validation,
+  network gating, message directives, bounded file streaming, provider response handling, upload
+  cleanup on success/failure/cancellation, and portable attachment handling. The mocked Slack
+  cases in `test/slack-voice-delivery.test.js` verify the engine receives Gemini visual evidence
+  for both spoken and silent video, along with any transcript after it is posted, without
+  invoking the local video analyzer for Cloud.
+- [ ] Live, repeat on Claude Code and Codex in separate private QA conversations with Allow
+  network on. Use an isolated gateway with local Whisper installed and a Google AI Studio test
+  key. Record “Șapte stele albastre” in a 3–10 second WAV and in an MP4 that shows a blue square.
+  With Cloud selected, use each of the three models to send one attachment at a time with
+  “Quote the spoken phrase exactly.” On a new turn use `:tlocal Quote the spoken phrase exactly.`
+  with the WAV. Switch the default to Local and use `:tcloud Quote the spoken phrase exactly.`
+  with the MP4. Pass when each source thread shows the spoken Romanian phrase in a transcript
+  before the answer, the chosen provider matches the default or override, and the next
+  unprefixed message uses the stored default. In Cloud mode, attach a silent MP4 showing a
+  blue square and ask “What color is the square?” Verify the answer identifies blue from the
+  Gemini observations and the turn uses neither local Whisper nor the local frame analyzer.
+- [ ] Live, engine-independent admin/settings and failure gates. Reload Messages after saving a
+  key and each of the three models. Confirm the selected values persist and the key is shown
+  only as configured. In a private test conversation, clear the key and send `:tcloud` with
+  only the WAV. Restore the key, turn Allow network off, and repeat. Pass when each request
+  names the missing prerequisite, sends no upload or local fallback, and starts no agent.
+  Restore the fixture settings.
+
 ### Voice prompts (optional local Whisper + Slack fallback)
 - [x] Regression: Slack awaits the transcript post before spawning either Claude or Codex; an
       unsuccessful post reports the failure and starts no engine. Plain-text blocks suppress Slack

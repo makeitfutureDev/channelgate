@@ -29,6 +29,7 @@ import { activeAgentMail, AgentMailError, parseAskDirective } from "../gateway/a
 // Conversation kinds as the channel store spells them. The store's vocabulary is Slack's, and it is
 // a SECURITY value there (it decides whether a private channel's name may appear in App Home), so
 // the mapping is explicit rather than a passthrough of whatever a platform calls things.
+import { attachmentNote } from "../gateway/attachment-note.ts";
 import { prepareVoiceAttachments, hasVoiceAttachments } from "./voice.js";
 import { voiceTranscriptReplies } from "../gateway/voice-transcript-replies.js";
 import { createConversationControls, wasSteered } from "./conversation-controls.js";
@@ -245,9 +246,11 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       const saved = await saveInboundAttachments(message, { slug: entry.slug, meta, log });
       skipped = saved.skipped;
       signal.throwIfAborted();
-      if (hasVoiceAttachments(message)) progress.phase('Transcribing voice locally');
       prepared = await voice(message, saved.paths, {
         signal,
+        root: effectiveWorkDir(entry.slug, meta),
+        allowNetwork: Boolean(meta.allowNetwork),
+        onTranscribing: (label) => progress.phase(label),
         removeProcessed: (file) => removeRegularFileWithin(
           path.join(effectiveWorkDir(entry.slug, meta), "uploads"),
           file.path,
@@ -292,10 +295,11 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       // after the session queue and behind the placeholder, like Slack's first-turn replay.
       const threadContext = await hydrateFreshThread({ connector, message, slug: entry.slug, sessionKey, log });
       signal.throwIfAborted();
+      const videoNote = attachmentNote(Array.from(prepared.videoPaths || [], (path) => ({ path, mimetype: "video/unknown", mediaProcessing: prepared.provider })));
       result = await run({
         channelId: message.conversationId,
         authorId: message.userId,
-        text: threadContext + prepared.text,
+        text: threadContext + prepared.text + videoNote,
         ...(!fork && message.trigger !== "reaction" ? { chatInput: message.text } : {}),
         // A session healed, switched or failed over mid-turn replays the thread the same way,
         // unless this turn already carries it.

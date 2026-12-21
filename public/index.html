@@ -844,7 +844,15 @@
                 </select>
                 <em class="state">"Ask" posts a message with buttons in the Slack thread and runs nothing until someone clicks; the click re-runs the same message on the chosen harness. Scheduled runs, background agents and API runs cannot be asked and always switch automatically.</em>
               </label>
-                  <label class="toggle"><input type="checkbox" id="set-whisper-enabled" /> Use <strong>local Whisper</strong> for voice notes when installed. Slack can fall back to a completed Slack transcript. Teams requires local Whisper for voice notes.</label>
+                  <h4>Audio and video transcription</h4>
+                  <p class="desc">Cloud uses Gemini for speech and on-screen activity. It requires Allow network. Start a message with :tlocal or :tcloud to choose its provider.</p>
+                  <label>Default transcription provider <select id="set-transcription-provider"><option value="local">Local · Whisper</option><option value="cloud">Cloud · Google Gemini</option></select></label>
+                  <label>Gemini transcription model <select id="set-transcription-gemini-model"><option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option><option value="gemini-3.8-flash">Gemini 3.8 Flash</option><option value="gemini-helium">Gemini Helium</option></select></label>
+                  <label><span>Gemini transcription API key <em class="state" id="transcription-key-state"></em></span>
+                    <input id="set-transcription-key" type="password" placeholder="Leave blank to keep current" autocomplete="new-password" maxlength="256" />
+                    <div class="tok-foot"><button type="button" class="clear-tok" id="clear-transcription-key">clear</button></div>
+                  </label>
+                  <label class="toggle"><input type="checkbox" id="set-whisper-enabled" /> Enable local Whisper</label>
                   <label class="field">
                     <span>Warm-session keep-alive (e.g. <code>10m</code>, <code>0</code> to disable)</span>
                     <input id="set-keepalive" type="text" placeholder="10m" />

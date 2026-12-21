@@ -1,3 +1,4 @@
+import { GEMINI_TRANSCRIPTION_MODELS, transcriptionOverride } from "../../config/transcription.ts";
 import { normalizePrivateMcpHosts } from "../../config/private-mcp-hosts.js";
 import { parsePushKey } from "../../gateway/voice/apns.ts";
 import { normalizeLogoColor } from "../../config/appearance.js";
@@ -497,6 +498,7 @@ export function createSettingsRouter({
           const name = rawName.toLowerCase();
           if (!MODEL_SHORTCUT_NAME_RE.test(name) || Object.hasOwn(shortcuts, name)) return res.status(400).json({ error: `invalid or duplicate model shortcut "${rawName}"` });
           if (effortShortcut(name)) return res.status(400).json({ error: `model shortcut "${rawName}" is reserved for effort (:low, :mid, :medium, :high)` });
+          if (transcriptionOverride(name)) return res.status(400).json({ error: "The :tlocal and :tcloud shortcuts are reserved for transcription." });
           if (!target || !ENGINES.includes(target.engine) || typeof target.model !== "string" || !(isValidModel(target.model) || isLicenseListedModel(target.model, target.engine)) || !modelBelongsToEngine(target.model, target.engine))
             return res.status(400).json({ error: `invalid model target for shortcut "${rawName}"` });
           shortcuts[name] = { engine: target.engine, model: target.model };
@@ -542,6 +544,21 @@ export function createSettingsRouter({
       if (typeof body.engineFallbackMode === "string" && ENGINE_FALLBACK_MODES.includes(body.engineFallbackMode)) patch.engineFallbackMode = body.engineFallbackMode;
       if (typeof body.showMessageCost === "boolean") patch.showMessageCost = body.showMessageCost;
       if (typeof body.whisperEnabled === "boolean") patch.whisperEnabled = body.whisperEnabled;
+      if (Object.hasOwn(body, "transcriptionProvider")) {
+        if (!["local", "cloud"].includes(body.transcriptionProvider)) return res.status(400).json({ error: "Choose Local or Cloud for transcription." });
+        patch.transcriptionProvider = body.transcriptionProvider;
+      }
+      if (Object.hasOwn(body, "transcriptionGeminiModel")) {
+        if (!GEMINI_TRANSCRIPTION_MODELS.includes(body.transcriptionGeminiModel)) return res.status(400).json({ error: "Choose a supported Gemini transcription model." });
+        patch.transcriptionGeminiModel = body.transcriptionGeminiModel;
+      }
+      if (Object.hasOwn(body, "transcriptionGeminiApiKey")) {
+        if (typeof body.transcriptionGeminiApiKey !== "string") return res.status(400).json({ error: "The Gemini transcription API key must be text." });
+        const key = body.transcriptionGeminiApiKey.trim();
+        if (key && !isGeminiApiKey(key)) return res.status(400).json({ error: "Paste only the Gemini API key value." });
+        if (key) patch.transcriptionGeminiApiKey = key;
+      }
+      if (body.clearTranscriptionGeminiApiKey === true) patch.transcriptionGeminiApiKey = "";
       // Strict integer inputs: blank, boolean and null must never silently change admission.
       for (const [key, min, max] of [["maxConcurrentRuns", 1, 500], ["reservedInteractiveRuns", 0, 499]]) {
         if (body[key] === undefined) continue;

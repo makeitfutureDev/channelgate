@@ -49,7 +49,10 @@ import { clearStoppedTurn, formatStoppedTurnContext, saveStoppedTurn, takeStoppe
 import { isMemorySaveTool } from "../gateway/channel-memory.js";
 import { maybeQueueMemoryReview } from "../gateway/memory-review.js";
 import { maybeDiagnoseRunError } from "../gateway/diagnosis.js";
-import { composeVoicePrompt, isAudioFile, resolveAudioTranscripts } from "../gateway/transcribe.js";
+import { attachmentNote } from "../gateway/attachment-note.ts";
+import { transcriptionDirective } from "../config/transcription.ts";
+import { mediaKind, selectTranscription } from "../gateway/media-transcription.ts";
+import { composeVoicePrompt, resolveAudioTranscripts } from "../gateway/transcribe.js";
 import { postVoiceTranscripts } from "./voice-transcripts.js";
 import { formatUpdateResult, startUpdate } from "../gateway/updater.js";
 import { isForceStopping } from "../gateway/shutdown.js";
@@ -57,7 +60,7 @@ import { noteBotReply, noteUserActivity } from "../gateway/nudges.js";
 import { applyLoopWakeup, stopLoops, stopThreadLoops } from "../gateway/loops.js";
 import { buildPendingReportForUser } from "../gateway/followups.js";
 
-import { resolveSlackConfig, getProgressView, getTrustedBotApps, getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges, getSlackAdminUserToken, getWhisperEnabled, getEngineFallbackMode, getModelShortcuts, isEngineEnabled, getDefaultModel } from "../config/settings.js";
+import { resolveSlackConfig, getProgressView, getTrustedBotApps, getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges, getSlackAdminUserToken, getEngineFallbackMode, getModelShortcuts, isEngineEnabled, getDefaultModel } from "../config/settings.js";
 import { parseModelShortcut, liftMentionSelector, effortShortcut, EFFORT_SHORTCUT_NAMES } from "../config/model-shortcuts.js";
 import { mdToMrkdwn, resolveMentions } from "./format.js";
 import { answerImageBlocks, shareAnswerImageFiles } from "./images.js";
@@ -1479,7 +1482,10 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
     // from the thread root is wanted only while its bytes are missing from that folder.
     const dest = { root: effectiveWorkDir(entry.slug, meta), sub: uploadsSubFor(threadKey) };
     const wantedFiles = files.length ? await filterCarriedRootFiles(files, dest) : [];
-    let promptForClaude = prompt || (
+    const media = wantedFiles.filter(mediaKind);
+    const directive = media.length ? transcriptionDirective(prompt) : { text: prompt, override: "" };
+    const request = directive.text;
+    let promptForClaude = request || (
       wantedFiles.length && slackTables.length
         ? "Please review the attached file(s) and pasted Slack table(s), then respond."
         : slackTables.length
@@ -1492,8 +1498,8 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
     if (wantedFiles.length) {
       const botToken = resolveSlackConfig().botToken;
       const files = wantedFiles; // the deliverable set — carried root files already filtered above
-      const audio = files.filter(isAudioFile);
-      const ordinaryFiles = files.filter((file) => !isAudioFile(file));
+      const selection = media.length ? selectTranscription({ override: directive.override, allowNetwork: Boolean(meta.allowNetwork) }) : null;
+      const ordinaryFiles = files.filter((file) => mediaKind(file) !== "audio");
       let saved = [];
       if (ordinaryFiles.length) {
         // A large download is a waiting state, and every waiting state announces itself: the
@@ -1509,29 +1515,31 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
           if (announce) setAssistantStatus(client, event.channel, threadKey, "");
         }
       }
-      const ordinary = saved.filter((s) => s.path);
+      const ordinary = saved.map((s, index) => ({ ...s, mimetype: ordinaryFiles[index]?.mimetype, mediaProcessing: mediaKind(ordinaryFiles[index]) === "video" ? selection?.provider : undefined })).filter((s) => s.path);
       attachmentPaths = ordinary.map((s) => s.path);
       const failed = saved.filter((s) => s.skipped);
       let note = "";
-      if (audio.length) {
-        const localEnabled = getWhisperEnabled();
-        setAssistantStatus(
-          client,
-          event.channel,
-          threadKey,
-          localEnabled ? "is transcribing voice locally…" : "is reading a Slack transcript…",
-          [localEnabled ? "Transcribing voice locally…" : "Reading Slack transcript…"],
-        );
+      if (selection) {
+        const { unavailable } = selection;
+        const label = unavailable && selection.slackFallback ? "Reading Slack transcript" : selection.label;
+        if (!unavailable || selection.slackFallback) {
+          setAssistantStatus(client, event.channel, threadKey, `${label}…`, [`${label}…`]);
+        }
         let voice;
         try {
-          voice = await resolveAudioTranscripts(audio, {
-            localEnabled: getWhisperEnabled(),
+          voice = await resolveAudioTranscripts(media, {
+            localEnabled: !unavailable,
+            localTranscriber: selection.transcribe,
+            localOptions: { root: dest.root },
+            unavailable,
+            useSlackFallback: (file) => selection.slackFallback && mediaKind(file) === "audio",
             downloadLocal: async (file) => {
-              const [local] = await downloadSlackFiles([file], botToken, dest);
-              if (!local?.path) throw new Error(local?.skipped || "Slack audio download failed.");
-              return local;
+              const video = mediaKind(file) === "video";
+              const local = video ? saved[ordinaryFiles.indexOf(file)] : (await downloadSlackFiles([file], botToken, dest))[0];
+              if (!local?.path) throw new Error(local?.skipped || "Slack media download failed.");
+              return { ...local, mimetype: file.mimetype, video };
             },
-            removeProcessed: (file) => removeRegularFileWithin(path.join(dest.root, "uploads"), file.path),
+            removeProcessed: (file) => file.video ? Promise.resolve(true) : removeRegularFileWithin(path.join(dest.root, "uploads"), file.path),
             slackOptions: { botToken },
           });
         } finally {
@@ -1539,7 +1547,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
           setAssistantStatus(client, event.channel, threadKey, "");
         }
         if (voice.localFailed.length) {
-          await logEvent("local_attachment_transcription_failed", {
+          await logEvent(selection.provider === "local" ? "local_attachment_transcription_failed" : "cloud_attachment_transcription_failed", {
             channel: event.channel,
             author: event.user,
             slug: entry.slug,
@@ -1562,11 +1570,14 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
             reasons: voice.cleanupFailed.map((item) => `${item.name}: ${item.reason}`).join("; ").slice(0, 1000),
           });
         }
-        if (!voice.transcripts.length && !prompt.trim()) {
+        if (!voice.transcripts.length && !request.trim() && !ordinary.length) {
           await client.chat.postMessage({
             channel: event.channel,
             ...threadOpts,
-            text: "🎙️ Local voice transcription is disabled or unavailable, and Slack has no completed transcript yet. Click *Generate transcript* on the voice note, then mention me again or react 🤖.",
+            text: voice.failed.some((file) => file.code === "NO_SPEECH") ? "🎙️ No speech detected in the recording."
+              : selection.slackFallback
+                ? `🎙️ ${unavailable || "Local voice transcription failed."} Slack has no completed transcript yet. Click *Generate transcript* on the voice note, then mention me again or react 🤖.`
+                : `🎙️ ${voice.failed[0]?.reason || unavailable || "The recording could not be transcribed."}`,
           });
           return;
         }
@@ -1583,12 +1594,9 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
           await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: "⚠️ I couldn’t post the audio transcript, so processing hasn’t started. Please try again." }).catch(() => {});
           return;
         }
-        promptForClaude = composeVoicePrompt({ text: prompt, ...voice }) || promptForClaude;
+        promptForClaude = composeVoicePrompt({ text: request, ...voice }) || promptForClaude;
       }
-      if (ordinary.length) {
-        const list = ordinary.map((s) => `- ${s.path}${s.mimetype ? ` (${s.mimetype})` : ""}`).join("\n");
-        note += `\n\n[The user attached ${ordinary.length} file(s), saved locally. Use your Read tool to view them — images render visually:\n${list}\n]`;
-      }
+      note += attachmentNote(ordinary);
       if (failed.length) {
         const reasons = failed.map((s) => `- ${s.name || "file"}: ${s.skipped}`).join("\n");
         note += `\n\n[${failed.length} attachment(s) could NOT be downloaded — do NOT pretend to see them; tell the user the reason verbatim:\n${reasons}\n]`;
