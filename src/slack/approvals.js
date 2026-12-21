@@ -15,7 +15,7 @@ import { replacedCardNotice } from "../gateway/user-approval-requests.ts";
 import { RETIRED_TOOL_CARD_NOTICE } from "../gateway/control-plane-approvals.js";
 import {
   APPROVAL_NOT_AUTHORIZED, DURABLE_APPROVALS_UNAVAILABLE, MODEL_REQUESTED_REFUSAL,
-  approvalClickMatchesCard, approvalIsModelRequested, approvalScopesFor, canResolveApproval, closedCardNotice, lookupApproval, setApprovalCardRenderer,
+  approvalClickMatchesCard, approvalIsModelRequested, approvalScopesFor, canResolveApproval, closedCardNotice, goneCardNotice, lookupApproval, setApprovalCardRenderer,
 } from "../gateway/approvals.ts";
 import { APPROVAL_ACTION, APPROVAL_COMMENT_INPUT, approvalRequestCard } from "../gateway/approval-card.ts";
 import { uiNotice } from "../platforms/ui-intent.ts";
@@ -127,17 +127,24 @@ function goneNotice(record, durable) {
     : uiNotice("Approval handled", durable ? "✅ This durable approval was already handled and cannot be used twice." : "⏱ This approval expired or was already handled.");
 }
 
-async function beforeApprovalClick({ client, envelope, ref, data, openDialog }) {
+async function beforeApprovalClick({ client, envelope, ref, data, openDialog, apply }) {
   const { entry, record, durable } = lookupApproval(ref);
   const { channel, userId: clicker, messageTs: ts } = envelope;
   if (!entry) {
-    // A card that was retired for a newer one says so; it was not "handled" by anyone.
+    // A card replaced by a newer one, or closed, on its own message: the router's answer rewrites
+    // the card and tells the clicker why (card-action-handlers.ts, `gone`), through the click's
+    // response_url where the app has since left the conversation.
+    // (Comment opens no dialog for it: the decision would refuse an empty comment before reading the record.)
+    if (data.decision !== "comment" && goneCardNotice(record) && approvalClickMatchesCard(record, { channelId: channel, messageTs: ts })) return true;
+    // Any other request no longer pending: the clicked card says so. Where Slack refuses the edit
+    // (the app left the conversation), it is shown as any routed answer is, which falls back to the
+    // click's response_url.
     const replaced = replacedCardNotice(record);
     const notice = goneNotice(record, durable);
     try {
       await client.chat.update({ channel, ts, text: replaced ? goneTitle(replaced) : closedCardNotice(record) ? "Approval closed" : "Approval handled", blocks: blocksOf(notice) });
     } catch {
-      /* message gone */
+      await apply({ final: true, text: notice.text, replace: notice });
     }
     return false;
   }
@@ -223,7 +230,9 @@ setSlackCardLook(APPROVAL_ACTION, {
     return comment === null ? null : { [APPROVAL_COMMENT_INPUT]: comment };
   },
   // A decision repaints its own card (gateway/approvals.ts); a refusal Slack has words for is said privately.
-  after: async (result, { client, envelope }) => {
+  after: async (result, { client, envelope, apply }) => {
+    // A card no longer decidable was repainted by no decision: shown as any routed answer is.
+    if (result.gone) return apply();
     if (result.final) return;
     const words = AFTER_WORDS.get(result.text);
     if (words) await whisper(client, envelope, words);

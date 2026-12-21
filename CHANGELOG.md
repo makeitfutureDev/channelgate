@@ -22,6 +22,12 @@
   default or a thread's own pin), threads that had already run kept answering on the old model,
   while the gateway showed no model. Such a thread now runs Claude Code's own default from its
   next message, like a new thread. Codex already behaved this way.
+- Fixed: on Slack, clicking a card in a conversation the agent had been removed from gave no
+  answer at all, and an approval card replaced by a newer one kept its Approve button. The click
+  is now always answered (through the reply address Slack gives every click when the usual
+  message calls are refused), and clicking a replaced or closed approval card rewrites it to say
+  so, with no buttons left, and tells the clicker why. The second part applies on Slack,
+  Microsoft Teams and Google Chat.
 
 - Fixed: when another harness or license took over a turn and came back with nothing, the
   takeover note ("… — using Claude.") was posted as the answer. The person is now told the run

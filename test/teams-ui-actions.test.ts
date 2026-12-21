@@ -183,6 +183,16 @@ test("a decision that repaints its own cards is not repainted again, and a missi
   assert.equal(done, 1);
 });
 
+test("a card no longer decidable (gone) is repainted on the clicked message with its own notice, past the look's settled card", async () => {
+  const s = surface();
+  const notice = "This request was replaced by a newer card and decides nothing any more.";
+  const answered: any = await applyCardResult(interaction, { final: true, gone: true, text: notice, replace: uiNotice("↪️ ChannelGate user approval", notice),
+    reply: { text: notice, privately: true } }, respond, { connector: s.connector, look: { repaintsItself: true, settled: () => ({ type: "AdaptiveCard", body: [{ type: "TextBlock", text: "Approval recorded" }] }) } });
+  assert.deepEqual(answered.body.map((item: any) => item.text), ["↪️ ChannelGate user approval", notice]);
+  assert.equal(s.updates.length, 1);
+  assert.deepEqual([s.updates[0].messageId, s.updates[0].card], ["card-9", answered]);
+});
+
 test("a private answer is the invoke response only; a form comes back with its error; a card answer is rendered", async () => {
   const s = surface();
   const refused: any = await applyCardResult(interaction, { final: false, denied: true, text: "No.", reply: { text: "Not yours.", privately: true } }, respond, { connector: s.connector });

@@ -91,6 +91,11 @@ export interface CardActionResult {
   replace?: UiCard | UiNotice;
   // The shared card is closed: a chat system whose delete leaves no trace deletes it; any other shows `replace`.
   remove?: true;
+  // The card's record can no longer be decided for a reason of its own (replaced by a newer card,
+  // closed): nothing decided it, so nothing repainted it. The chat system shows `replace` on the
+  // clicked card even where its look says a decision repaints its own card, and tells the clicker
+  // `reply` as well.
+  gone?: true;
   // A message only the clicker sees (a card, when the answer has buttons of its own).
   reply?: { text: string; privately: true; card?: UiCard };
   // The form again, with what the clicker must fix.

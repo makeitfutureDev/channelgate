@@ -219,6 +219,15 @@ test("a card the decision or the feature already settled is not repainted again"
   assert.deepEqual(told, [EVENT]);
 });
 
+test("a card no longer decidable (gone) is repainted even where a decision repaints its own card, and the clicker is told", async () => {
+  const c = chat();
+  const notice = "This request was replaced by a newer card and decides nothing any more.";
+  await applyCardResult(event, { final: true, gone: true, text: notice, replace: uiNotice("↪️ ChannelGate user approval", notice), reply: { text: notice, privately: true } },
+    { connector: c.connector, look: { repaintsItself: true } });
+  assert.deepEqual(c.updates, [{ conversationId: SPACE, messageId: MESSAGE, card: chatCard("↪️ ChannelGate user approval", [chatText(notice)]), text: "↪️ ChannelGate user approval" }]);
+  assert.deepEqual(c.posts, [{ conversationId: SPACE, threadKey: THREAD, ephemeralTo: ACTOR_RESOURCE, text: notice }]);
+});
+
 test("a repaint that fails is logged and its line goes to the clicker; a strict repaint fails the click", async () => {
   const warnings: string[] = [];
   const c = chat({ async updateCard() { throw new Error("quota"); } });

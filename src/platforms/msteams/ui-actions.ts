@@ -95,9 +95,11 @@ export async function applyCardResult(interaction: TeamsCardInteraction, result:
   if (result.final) look.done?.(interaction, result);
   if (result.final && result.replace) {
     const line = look.lineWhenSettled === true;
-    const card = look.settled?.(result) || (line ? lineCard(result.text, look.line) : renderReplace(result.replace));
+    // A card no longer decidable (`gone`) shows its own notice: nothing decided it, so no look's
+    // settled card and no decision repainted it.
+    const card = (!result.gone && look.settled?.(result)) || (line ? lineCard(result.text, look.line) : renderReplace(result.replace));
     if (look.repaint) await look.repaint(interaction, result);
-    else if (!look.repaintsItself && interaction.responseMessageId && typeof connector.updateCard === "function") {
+    else if ((!look.repaintsItself || result.gone) && interaction.responseMessageId && typeof connector.updateCard === "function") {
       // The message text beside the card: the outcome line, or the notice's title and first line.
       const text = line ? result.text : `${result.replace.title}: ${result.replace.text.split("\n")[0]}`;
       await connector.updateCard({ conversationId: interaction.nativeConversationId, messageId: interaction.responseMessageId, card, text }).catch(() => {});

@@ -99,6 +99,7 @@ test("a late click routed through the card action router repaints the closed car
   const respond = neutralCardActions().find((definition: any) => definition.name === "approval.respond")!;
   const result: any = await respond.handle({ ref: id, data: { decision: "deny" }, values: {}, conversationId: TEAMS, messageId, actorId: AUTHOR } as any);
   assert.equal(result.final, true);
+  assert.equal(result.gone, true, "nothing decided it, so the chat system repaints the clicked card itself");
   assert.equal(result.text, CLOSED_CARD_NOTICE);
   assert.equal(result.reply.text, CLOSED_CARD_NOTICE);
   assert.ok(JSON.stringify(result.replace).includes(CLOSED_CARD_NOTICE));

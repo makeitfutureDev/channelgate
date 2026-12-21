@@ -6758,7 +6758,20 @@ both intake paths call).
   rewritten to say a newer card replaced it, where the chat system can edit a message
   (`messageEdit`) and the agent still reaches the conversation, and a click on it answers the
   same ("This request was replaced by a newer card and decides nothing any more…") instead of
-  "already handled".
+  "already handled". The click also rewrites the clicked card to that notice, with nothing left
+  to click, and tells the clicker the sentence privately, on every chat system (the router's
+  answer is marked `gone`; a card closed because its waiting call ended is answered the same
+  way), so a card whose rewrite could not reach it at retirement (the agent was out of the
+  conversation) is rewritten by the first click on it. On Slack this works even while the agent
+  is still out of that conversation: see the card clicks below.
+- **A click on a Slack card is answered even where the agent is no longer in the
+  conversation.** Slack refuses `chat.update`, `chat.delete` and `chat.postEphemeral` in a
+  conversation the app has left, but still delivers a click on a message it posted there with a
+  `response_url` that works for 30 minutes. When the usual call fails, every card of the card
+  model answers through it instead (`src/slack/ui-actions.ts`): the private reply as an
+  ephemeral that replaces nothing, a settled card's repaint as `replace_original`, a removal as
+  `delete_original`. Only after the usual call failed, and once; an ephemeral card keeps its own
+  path. Without a `response_url` (or when it fails too) the failure is logged as before.
 - **An organization admin decides the card wherever it was posted**, on every chat system: also
   in a locked conversation that names the person and not the admin. Every other card there is
   still decided only by someone who may talk in that conversation.

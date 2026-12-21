@@ -144,6 +144,42 @@ it needs no change; its leg below only confirms that.
 - [ ] Live, Codex (same channel, Codex harness): set and clear the Codex default model the same
   way. Pass: after clearing, the existing thread and a new one both run the Codex CLI default (no
   change in behaviour expected).
+## A card clicked where the agent is no longer present, and a replaced approval card (0.7.3, 2026-12-21)
+
+The engine cannot affect this: no turn runs, the click is answered by the gateway's card router
+and the chat system's renderer alone (engine-independent; QA registry case ONE-USER-09).
+
+- `test/slack-click-outside-membership.test.ts`: `chat.postEphemeral` refused with
+  `not_in_channel` or `channel_not_found` → the answer goes through `respond` once, ephemeral,
+  `replace_original: false`, and no visible thread fallback; `chat.update` refused → `respond`
+  with `replace_original: true` and no buttons; `chat.delete` refused → `delete_original: true`;
+  the usual calls succeeding → `respond` never called; no `response_url` → logged and the
+  non-refusal thread fallback as before, and a failing `response_url` is tried once and logged;
+  an ephemeral card in a thread keeps its own path. The ONE-USER-09 sequence with the Slack
+  approval look and the real router: the person writes in A, the agent leaves A, the person
+  writes in B; an admin's click on A's card while the agent is absent decides nothing, rewrites
+  the card through `respond` (no buttons, the replaced-card notice) and tells the admin the same
+  sentence; with the agent present the same click uses `chat.update` and `chat.postEphemeral`
+  and never `respond`; a click on B's pending card still approves the person as before.
+- `test/teams-ui-actions.test.ts`, `test/googlechat-ui-actions.test.ts`: a `gone` answer is
+  repainted on the clicked message even where the approval look repaints its own decisions, with
+  its own notice rather than "Approval recorded"; on Google Chat the clicker is also told privately.
+- `test/approval-call-ended.test.ts`: a late click on a card closed because its call ended is
+  answered `gone`.
+
+Live acceptance (Slack, engine-independent):
+
+- [ ] Fixture: a private test channel A and a second channel B, both with the agent, and a test
+  account that is neither approved nor an admin. That account mentions the agent in A: the
+  "Approve <name> as a ChannelGate user?" card is posted in A. Remove the agent from A (the
+  Activity page's Admin & security events show `conversation_archived`). The account mentions
+  the agent in B: `user_approval_request_retired`, and a new card in B. Within 30 minutes, an
+  organization admin clicks Approve on the card in A while the agent is still absent. Pass: the
+  account is not approved; the card in A now reads "This request was replaced by a newer card and
+  decides nothing any more…" with no buttons, for everyone in A; the admin sees the same sentence
+  privately. Then add the agent back to A and click a button on another retired card there (or
+  repeat the sequence): the card is rewritten and the admin answered the same way. Approving the
+  card in B still approves the account.
 
 ## An empty answer after a takeover, and four acceptance cases moved into the suite (0.7.3, 2026-12-21)
 

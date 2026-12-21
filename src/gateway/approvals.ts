@@ -146,6 +146,9 @@ export interface ApprovalDecisionResult {
   started?: boolean;
   jobId?: string;
   jobLabel?: string;
+  // A click on a card no longer decidable for a reason of its own (replaced, closed): what that
+  // card should now read (goneCardUi), when the click came from the card itself.
+  gone?: UiCard;
 }
 
 // What a decided card says, as facts (ApprovalCardOutcome, ./approval-card.ts), drawn on every
@@ -246,6 +249,18 @@ export function closedCardNotice(record: { status?: string } | null | undefined)
 /** The words for a click on a card no longer decidable for a reason of its own (replaced, closed); "" otherwise. */
 export function goneCardNotice(record: { status?: string; error?: string } | null | undefined): string {
   return replacedCardNotice(record) || closedCardNotice(record);
+}
+
+/**
+ * What a card no longer decidable for a reason of its own reads once it is clicked: the same notice
+ * its repaint at retirement or closing writes (replaceApprovalCard, closeOrphanedApproval), so a
+ * card that repaint could not reach (the agent was out of the conversation) is rewritten by the
+ * click. Null for any other record.
+ */
+export function goneCardUi(record: { status?: string; error?: string; toolName?: string } | null | undefined): UiCard | null {
+  const notice = goneCardNotice(record);
+  if (!notice) return null;
+  return approvalOutcomeNotice({ kind: closedCardNotice(record) ? "closed" : "replaced", toolName: record?.toolName || "Approval", notice });
 }
 
 // Settle a volatile request whose waiting call ended. Synchronous up to the repaint: the closed
@@ -1035,7 +1050,11 @@ export async function handlePlatformApproval({ id, conversationId, messageId, ac
   if (!answer) return { ok: false, code: 400, error: "Invalid approval decision" };
   const { decision, scope } = answer;
   const { entry, record, durable, resolved } = lookupApproval(id);
-  if (!entry) return { ok: false, code: resolved ? 409 : 404, error: goneCardNotice(record) || "Approval expired or already handled" };
+  if (!entry) {
+    // A replaced or closed card is rewritten only when the click came from that card itself.
+    const gone = approvalClickMatchesCard(record, { channelId: conversationId, messageTs: messageId }) ? goneCardUi(record) : null;
+    return { ok: false, code: resolved ? 409 : 404, error: goneCardNotice(record) || "Approval expired or already handled", ...(gone ? { gone } : {}) };
+  }
   // The one binding rule of a click and its card (approvalClickMatchesCard), on every chat system:
   // the card's own message, or, for a durable row whose card id was never recorded, its conversation.
   if (!actorId || !approvalClickMatchesCard(entry, { channelId: conversationId, messageTs: messageId })) return { ok: false, code: 403, error: "Approval does not belong to this message" };
