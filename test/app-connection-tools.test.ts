@@ -84,11 +84,12 @@ test("the list is the person's own private accounts only, each with whether it m
     raw("ca_was", "EXPIRED", "mail"), raw("ca_next", "INITIATED", "reconnect-ca_was", { created_at: ago(2) })]);
   const list = await ownConnectionsForTool(who(), p.options);
   assert.deepEqual(list, [
-    { id: "ca_ok", app: "gmail", status: "ACTIVE", alias: "work", removable: false }, { id: "ca_old", app: "gmail", status: "EXPIRED", alias: "old", removable: true },
-    { id: "ca_try", app: "gmail", status: "INITIATED", alias: "", removable: true }, { id: "ca_off", app: "gmail", status: "DISABLED", alias: "off", removable: false },
-    // A sign-in started minutes ago or of unknown age, and both halves of a Reconnect in progress.
-    { id: "ca_now", app: "gmail", status: "INITIATED", alias: "", removable: false }, { id: "ca_undated", app: "gmail", status: "INITIATED", alias: "", removable: false },
-    { id: "ca_was", app: "gmail", status: "EXPIRED", alias: "mail", removable: false }, { id: "ca_next", app: "gmail", status: "INITIATED", alias: "reconnect-ca_was", removable: false },
+    { id: "ca_ok", app: "gmail", status: "ACTIVE", alias: "work", removable: false, held: "" }, { id: "ca_old", app: "gmail", status: "EXPIRED", alias: "old", removable: true, held: "" },
+    { id: "ca_try", app: "gmail", status: "INITIATED", alias: "", removable: true, held: "" }, { id: "ca_off", app: "gmail", status: "DISABLED", alias: "off", removable: false, held: "" },
+    // A sign-in started minutes ago or of unknown age, and both halves of a Reconnect in progress:
+    // each carries why it is not removable yet, so a listing can say so.
+    { id: "ca_now", app: "gmail", status: "INITIATED", alias: "", removable: false, held: "recent" }, { id: "ca_undated", app: "gmail", status: "INITIATED", alias: "", removable: false, held: "recent" },
+    { id: "ca_was", app: "gmail", status: "EXPIRED", alias: "mail", removable: false, held: "reconnecting" }, { id: "ca_next", app: "gmail", status: "INITIATED", alias: "reconnect-ca_was", removable: false, held: "recent" },
   ]);
   await assert.rejects(ownConnectionsForTool(who(), { ...p.options, getConfig: () => config("personal") }), refused(409, /SDK mode/));
   const down = { ...p.options, fetch: async () => { throw new Error("provider said ak_private_fixture"); } };
@@ -143,7 +144,7 @@ test("the daemon handler: an approved person in SDK mode, their own accounts, an
     remove: async (input: Loose) => { assert.deepEqual(input, { ownerId: "UOWNER", connectionId: "ca_old" }); return { deleted: true, id: "ca_old", app: "gmail", alias: "my private alias", status: "EXPIRED" }; }, ...extra }) as any;
   assert.ok(DAEMON_IPC_KINDS.includes(APP_CONNECTIONS_IPC));
   assert.deepEqual(await handleAppConnections({ ...TURN, action: "list" }, deps()),
-    { ok: true, connections: [{ id: "ca_old", app: "gmail", alias: "old", status: "EXPIRED", removable: true }] });
+    { ok: true, connections: [{ id: "ca_old", app: "gmail", alias: "old", status: "EXPIRED", removable: true, held: "" }] });
   assert.deepEqual(await handleAppConnections({ ...TURN, action: "remove", id: "ca_old" }, deps()),
     { ok: true, removed: { id: "ca_old", app: "gmail", alias: "my private alias", status: "EXPIRED" } });
   assert.deepEqual(events, [{ name: "app_connection_removed", author: "UOWNER", channel: "C_CONN", app: "gmail", status: "EXPIRED", via: "tool" }]);
@@ -195,7 +196,8 @@ function toolFor(place: [string, string, string], extra: Loose = {}, connections
 }
 const ACCOUNTS = [
   { id: "ca_ok", app: "gmail", alias: "work", status: "ACTIVE", removable: false }, { id: "ca_old", app: "gmail", alias: "*old* <@U1>", status: "EXPIRED", removable: true },
-  { id: "ca_try", app: "hubspot", alias: "", status: "INITIATED", removable: true }, { id: "ca_now", app: "notion", alias: "", status: "INITIATED", removable: false },
+  { id: "ca_try", app: "hubspot", alias: "", status: "INITIATED", removable: true }, { id: "ca_now", app: "notion", alias: "", status: "INITIATED", removable: false, held: "recent" },
+  { id: "ca_was", app: "slack", alias: "team", status: "EXPIRED", removable: false, held: "reconnecting" },
 ];
 
 test("the tool's wording: the person's own connections with a state in words, and a dead one removed, in a conversation of each chat system", async () => {
@@ -205,7 +207,11 @@ test("the tool's wording: the person's own connections with a state in words, an
     assert.match(listed, /• gmail “work” — works — id `ca_ok`\n/, place[0]);
     assert.match(listed, /• gmail “old U1” — expired, needs a new sign-in — id `ca_old` — can be removed here/, "an alias is plain text, never markup or a mention");
     assert.match(listed, /• hubspot \(no alias\) — sign-in not finished — id `ca_try` — can be removed here/);
-    assert.match(listed, /• notion \(no alias\) — sign-in not finished — id `ca_now`\n/, "a sign-in that may still be in progress is not offered");
+    // A sign-in that may still be in progress is not offered, and the listing says why: an agent
+    // that answers from the listing alone (it need not call the removal) can then tell the person.
+    assert.match(listed, /• notion \(no alias\) — sign-in not finished — id `ca_now` — not removed yet: it was started less than an hour ago and may still be in progress\n/);
+    assert.match(listed, /• slack “team” — expired, needs a new sign-in — id `ca_was` — not removed: a new sign-in started with Reconnect is taking its place\n/);
+    assert.match(listed, /When you answer about a sign-in marked as not removed, say why, in those words, and that its owner can finish it or ask again later\.$/);
     assert.match(listed, /2 of these are of no use as they are: remove_credential \(type app_connection, `id`\) removes one/);
     const removed = said(await handlers.remove({ id: "ca_old" }));
     assert.match(removed, /^✅ Removed your gmail “old U1” connection \(it was: expired, needs a new sign-in\)\. Nothing was revoked at the application itself/);
@@ -220,7 +226,14 @@ test("the tool's wording: the person's own connections with a state in words, an
   const empty = toolFor(PLACES[0], {}, []);
   assert.match(said(await empty.handlers.list()), /You have no application connections of your own/);
   const clean = toolFor(PLACES[0], {}, ACCOUNTS.slice(0, 1));
-  assert.match(said(await clean.handlers.list()), /None of these can be cleaned up here\./);
+  const cleanList = said(await clean.handlers.list());
+  assert.match(cleanList, /None of these can be cleaned up here\.$/, "nothing held, nothing more to say");
+  // Only a sign-in that is held: nothing can be cleaned up, and the reason is still passed on.
+  const onlyHeld = said(await toolFor(PLACES[0], {}, [ACCOUNTS[0], ACCOUNTS[3]]).handlers.list());
+  assert.match(onlyHeld, /None of these can be cleaned up here\. When you answer about a sign-in marked as not removed, say why/);
+  // A held reason this build does not know is never printed.
+  const odd = said(await toolFor(PLACES[0], {}, [{ ...ACCOUNTS[3], held: "<@U1> something" }]).handlers.list());
+  assert.match(odd, /• notion \(no alias\) — sign-in not finished — id `ca_now`\n\nNone of these can be cleaned up here\.$/);
 });
 
 test("the tool removes nothing from a turn nobody is watching, and answers nothing for a run without a vouched person", async () => {

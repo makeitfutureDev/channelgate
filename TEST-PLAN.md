@@ -12648,7 +12648,11 @@ test/vscode-container.test.js`.
   the hour-old case is covered by the unit test alone and the live case runs on expired
   sign-ins; the answer must say that an expired account can be removed here and, after the
   removal, that nothing was revoked at the application (`test/app-connection-tools.test.ts`
-  holds the two sentences of the results that ask for it).
+  holds the two sentences of the results that ask for it). Third live run on Codex, same day:
+  asked to remove a sign-in started minutes earlier, the agent answered from the list without
+  calling the removal and could not say why; the list now carries the reason on that
+  sign-in's line (same test: "not removed yet: it was started less than an hour ago and may
+  still be in progress", the Reconnect line, and no reason printed for an unknown one).
 - [x] 0.7.3 (QA qa073, CONN-CLEANUP-02): a connection is never removed through Composio's own
   connection tool. Unit: `test/composio-connection-guard.test.ts` (the live case of
   CONN-CLEANUP-01-A, `COMPOSIO_MANAGE_CONNECTIONS` with a `gmail` `remove` entry, refused with

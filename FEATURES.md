@@ -12275,8 +12275,11 @@ when to offer it. Since 2026-12-21 the two results also ask for what a person ne
 the list asks the agent to say, for each account of no use, that it can be removed here as well
 as signed in again, and the removal asks it to say that the connection was removed here and
 that nothing was revoked at the application (on Codex both sentences were dropped from the
-answer in two live runs while the result only stated them). → TEST-PLAN: 0.7.3 (QA qa073,
-CONN-CLEANUP-01).
+answer in two live runs while the result only stated them). The list also says, on its own
+line, why a sign-in of no use is not offered for removal yet (it was started less than an hour
+ago and may still be in progress, or a new sign-in started with Reconnect is taking its place)
+and asks the agent to pass that on: an agent that answers from the list alone, without calling
+the removal, could not give the reason. → TEST-PLAN: 0.7.3 (QA qa073, CONN-CLEANUP-01).
 
 That tool is the only way an agent removes a connection. A run's Composio identities cannot
 remove one through Composio's own connection tool: the daemon's Composio transport
