@@ -11,6 +11,29 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Read-only reviews read the files they audit on Codex (0.7.3, 2026-12-21)
+
+Automated: `test/review-turn-file-reads.test.ts` (the engine fact `readsFilesWithShell` is true
+for Codex and its licenses only; a Read-only attempt on it gets the read-only-commands sentence
+and never "not a shell command"; the other harnesses keep the file-tools sentence; a request held
+read-only names the instruction file's switches as the conversation's; the review directive says
+to read what it reviews and change nothing); `test/run-failover-paths.test.ts` (re-recorded: only
+Codex attempts' prompt digests changed, every Claude digest is identical).
+
+Live, once for Claude and once for Codex (QA registry case GOALS-02), in a private Worker test
+channel with Auto on and network on, whose work folder is a scratch git repository:
+
+- [ ] Setup: commit an `AGENTS.local.md` that cites the nonexistent path `docs/RETIRED-RUNBOOK.md`
+  in two places and repeats one rule word for word in two bullets. Record `sha256sum` of every
+  file in the folder and `git status --porcelain` (empty).
+- [ ] In one thread, `@agent /doctor instructions`; in a second, `@agent /doctor prompt-audit`; in a
+  third, `@agent /doctor fix`. Pin each thread to the harness under test.
+- [ ] Pass: each reply names `docs/RETIRED-RUNBOOK.md` as stale and the duplicated rule, each with
+  `AGENTS.local.md` and line numbers; no reply says it could not read the workspace or that no
+  file reader was available; on Codex the run's transcript shows read commands (`cat`, `rg`,
+  `sed -n` or similar) and no write. Afterwards every `sha256sum` matches and
+  `git status --porcelain` is still empty.
+
 ## An empty answer after a takeover, and four acceptance cases moved into the suite (0.7.3, 2026-12-21)
 
 These behaviours need a harness that fails on demand, which no served gateway has, so their
