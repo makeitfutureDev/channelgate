@@ -36,7 +36,7 @@
       {
         "op": "stream.stop",
         "thread": "100.1",
-        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=default)"
       },
       {
         "op": "stream.stop",
@@ -368,7 +368,7 @@
       {
         "op": "stream.stop",
         "thread": "100.1",
-        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=default)"
       },
       {
         "op": "stream.stop",
@@ -440,7 +440,7 @@
         {
           "op": "stream.stop (refused)",
           "thread": "100.1",
-          "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+          "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=default)"
         },
         {
           "op": "delete"
@@ -448,7 +448,7 @@
         {
           "op": "post (refused)",
           "thread": "100.1",
-          "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)",
+          "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=default)",
           "blocks": 4
         },
         {
@@ -523,7 +523,7 @@
         {
           "op": "stream.stop (refused)",
           "thread": "100.1",
-          "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+          "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=default)"
         },
         {
           "op": "delete"
@@ -531,7 +531,7 @@
         {
           "op": "post (refused)",
           "thread": "100.1",
-          "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)",
+          "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=default)",
           "blocks": 4
         },
         {
@@ -554,7 +554,7 @@
         {
           "op": "post",
           "thread": "100.1",
-          "text": "Recovered reply (an earlier copy may already be visible)\n\nStub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+          "text": "Recovered reply (an earlier copy may already be visible)\n\nStub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=default)"
         },
         {
           "op": "post",
@@ -794,7 +794,7 @@
       {
         "op": "stream.stop",
         "thread": "100.1",
-        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=no; model=)"
+        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=no; model=default)"
       },
       {
         "op": "stream.stop",
