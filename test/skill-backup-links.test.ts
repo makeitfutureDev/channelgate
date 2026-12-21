@@ -124,8 +124,10 @@ test("the archive's readers never list or read a skill through a link an older g
   // A backup folder that is itself a link lists nothing.
   const linkedBackup = path.join(root, "old-backups", "linked");
   mkdirSync(path.join(root, "old-backups", "real"), { recursive: true });
-  mkdirSync(path.join(root, "old-backups", "real", `planted-${Date.now()}-00000000-0000-4000-8000-000000000001`));
-  writeFileSync(path.join(root, "old-backups", "real", `planted-${Date.now()}-00000000-0000-4000-8000-000000000001`, "SKILL.md"), SKILL);
+  // One name for both calls: two clock reads can fall in different milliseconds.
+  const archived = path.join(root, "old-backups", "real", `planted-${Date.now()}-00000000-0000-4000-8000-000000000001`);
+  mkdirSync(archived);
+  writeFileSync(path.join(archived, "SKILL.md"), SKILL);
   symlinkSync(path.join(root, "old-backups", "real"), linkedBackup);
   assert.deepEqual(await listDisplacedSkills([path.join(root, "old-backups", "real")]), ["planted"], "a real archive still lists");
   assert.deepEqual(await listDisplacedSkills([linkedBackup]), []);
