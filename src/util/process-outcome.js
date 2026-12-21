@@ -48,7 +48,7 @@ function spawnErrorCode(error) {
   const direct = typeof error === "object" && error ? String(error.code || "").toUpperCase() : "";
   if (direct) return direct;
   const message = String(error || "").toUpperCase();
-  return ["ENOENT", "EACCES", "EPERM", "ENOEXEC", "EMFILE", "ENFILE", "ENOMEM"]
+  return ["ENOENT", "EACCES", "EPERM", "ENOEXEC", "EMFILE", "ENFILE", "ENOMEM", "E2BIG"]
     .find((code) => message.includes(code)) || "";
 }
 
@@ -145,7 +145,9 @@ export function describeProcessOutcome({
             ? "couldn't start because the system has too many files open"
             : errorCode === "ENOMEM"
               ? "couldn't start because the system ran out of memory"
-              : "couldn't start";
+              : errorCode === "E2BIG"
+                ? "couldn't start because its command line was too long"
+                : "couldn't start";
     return { ok: false, kind: "start_failed", summary };
   }
 

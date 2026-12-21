@@ -39,6 +39,9 @@ test("process outcomes explain startup failures and time limits", () => {
   assert.match(describeProcessOutcome({ spawnError: { code: "ENOENT" } }).summary, /executable was not found/);
   assert.match(describeProcessOutcome({ spawnError: { code: "EACCES" } }).summary, /denied permission/);
   assert.match(describeProcessOutcome({ spawnError: new Error("socket unavailable") }).summary, /couldn't start/);
+  // Linux refuses one argument over 128 KiB (or a whole command line over its limit) with E2BIG.
+  assert.equal(describeProcessOutcome({ spawnError: { code: "E2BIG" } }).summary, "couldn't start because its command line was too long");
+  assert.equal(describeProcessOutcome({ spawnError: new Error("spawn E2BIG") }).summary, "couldn't start because its command line was too long");
   assert.equal(
     describeProcessOutcome({ timedOut: true, timeout: "15-minute" }).summary,
     "stopped after reaching the 15-minute time limit",
