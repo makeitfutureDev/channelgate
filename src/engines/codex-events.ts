@@ -237,7 +237,9 @@ const DIAGNOSTIC_LINE_RE = /\b(?:error|warn(?:ing)?|fail(?:ed|ure)?|retry|retryi
 // advisory ("Untrusted project-local configuration is disabled. Run `codex exec --trust`…") is
 // printed on every exec in a project folder; it disables nothing the gateway uses (MCP servers and
 // settings arrive as `-c` overrides, not project config) and became every turn's heartbeat label.
-export const NODE_RUNTIME_NOISE_RE = /\[UNDICI-EHPA\]|Use `node --trace-warnings|^\s*Reading additional input from stdin|^\s*(?:warning:\s*)?Untrusted project-local configuration is disabled\b/;
+// "Reading prompt from stdin..." is the CLI's notice for a prompt too large for argv, which the
+// runner hands over on stdin (prompt-handover.ts): the gateway's own doing, never a cause.
+export const NODE_RUNTIME_NOISE_RE = /\[UNDICI-EHPA\]|Use `node --trace-warnings|^\s*Reading (?:additional input|prompt) from stdin|^\s*(?:warning:\s*)?Untrusted project-local configuration is disabled\b/;
 
 export function withoutNodeRuntimeNoise(text: unknown = ""): string {
   return String(text || "").split(/\r?\n/).filter((line) => !NODE_RUNTIME_NOISE_RE.test(line)).join("\n");
