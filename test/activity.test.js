@@ -1261,6 +1261,29 @@ test("browser history explicitly indexes 100 candidates, continues older rows an
   assert.equal((await result.json()).rows.length, 52);
 });
 
+test("rows the native Home indexed (Load older threads) appear in the private browser dashboard, the viewer's own only", async (t) => {
+  const { discoverSlackThreadHistory } = await import("../src/slack/home-threads.js");
+  const f = await fixture(t);
+  const c = await f.root();
+  getDb().exec("DELETE FROM slack_threads");
+  for (let n = 1; n <= 103; n++) {
+    const ts = `${100+n}.000001`;
+    f.roots.set(`C_WORK:${ts}`, { ts, user: n % 2 ? "U_MINE" : "U_OTHER", text: `Old ${n}` });
+    getDb().prepare("INSERT INTO sessions(slug,thread_key,session_id) VALUES(?,?,?)").run(c.slug, ts, `old-${n}`);
+  }
+  // The Home tab's own path (cg_home_threads_history), on the same Slack client.
+  const first = await discoverSlackThreadHistory(f.client, "U_MINE");
+  assert.deepEqual([first.scanned, first.moreHistory], [100, true]);
+  const second = await discoverSlackThreadHistory(f.client, "U_MINE");
+  assert.deepEqual([second.scanned, second.moreHistory], [3, false]);
+  const mine = Array.from({ length: 103 }, (_, i) => i + 1).filter((n) => n % 2).map((n) => `${100 + n}.000001`).sort();
+  const session = await f.login();
+  const result = await f.request(session.url + "/api/threads", { headers: session.headers });
+  assert.equal(result.status, 200);
+  const rows = (await result.json()).rows;
+  assert.deepEqual(rows.map((r) => r.threadTs).sort(), mine, "every root the Home indexed for this viewer, and no other");
+});
+
 test("history requires session, origin and CSRF and aborts indexing on mid-read revocation", async (t) => {
   const f = await fixture(t);
   const c = await f.root();

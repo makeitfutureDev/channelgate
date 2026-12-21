@@ -193,6 +193,69 @@ test("history indexes 100 newest candidates per action, retains them and verifie
   assert.ok(view.rows.every((r) => r.starter_id === "U_MINE"));
 });
 
+test("the Home footer counts the indexed threads and offers Load older threads only while more history exists", async () => {
+  const c = await channel();
+  const db = getDb();
+  for (let n = 1; n <= 103; n++) {
+    const ts = `${100 + n}.000001`;
+    roots.set(`${c.channelId}:${ts}`, { ts, user: n % 2 ? "U_MINE" : "U_OTHER", text: `Historical ${n}` });
+    db.prepare("INSERT INTO sessions(slug,thread_key,session_id,engine,runtime) VALUES(?,?,?,?,?)").run(c.slug, ts, `session-${n}`, "codex", "{}");
+  }
+  const footer = (blocks) => blocks.filter((b) => b.type === "context").map((b) => b.elements[0].text).find((text) => /indexed thread/.test(text));
+  const loadOlder = (blocks) => blocks.filter((b) => b.type === "actions").flatMap((b) => b.elements).filter((el) => el.text?.text === "Load older threads");
+
+  const first = await homeThreadsSnapshot(client, "U_MINE", { filter: "all" });
+  assert.equal(first.moreHistory, true);
+  const firstBlocks = homeThreadBlocks(first);
+  assert.equal(footer(firstBlocks), `Page 1 of ${first.pages} · ${first.total} indexed threads in this view · Older tracked threads are indexed in small batches; use Load older threads.`);
+  assert.equal(first.total, 50, "the 100 newest candidates, the viewer's own half");
+  const button = loadOlder(firstBlocks);
+  assert.equal(button.length, 1);
+  assert.equal(button[0].action_id, "cg_home_threads_history");
+  assert.ok(HOME_THREADS_ACTION.test(button[0].action_id));
+
+  const second = await homeThreadsSnapshot(client, "U_MINE", { filter: "all" });
+  assert.equal(second.moreHistory, false);
+  const secondBlocks = homeThreadBlocks(second);
+  assert.equal(footer(secondBlocks), `Page 1 of ${second.pages} · 52 indexed threads in this view`);
+  assert.deepEqual(loadOlder(secondBlocks), [], "no Load older threads once the history is indexed");
+  assert.equal(footer(homeThreadBlocks({ rows: [], total: 1, moreHistory: false })), "Page 1 of 1 · 1 indexed thread in this view");
+});
+
+test("indexed history survives a gateway restart: a new process lists the same rows and rediscovers nothing", async () => {
+  const c = await channel();
+  const db = getDb();
+  for (let n = 1; n <= 103; n++) {
+    const ts = `${100 + n}.000001`;
+    roots.set(`${c.channelId}:${ts}`, { ts, user: n % 2 ? "U_MINE" : "U_OTHER", text: `Historical ${n}` });
+    db.prepare("INSERT INTO sessions(slug,thread_key,session_id,engine,runtime) VALUES(?,?,?,?,?)").run(c.slug, ts, `session-${n}`, "codex", "{}");
+  }
+  assert.equal((await discoverSlackThreadHistory(client, "U_MINE")).scanned, 100);
+  assert.equal((await discoverSlackThreadHistory(client, "U_MINE")).scanned, 3);
+  const before = eligibleSlackThreadsForUser("U_MINE").map((r) => r.thread_ts).sort();
+  assert.equal(before.length, 52);
+  // A fresh process on the same database file, as the restarted daemon opens it. Any Slack read
+  // there would count, and none may be needed.
+  const script = `
+    const { eligibleSlackThreadsForUser } = await import(${JSON.stringify(new URL("../src/gateway/slack-threads.js", import.meta.url).href)});
+    const { discoverSlackThreadHistory } = await import(${JSON.stringify(new URL("../src/slack/home-threads.js", import.meta.url).href)});
+    let reads = 0;
+    const client = {
+      auth: { test: async () => ({ user_id: "B_GATEWAY" }) },
+      users: { conversations: async () => ({ channels: [{ id: ${JSON.stringify(c.channelId)}, is_private: false }] }) },
+      conversations: { replies: async () => { reads++; return { messages: [] }; }, members: async () => ({ members: [] }), info: async ({ channel }) => ({ channel: { id: channel, is_private: false } }) },
+      chat: { getPermalink: async () => ({ permalink: "https://example.slack.com/x" }) },
+    };
+    const again = await discoverSlackThreadHistory(client, "U_MINE");
+    process.stdout.write(JSON.stringify({ rows: eligibleSlackThreadsForUser("U_MINE").map((r) => r.thread_ts).sort(), scanned: again.scanned, reads }));
+  `;
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], { env: process.env, encoding: "utf8", timeout: 60_000 });
+  const restarted = JSON.parse(out.slice(out.indexOf("{")));
+  assert.deepEqual(restarted.rows, before, "the same rows after the restart");
+  assert.equal(restarted.scanned, 0, "nothing is rediscovered");
+  assert.equal(restarted.reads, 0, "no Slack read");
+});
+
 test("forged ownership and stale membership cannot mutate completion; valid clicks republish only the actor", async () => {
   const c = await channel("G_PRIVATE", "group");
   root(c, "100.000001"); root(c, "101.000001", "U_OTHER");
