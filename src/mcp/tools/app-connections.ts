@@ -67,6 +67,16 @@ async function ask(ctx: Context, body: Record<string, unknown>): Promise<AppConn
   } catch { return { ok: false, error: UNAVAILABLE }; }
 }
 
+// Why a sign-in of no use is not offered for removal yet, in the words the removal itself would
+// refuse with (gateway/activity-connections.js): an agent that answers from the listing alone
+// can then say why (live, 2026-12-21: asked to remove a sign-in started minutes earlier, an
+// agent read the listing, did not call the removal and could not give the reason).
+const HELD: Record<string, string> = {
+  recent: " — not removed yet: it was started less than an hour ago and may still be in progress",
+  reconnecting: " — not removed: a new sign-in started with Reconnect is taking its place",
+};
+const HELD_NOTE = " When you answer about a sign-in marked as not removed, say why, in those words, and that its owner can finish it or ask again later.";
+
 export function appConnectionHandlers(ctx: Context) {
   const { text } = ctx;
 
@@ -82,12 +92,13 @@ export function appConnectionHandlers(ctx: Context) {
     const connections = ("connections" in answer ? answer.connections : []) as AppConnection[];
     if (!connections.length) return text(`You have no application connections of your own. An application is connected on your ${WHERE}.`);
     const lines = [...connections].sort((left, right) => left.app.localeCompare(right.app) || left.alias.localeCompare(right.alias))
-      .map((connection) => `• ${named(connection)} — ${words(connection.status)} — id \`${connection.id}\`${connection.removable ? " — can be removed here" : ""}`);
+      .map((connection) => `• ${named(connection)} — ${words(connection.status)} — id \`${connection.id}\`${connection.removable ? " — can be removed here" : HELD[connection.held || ""] || ""}`);
     const removable = connections.filter((connection) => connection.removable).length;
+    const held = connections.some((connection) => !connection.removable && HELD[connection.held || ""]);
     return text(`${lines.join("\n")}\n\n${removable
       ? `${removable} of these ${removable === 1 ? "is" : "are"} of no use as ${removable === 1 ? "it is" : "they are"}: remove_credential (type app_connection, \`id\`) removes one, or its owner signs in again with Reconnect on their ${WHERE}. `
         + "When you answer, say for each of them that it can be removed here as well as signed in again: the person may want either."
-      : "None of these can be cleaned up here."}`);
+      : "None of these can be cleaned up here."}${held ? HELD_NOTE : ""}`);
   };
   const list = async (): Promise<Reply> => listed(false);
   const overview = async (): Promise<Reply> => listed(true);

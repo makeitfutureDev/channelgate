@@ -286,7 +286,12 @@ export async function ownConnectionsForTool({ ownerId, teamId = "" }, options = 
     const accounts = [...(await ownedSdkAccountDetails(config, { ownerId, teamId }, options, cleanupFacts)).values()];
     checkCurrent(config, options);
     const now = (options.now || Date.now)();
-    return accounts.map(({ startedAt: _started, ...account }) => ({ ...account, removable: cleanupRefusal({ ...account, startedAt: _started }, accounts, now) === "" }));
+    // `held` says why a sign-in of no use is not removable yet, so a listing can tell the person
+    // (a working, disabled or unknown account carries no reason: nothing about it is pending).
+    return accounts.map(({ startedAt: _started, ...account }) => {
+      const refusal = cleanupRefusal({ ...account, startedAt: _started }, accounts, now);
+      return { ...account, removable: refusal === "", held: refusal === "recent" || refusal === "reconnecting" ? refusal : "" };
+    });
   } catch (error) {
     if (error instanceof ActivityConnectionsError) throw error;
     fail("The connections could not be read. Try again in a moment.", 503);

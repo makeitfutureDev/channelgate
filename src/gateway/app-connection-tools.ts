@@ -24,7 +24,9 @@ import { isPersonForegroundTurn } from "./credential-tools.ts";
 /** The daemon IPC kind (and `/internal/<kind>` route) the tool asks through. */
 export const APP_CONNECTIONS_IPC = "app-connections";
 
-export interface AppConnection { id: string; app: string; alias: string; status: string; removable: boolean }
+/** `held`: why a sign-in of no use is not removable yet ("recent": started under an hour ago; "reconnecting": a new sign-in is taking its place), else "". */
+export interface AppConnection { id: string; app: string; alias: string; status: string; removable: boolean; held?: string }
+const heldReason = (value: unknown): string => (value === "recent" || value === "reconnecting" ? value : "");
 export type AppConnectionsAnswer =
   | { ok: true; connections: AppConnection[] }
   | { ok: true; removed: { id: string; app: string; alias: string; status: string } }
@@ -60,7 +62,7 @@ export async function handleAppConnections(body: unknown, deps: Deps = {}): Prom
   if (action === "list") {
     try {
       const connections = await (deps.list || ownConnectionsForTool)({ ownerId: author }, { timeoutMs: 10_000 }) as AppConnection[];
-      return { ok: true, connections: connections.map(({ id: account, app, alias, status, removable }) => ({ id: account, app, alias, status, removable })) };
+      return { ok: true, connections: connections.map(({ id: account, app, alias, status, removable, held }) => ({ id: account, app, alias, status, removable, held: heldReason(held) })) };
     } catch (error) { return { ok: false, error: refusal(error, "The connections could not be read. Try again in a moment.") }; }
   }
   if (action === "remove") {
