@@ -322,7 +322,7 @@ test("every secret the settings form writes declares a secret's box, except the 
   assert.deepEqual(boxes.sort(), [
     "apnsPrivateKey", "composioSdkApiKey", "driveSyncKeyJson", "geminiApiKey", "googleChatServiceAccountJson", "googleWorkspaceOAuthClientSecret", "perplexitySessionToken",
     "qwen<Provider>ApiKey", "skillsGithubToken", "skillsPublishGithubToken", "skillsWebhookSecret",
-    "slackAdminUserToken", "slackAppToken", "slackBotToken", "slackSigningSecret", "teamsAppPassword",
+    "slackAdminUserToken", "slackAppToken", "slackBotToken", "slackSigningSecret", "teamsAppPassword", "transcriptionGeminiApiKey",
   ]);
   for (const field of FIELDS) {
     if (!field.secret || !writtenByForm(field)) continue;

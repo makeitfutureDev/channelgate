@@ -15,7 +15,7 @@ test("Teams /help includes practical workflows and its supported commands", () =
     '**How to use me**', '`@agent /help`', 'quote the original message', '👽 Alien',
     'Heart eyes robot', '👍 Like', 'Smile robot', '🛑 Stop sign', 'Tick button (Checkmark button)',
     'typing a code as a message does not add a reaction', 'Acknowledge a tracked reminder', 'Removing a reaction does not reopen',
-    'local Whisper', 'Anyone who may talk here can stop', 'requests for the same session queue',
+    'configured transcription provider', '`:tlocal` for Whisper', '`:tcloud` for Gemini', 'Anyone who may talk here can stop', 'requests for the same session queue',
     'allowed drives and Microsoft permissions', '10 MB', 'Public URL', 'personal chat',
     'Stored credential values are never shown', 'Composio', 'list skills', 'remember that …',
     'always …', 'gateway-usage', 'channel-memory', 'remind me in 2 hours', 'list schedules',
@@ -136,8 +136,9 @@ test("/help explains the gateway's essential user workflows", () => {
     "list schedules",
     "run it in the background",
     "voice clip",
-    "transcribed locally",
-    "large-v3-turbo",
+    "configured transcription provider",
+    "`:tlocal` for Whisper",
+    "`:tcloud` for Gemini",
     "Slack transcript",
     "Generate transcript",
     "`/status`",
@@ -148,10 +149,12 @@ test("/help explains the gateway's essential user workflows", () => {
   for (const expected of essentials) assert.match(HELP_TEXT, new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 });
 
-test("/help explains optional local voice transcription and Slack fallback", () => {
+test("/help explains the transcription provider, its per-message choice and the Slack fallback", () => {
   assert.match(HELP_TEXT, /voice clip/i);
   assert.match(HELP_TEXT, /@mention.*🤖/i);
-  assert.match(HELP_TEXT, /transcribed locally/i);
+  assert.match(HELP_TEXT, /configured transcription provider/i);
+  assert.match(HELP_TEXT, /`:tlocal` for Whisper or `:tcloud` for Gemini/);
+  assert.match(HELP_TEXT, /With the local default, voice clips can fall back/);
   assert.match(HELP_TEXT, /Slack transcript/i);
   assert.match(HELP_TEXT, /Generate transcript/i);
   assert.match(HELP_TEXT, /raw audio.*Claude|Claude.*raw audio/i);

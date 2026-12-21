@@ -146,6 +146,9 @@ const REWORDED_SLACK_TEXT = [
     "`/mode` shows the channel's tool-access mode."],
   ["• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings); `/model [channel] [harness] [model|default]` sets it by typing: this thread's pin, or with `channel` the conversation's default",
     "• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings)"],
+  // Audio and video have a configured transcription provider since 2026-12-21 (local Whisper or Gemini).
+  ["Audio and video use the configured transcription provider. Start the message with `:tlocal` for Whisper or `:tcloud` for Gemini. With the local default, voice clips can fall back to a completed Slack transcript; if none exists, click *Generate transcript* and trigger me again.",
+    "When enabled and installed, audio is transcribed locally with Whisper large-v3-turbo; otherwise I use a completed Slack transcript. If none exists, click *Generate transcript* and trigger me again."],
   // /compact names the harnesses from their adapters' supports.compact (agy-chat-wording).
   ["• `/compact` — compact this thread's history on harnesses that support it (Claude Code; Codex → use `/clear`)",
     "• `/compact` — compact this thread's history on engines that support it (Claude Code, including Qwen; Codex → use `/clear`)"],

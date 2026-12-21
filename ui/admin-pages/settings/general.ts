@@ -92,7 +92,7 @@ export function messagingSection(ctx: SettingsContext): SettingsSection {
     h("article", { class: "setcard" },
       h("h4", null, chat.repliesTitle ?? "Replies"),
       cost.element),
-    h("article", { class: "setcard", dataset: { featureToggle: "set-whisper-enabled" } },
+    h("article", { class: "setcard" },
       h("h4", null, "Audio and video transcription"),
       h("p", { class: "desc" }, "Cloud sends attached media to Gemini for speech transcription and video analysis. It requires Allow network. Start a message with :tlocal or :tcloud to choose the provider for that message."),
       h("div", { class: "setfield-grid" }, provider.element, model.element, key.element),

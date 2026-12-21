@@ -25809,7 +25809,7 @@ structural invariants are automated; rendered navigation and feature claims also
       user's ordinary DM; and omits it from channels, clean turns, and other users
       (`test/app-context.test.js`).
 
-### Audio and video transcription providers
+### Audio and video transcription providers (0.7.3, 2026-12-21)
 
 - [x] Regression: `test/gemini-transcription.test.js` covers the write-only key, model validation,
   network gating, message directives, bounded file streaming, provider response handling, upload
