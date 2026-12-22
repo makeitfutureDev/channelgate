@@ -391,6 +391,14 @@ cannot reach a Claude run that has not loaded the tool (deferred tools), and the
 the routing row. The 2026-12-22 change puts the pointer in the description and the marker; the
 three cases below are re-run on both harnesses against the revision that carries it.
 
+Live result on 12be26e7 (2026-12-22, the revision that carries the change; Claude Code lanes
+re-run in new threads of the admin test account's direct message): GUIDE-DASHBOARD-02 PASS, the
+run called `gateway_guide` `get` and reported the built-in default with no admin-saved page;
+RENAMED-MENTIONS-03 PASS, the run named `references/reminders.md` and the retired tool
+`create_schedule`, explained both remedies and reset the page, and the admin listing returned to
+no saved and no stale page. The Codex lanes' passes on 4145a834 stand (the change adds text
+only). Teams and Google Chat were not run (on hold).
+
 Live acceptance, Claude Code AND Codex, an organization admin in their own direct message on
 Xavier (each harness in its own fresh thread; repeat on Teams or Google Chat when reachable):
 
@@ -7103,13 +7111,18 @@ npm run check:static && npm run check:types
   changed … no longer waiting", the started work is untouched, the stale Steer link answers 410,
   and the only row is `approval_not_applied_by_link` with `outcome: not-queued`,
   `stillQueued: false`.
+- [x] `approval-links`: a link that was never pressed and was retired with its card answers 410
+  and says it no longer works because it "was already used, or its request has since been
+  decided, started or cancelled another way" (a pressed link and a retired one are the same row
+  state in the ledger, so the one sentence is true of both).
 - [x] `approvals-api`: a steer kept behind another person's run answers 200 with
   `accepted: false`, `outcome: other-author`, `stillQueued: true` and the answer's sentence as
   `reason`; the message stays queued and the card answerable; the row is
   `approval_not_applied_by_admin`; a following cancel is `approval_resolved_by_admin` with
   `outcome: cancelled`.
 
-Live (NOT RUN since the fix; FAILED on 4145a834 for the reason above). Fixture: the testing
+Live (FAILED on 4145a834 for the reason above; the Steer and Cancel legs held on 12be26e7 on both
+harnesses on 2026-12-22; the stale-link leg is NOT RUN since its wording fix, below). Fixture: the testing
 gateway's private Slack QA channel in Worker mode with the shell allowed and Approval links on;
 the tester an approved member listed under Testing with AI; a second approved member (the
 "other person"). Each case once with Claude Code and once with Codex as the channel's harness.
@@ -7123,10 +7136,19 @@ Conversation* and *Cancel Request* links.
   remains queued and will run automatically." and says the Cancel link and the thread's buttons
   still work; the second member's run is not interrupted. Then open the *Cancel Request* link and
   confirm. Pass: "Done", the card reads "🚫 Queued message cancelled. …", the time is answered and
-  the date never is; opening either link again says it was already used. A repeat where the tester
-  waits until the first run finished and the date was answered before confirming a link. Pass:
-  "Nothing changed … the message was no longer waiting", and the answered work is untouched.
-- [ ] AI-LINKS-02 Codex: the same. Pass: the same.
+  the date never is; opening either link again says it no longer works (already used, or decided
+  another way). A repeat where the tester opens the *Cancel Request* link, leaves its page open
+  until the first run finished and the date was answered, and only then presses Confirm. Pass: the
+  answered work is untouched and the page says the link no longer works because it "was already
+  used, or its request has since been decided, started or cancelled another way" (a queued message
+  that starts retires its links, so this is the page a late link gets; "Nothing changed … the
+  message was no longer waiting" appears only when a link is confirmed in the instant between the
+  message starting and its links being retired). Observed on 12be26e7 (2026-12-22): Steer
+  confirmed twice (the link, then the page's *Try again*) kept the message queued with "Not
+  applied", the same message's Cancel link then cancelled it exactly once; the late Cancel link
+  changed nothing but its page read only "This approval link was already used. Each link works
+  exactly once.", which was untrue of a link never pressed and is the wording fixed here.
+- [ ] AI-LINKS-02 Codex: the same. Pass: the same. Observed on 12be26e7: the same as Claude.
 
 ## Slack's Settings page sets the VPN, the folders and the agent profile (0.7.3, 2026-12-06)
 

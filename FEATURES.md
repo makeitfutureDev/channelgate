@@ -18977,7 +18977,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `approval_not_applied_by_link` (`outcome`, `stillQueued: true`), and the spent link is replaced
   on the page by a fresh single-use one for the same choice that expires when it would have. When
   the message was no longer waiting (started, cancelled or merged meanwhile) the page says
-  "Nothing changed", its links are retired and the row says `stillQueued: false`. The admin
+  "Nothing changed", its links are retired and the row says `stillQueued: false`. A link that
+  was retired without being pressed (its request was decided elsewhere, or its queued message
+  started) says it no longer works because it was already used or its request has since been
+  decided, started or cancelled another way, never only "already used". The admin
   approvals API answers such a choice `accepted: false` with `outcome`, `stillQueued` and
   `reason`, and logs `approval_not_applied_by_admin`.
   → TEST-PLAN: Modes & approvals; A queued message's link that was not applied says so.

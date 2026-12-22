@@ -110,7 +110,11 @@ function deadEnd(res, reason) {
   const known = reason === "used" || reason === "expired" || reason === "resolved";
   const message =
     reason === "used"
-      ? "This approval link was already used. Each link works exactly once."
+      ? // A spent link and a RETIRED one read the same in the ledger (approval-link-tokens.js sets
+        // the same column when a request is decided elsewhere or its queued message starts), so
+        // the sentence must be true of both: a person whose never-pressed Cancel link went stale
+        // because the message started was told "already used" and nothing else.
+        "This approval link no longer works: it was already used, or its request has since been decided, started or cancelled another way. Each link works exactly once."
       : reason === "expired"
         ? "This approval link has expired. Ask the agent again, or answer the card in the conversation."
         : reason === "resolved"
