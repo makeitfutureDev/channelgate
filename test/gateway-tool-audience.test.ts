@@ -470,6 +470,7 @@ const ADMIN_FAMILIES: { words: RegExp; tool: string; actions?: string[] }[] = [
   { words: /restarting or updating the gateway/, tool: "update_gateway" },
   { words: /setting or clearing the product license key/, tool: "gateway_license", actions: ["set", "clear"] },
   { words: /changing the gateway-usage manual/, tool: "gateway_guide", actions: ["update", "reset"] },
+  { words: /changing the gateway's own settings/, tool: "gateway_settings", actions: ["list", "change"] },
 ];
 test("a requester who is not an admin is told the admin-only gateway actions exist and to say an admin can ask here; an admin is not", async () => {
   assert.match(ADMIN_ONLY_FOR_REQUESTER, /needs an organization admin and that an admin can ask for it here in this conversation; call nothing, and suggest no shell, systemctl or host command\./);
@@ -596,7 +597,7 @@ test("the manual gives the member's answer to a gateway restart or update in the
   const overview = readFileSync(new URL("SKILL.md", root), "utf8");
   const row = overview.split("\n").find((line) => line.startsWith("| Change a channel/gateway setting, tokens, update/restart"));
   assert.ok(row, "the routing row exists");
-  assert.match(row!, /for anyone who is not an admin, restarting or updating the gateway or setting the license key needs an organization admin, who can ask for it here — no shell, `systemctl` or host command/);
+  assert.match(row!, /for anyone who is not an admin, restarting or updating the gateway, changing its own settings or setting the license key needs an organization admin, who can ask for it here — no shell, `systemctl` or host command/);
   const admin = readFileSync(new URL("references/administration.md", root), "utf8");
   for (const [heading, verb] of [["## Restarting the gateway safely (admin)", "restarting"], ["## Updating the gateway itself (Enterprise admin)", "updating"]]) {
     const section = admin.slice(admin.indexOf(heading) + heading.length + 1);

@@ -288,6 +288,122 @@ them immediately. Sensitive mutations,
 new authenticators and secret reveal require passkey verification within five minutes. The run
 API bearer key remains scoped automation access and cannot enroll keys or log into the dashboard.
 
+## Configuring the gateway from a terminal or a file
+
+Everything the admin dashboard's Settings page stores can also be set from a terminal on the
+gateway machine, with no dashboard login: `npm run settings`. It is the way to configure an
+install **before its first start** (a deployment script, or an agent that installs ChannelGate
+over SSH), and the way to change a running gateway from a script. Whoever can run the command as
+the service account is the operator: there is no password, because that account can already read
+and write the runtime root.
+
+```sh
+npm run settings -- status                    # is a gateway running, and what does it still lack
+npm run settings -- schema                    # every key: what a value looks like, when it applies
+npm run settings -- get [key …]               # current values; a secret shows only as set / not set
+npm run settings -- export [-o setup.json]    # the configuration as a setup document (no secret in it)
+npm run settings -- plan setup.json           # what applying the document would change; changes nothing
+npm run settings -- apply setup.json          # apply it
+npm run settings -- set maxConcurrentRuns=6 whisperEnabled=false
+npm run settings -- set slackBotToken=env:SLACK_BOT_TOKEN      # a secret: from a variable or file:PATH
+npm run settings -- unset geminiApiKey        # remove a stored secret
+```
+
+Add `--json` for one JSON line on standard output (what a script or an agent reads). Exit codes:
+`0` done, `1` refused and nothing changed, `2` wrong usage, `3` applied in part (the output says
+which part).
+
+**Two states, one command.**
+
+- **A gateway is running:** the command hands the document to the daemon over a local socket
+  (`<runtime root>/config/settings/control.sock`, owner-only). The daemon validates it exactly as
+  the dashboard's save does, stores it, writes the audit events and runs the after-save steps
+  (reconnecting Slack with new tokens, syncing workspaces, and so on). The output says which
+  settings need a restart.
+- **No gateway is running:** the command writes the runtime root itself (`settings.json` 0600,
+  the root 0700), holding the gateway's own start lock so a gateway cannot start half-way through.
+  Validation and audit are the same; the after-save steps happen at the next start. A gateway
+  that is running but offers no socket (an older build) is refused: nothing is written behind
+  its back.
+
+The runtime root is found as the service finds it: `CHANNELGATE_DIR` from the environment or the
+checkout's `.env`, else the installed unit's, else `~/.channelgate`. Run the command as the
+service account.
+
+**The setup document** is JSON with up to four sections, each optional:
+
+```json
+{
+  "settings": {
+    "slackBotToken": { "fromEnv": "SLACK_BOT_TOKEN" },
+    "slackAppToken": { "fromEnv": "SLACK_APP_TOKEN" },
+    "slackSigningSecret": { "fromEnv": "SLACK_SIGNING_SECRET" },
+    "adminPassword": { "fromEnv": "ADMIN_PASSWORD" },
+    "licenseKey": { "fromFile": "/run/secrets/channelgate-license" },
+    "maxConcurrentRuns": 6,
+    "defaultClaudeModel": "claude-sonnet-5-5"
+  },
+  "admins": [{ "id": "U0123ABCD", "name": "First Admin" }],
+  "users": ["U0456EFGH"],
+  "engineLicenses": [
+    { "kind": "claude-api", "label": "Main key", "apiKey": { "fromEnv": "ANTHROPIC_KEY" }, "default": true }
+  ]
+}
+```
+
+- `settings`: any key `schema` lists. A key that does not exist, a value its rule does not accept
+  and a key the gateway keeps for itself are refused by name, and then **nothing** of the document
+  is applied. `null` removes a stored secret.
+- `admins` / `users`: chat account ids to make organization admins or approved users (the Users
+  page's own write and audit events). The document only adds people; it never removes anyone or
+  takes a role away.
+- `engineLicenses`: provider licenses (an API key, AWS, Google Cloud, Azure), matched by kind and
+  name: created when new, updated when a license of that name exists, checked against the provider
+  as on the Engine licenses page. `"default": true` makes it the gateway's first license, unless
+  its server just refused it: then it is stored, reported as not verified, and the default stays.
+
+Applying the same document twice changes nothing the second time, so a deployment can re-run it.
+
+**Secrets.** Give a secret as a reference: `{ "fromEnv": "NAME" }` (a variable of the command's
+environment) or `{ "fromFile": "path" }`. Then the document holds no credential and can be kept
+in a repository or pasted into a conversation. A reference fills in a secret only (a secret
+setting, or a license's `apiKey` / `serviceAccount`): on any other key it is refused, so a
+document cannot copy a variable or a file into a setting that is listed and printed. To hand the values over without leaving them in
+a shell history or a process list, pipe them as `NAME=value` lines:
+
+```sh
+printf 'SLACK_BOT_TOKEN=%s\nSLACK_APP_TOKEN=%s\n' "$bot" "$app" | npm run settings -- apply setup.json --secrets-stdin
+```
+
+A secret written literally into the document is accepted with a warning that names where it is;
+a secret on the command line (`set key=value`) is refused, because other processes can read it.
+No command prints a secret, and `export` writes references, never values. The admin password is
+stored hashed. Audit events (`gateway_settings_changed`, `gateway_setup_applied`) name the keys,
+people and licenses, never a value.
+
+**Deploying an instance without logging in to it.** From a machine that reaches the new server
+over SSH (a person, a script, or an agent in a ChannelGate conversation): install ChannelGate
+(`INSTALL.md` steps 1–3), copy the setup document, run `plan`, then `apply` with the secrets
+piped over the SSH connection, then start the service and run `status`. `status` lists what is
+still missing before people can use the gateway (a chat connection, an organization admin, a
+dashboard password); it does not check that an engine is signed in, so send one test message.
+
+What a document cannot do: sign in a Claude, ChatGPT or Antigravity **subscription** (a browser or
+device flow a person completes; API-key licenses need none), and create the Slack app itself
+(`INSTALL.md` step 4; its tokens then go in the document). After an apply that sets no
+`adminPassword` the gateway generates none on first start, so the dashboard has no password login
+until one is set; `status` says so.
+
+**From a conversation.** An organization admin can also ask the agent: the `gateway_settings`
+tool lists the settings and changes many in one call behind one approval card. It is much
+narrower than the terminal. It changes only the settings on its own list, the ones that tune how
+the gateway behaves (limits, reminders, defaults, rates), and nothing that decides whom the
+gateway trusts, what a conversation reaches, where its content or a credential is sent, or what
+every conversation is told; no secret, no chat connection, no people or licenses.
+`npm run settings -- schema --json` marks every key it does not change with the reason in
+`agent`. It answers only a message a person wrote in the conversation: a schedule, a relayed or
+spoken request and the run API are refused.
+
 ## Backup and restore
 
 Stop the daemon before restoring. Interactive restores require typing `RESTORE`; unattended

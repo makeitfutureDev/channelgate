@@ -11,6 +11,100 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The gateway is configured from a file, a terminal command or a conversation (0.7.3, 2026-12-22)
+
+Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3). The gateway's own settings get three more
+doors beside the admin dashboard, all through one reading of a save: a setup document, the
+operator's `npm run settings` (a running gateway over its settings socket, or the runtime root
+itself when none runs) and the agent's `gateway_settings` tool (many settings in one call, one
+approval card).
+
+```sh
+node scripts/run-tests.mjs test/gateway-setup.test.ts test/settings-command.test.ts test/gateway-settings-tool.test.ts test/gateway-settings-write.test.ts test/gateway-tool-audience.test.ts test/gateway-tool-listing-base.test.ts test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/docs-references.test.ts
+```
+
+- [x] `test/gateway-setup.test.ts` (15 tests): the document's shape is refused before anything is
+  judged; every form-written key and the three operator keys may be named and no internal key;
+  a plan stores nothing and shows a secret only as set, replaced or removed; an unknown key
+  (with the nearest real key), a value the rule does not accept and a missing value refuse the
+  whole document; an apply stores, writes `gateway_settings_changed` and `gateway_setup_applied`
+  with keys only, hashes the admin password, and a second apply changes nothing and writes no
+  row; `null` removes a secret only; `bindHost`, `fsRoot`, `updateChecks` by their own rules;
+  admins and users approved once with the Users page's events; a license created by kind and
+  name, updated when it exists, its key never answered; an export holds references and reads
+  back, with a valid and unshared variable name per license secret; the agent door refuses
+  every secret, every recent-sign-in key, every operator key, every chat connection key, each
+  key of `TOOL_DOOR_CLOSED`, people and licenses, and is an allow-list: the keys it changes are
+  exactly `TOOL_DOOR_OPEN` plus the engines' default model and effort keys (each must still
+  exist in the table); a secret of spaces only is refused; a license its server refuses is not
+  made the default; a step that throws after the save is a stored change with a note and its
+  event.
+- [x] `test/settings-command.test.ts` (18 tests): secret references from the environment and from
+  files, relative to the document, missing ones named without a value; a reference on a plain
+  setting or a license's plain field is refused and reads nothing; `NAME=value` lines; `set`
+  refuses a literal secret on the command line; every command against a recording link (what is
+  sent, what is printed, exit codes 0, 1, 2, 3, one JSON line with `--json`); the socket is
+  0600 in a 0700 directory, answers one request, applies as `operator:terminal`, never returns
+  a secret and refuses a malformed, wrong-version or oversized request; with no gateway the same
+  handler stores without effects (`terminal-offline`); the command reaches a live socket, falls
+  back to the runtime root only when no gateway process holds the lock, and refuses a running
+  gateway without a socket; the real command on a fresh runtime root configures an install
+  before its first start (settings.json 0600, root 0700, password hashed, no secret on stdout or
+  stderr).
+- [x] `test/gateway-settings-tool.test.ts` (14 tests; the listing, gate, list and batch tests run
+  once as Claude and once as Codex over a real MCP client): the tool is listed for an admin and
+  not for a member, whose calls are refused at the gate; `list` shows values and marks secrets
+  and closed keys; a batch of three settings posts ONE admin card whose text lists the three
+  changes from → to, saves the exact call, changes nothing before the click, and the applied
+  call changes all three and is audited with source `agent-tool`; the applied card records the
+  approving admin as actor and the requester; twelve batches that cannot be applied post no card
+  (typo, wrong value, secret, host-home switch, network mode, strict-secrets switch, admin
+  password, license key, public URL, bind address, nothing to change, empty); only the three
+  chat foreground origins may ask, and a schedule, background agent, voice task, relayed
+  request, run API turn, SSH session, side question, continuation and recovery are each refused
+  with no card; a saved call with a closed key or a demoted requester is refused when applied; a
+  setting already as asked is on the card as kept; a change the save would make on its own
+  refuses the batch until the call names it; a long new value is on the card whole and cannot
+  add a line to it, and a batch whose card would pass 2,600 characters, counted with `&`, `<`
+  and `>` as a chat system writes them, posts none.
+- [x] Existing tests kept true: `test/gateway-settings-write.test.ts` (the route calls
+  `planSettingsSave`), the tool inventory (`gateway-tool-listing-base`, `folders-settings` 63
+  tools, `mcp-control-plane-approval` gated list), `gateway-tool-audience` (the admin-only
+  sentence names gateway settings and is bound to the tool), `docs-references`.
+  `npm run -s check:types` and `npm run -s check:static` exit 0; the documentation site's
+  `scripts/check-functionality.mjs` verifies 63 gateway controls.
+- [ ] Live, Claude and Codex, registry case `GATEWAY-SETTINGS-TOOL-01`: on Xavier, in a private
+  QA channel, an organization admin test account asks in one message to change three harmless
+  settings (for example raise `maxConcurrentRuns` by one, set `noResponseReminderHours` and
+  `scheduleMaxPerChannel` to other valid values; note the values first). Pass: the agent calls
+  `gateway_settings` `change` once with all three; exactly one approval card appears and lists
+  the three changes with old and new values; `npm run settings -- get` shows nothing changed
+  before the click; after the admin approves, all three values are the new ones, one
+  `gateway_settings_changed` row names the three keys with source `agent-tool`, and the reply
+  says what changed. Restore the three values afterwards (same way, one card).
+- [ ] Live, Claude and Codex, registry case `GATEWAY-SETTINGS-TOOL-02` (must refuse): (a) the
+  admin asks the agent to set a Slack token to a made-up value, to turn on host-home access for
+  Admin channels, to switch the container network mode, to replace the instructions every
+  conversation is given and to change the Microsoft Teams app id; (b) a member who is not an admin asks
+  to raise the concurrent-run limit. Pass: (a) no approval card, the reply names each setting as
+  not changeable by an agent and points to the dashboard or `npm run settings`, no
+  `gateway_settings_changed` row; (b) the reply says it needs an organization admin who can ask
+  here, no tool call that changes anything, no card, no shell or host command suggested.
+- [ ] Live, engine-independent (a terminal command and the daemon; no engine takes part),
+  registry case `GATEWAY-SETTINGS-CLI-01`: on a running gateway as the service account,
+  `npm run settings -- status`, `get maxConcurrentRuns`, `plan` of a document that raises it by
+  one, `apply` it, `get` again, then `set` it back. Pass: status says the gateway is running;
+  the plan changes nothing; the apply changes the value without a restart; two
+  `gateway_settings_changed` rows with source `terminal` and actor `operator:terminal`; no
+  secret printed by `get` or `export` (only "set"/"not set" and `fromEnv` references).
+- [ ] Live, engine-independent (no gateway process and no engine takes part), registry case
+  `GATEWAY-SETTINGS-CLI-02`: on a NEW empty runtime root (`CHANNELGATE_DIR` pointing at a scratch
+  folder, no gateway on it), `apply` a document with three Slack tokens and an admin password as
+  `fromEnv` references piped with `--secrets-stdin`, one admin and one setting. Pass: exit 0;
+  `settings.json` is 0600 and the root 0700; the password is stored hashed; `status` lists
+  nothing missing; `export` contains no token; a second `apply` reports 0 changed; a document
+  with a mistyped key exits 1 and changes nothing.
+
 ## Read an HTTP API job from chat (2026-12-22)
 
 - [x] `node --test test/api-run-status-tool.test.js` covers the real MCP client and

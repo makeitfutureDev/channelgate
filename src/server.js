@@ -50,6 +50,7 @@ import { createDirectDaemonIpc, createGatewayMcpServer, ctxFromClaims } from "./
 import { startMcpSocketServer, stopMcpSocketServer, mcpSocketStatus } from "./mcp/socket-server.js";
 import { startSshBroker, stopSshBroker } from "./gateway/ssh-broker.js";
 import { startTerminalAttachService, stopTerminalAttachService } from "./gateway/terminal-attach.ts";
+import { startSettingsSocketService, stopSettingsSocketService } from "./gateway/settings-socket.ts";
 import { bindRunningChannelEgress, egressStatus, startEgressService, stopEgressService } from "./gateway/egress/service.js";
 import { pruneTerminalApprovalRequests, recoverInterruptedApprovalExecutions } from "./gateway/approval-requests.js";
 import { pruneApprovalLinkTokens } from "./gateway/approval-link-tokens.js";
@@ -213,6 +214,11 @@ async function stopRuntimeServices(reason) {
   }
   try {
     await stopTerminalAttachService();
+  } catch {
+    /* best effort */
+  }
+  try {
+    await stopSettingsSocketService();
   } catch {
     /* best effort */
   }
@@ -435,6 +441,10 @@ async function main() {
   // `npm run vscode`, the "on the gateway machine" resume command): a socket under config/ that
   // only the daemon's own user reaches. Never fails the boot.
   await startTerminalAttachService({ log: console });
+  // The operator's settings command (`npm run settings`: show, plan and apply a setup document
+  // on the running gateway): a second socket under config/, reached only by the daemon's own
+  // user. Never fails the boot.
+  await startSettingsSocketService({ log: console, slack });
   boot.mark("control");
 
   // Daemon-owned background jobs: the run_in_background MCP tool hands long shell work here; on

@@ -451,8 +451,10 @@ const FROZEN_SHA256 = "d793e70c0d647a23aa66676f90de95f62aaa15fde79db2d62389be2ad
 test("the gate base keeps every frozen row byte-identical and appends compare (anyone, automatic) and keep (admins, automatic)", async () => {
   const base = readGateBase();
   assert.equal(createHash("sha256").update(JSON.stringify(base.slice(0, FROZEN_ROWS), null, 1)).digest("hex"), FROZEN_SHA256, "the frozen rows are unchanged");
-  const added = base.slice(FROZEN_ROWS);
+  // The rows this change appended come first after the frozen ones; a later tool's rows follow them.
+  const added = base.slice(FROZEN_ROWS, FROZEN_ROWS + 12);
   assert.equal(added.length, 12, "compare and keep, in each of the six kinds of conversation");
+  assert.ok(base.slice(FROZEN_ROWS + 12).every((row) => row.tool !== "gateway_guide"), "no other gateway_guide row was appended");
   for (const row of added) {
     assert.equal(row.tool, "gateway_guide");
     assert.ok(["compare", "keep"].includes(String(row.args.action)), decisionKey(row));

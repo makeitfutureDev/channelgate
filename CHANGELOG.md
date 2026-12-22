@@ -2,6 +2,26 @@
 
 ## 0.7.3 — in development
 
+- Added: the gateway can be configured without opening the admin dashboard. `npm run settings`
+  on the gateway machine reads, plans and applies settings (`status`, `schema`, `get`, `export`,
+  `plan`, `apply`, `set`, `unset`), on a running gateway and on an install that has never
+  started. One JSON setup document holds settings, the first organization admins, approved users
+  and API-key engine licenses; a secret is a reference to an environment variable or a file, or
+  is piped in, so the document holds no credential. A script or an agent can set up a new
+  instance over SSH this way. See `docs/OPERATIONS.md`, *Configuring the gateway from a terminal
+  or a file*.
+
+- Added: an organization admin can ask the agent to read and change the gateway's own settings
+  (`gateway_settings`). Several settings are changed in one request behind one approval card
+  that lists every change. It covers the settings that tune how the gateway behaves (limits,
+  reminders, defaults, rates). Secrets, chat connections, people, engine licenses, the
+  instructions every conversation is given and everything that decides what a conversation can
+  reach or where its content is sent stay in the dashboard and the terminal command.
+
+- Changed: every save of the gateway's settings, from the dashboard too, is recorded as one
+  `gateway_settings_changed` event that names the settings changed, who changed them and from
+  where, never a value.
+
 - Ask for an HTTP API job by ID in chat to see its status, result or conversation.
   Organization admins can check runs across chat systems on the same gateway.
 

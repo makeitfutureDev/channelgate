@@ -822,6 +822,7 @@ test("every registered gateway tool is consciously classified as gated or open (
     "update_channel_instructions",
     "update_gateway", "restart_gateway",
     "gateway_guide", // get reads; update keeps an admin's card; reset is an admin's, automatic
+    "gateway_settings", // list is an admin's read; change keeps an admin's card for the whole batch
     // this thread's harness, license, model and effort, the person's own settings, and the
     // conversation's mode, Auto, network, skill swapping, approved harnesses, work folder, additional
     // folders, Drive folder, VPN and agent profile: the gate's authz is per key (admins for

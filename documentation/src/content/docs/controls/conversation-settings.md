@@ -87,6 +87,32 @@ Example arguments:
 {}
 ```
 
+## gateway_settings
+
+Read and change the gateway's own settings, the ones that hold for every conversation: one tool with an `action` (`list`, `change`). Both actions are an organization admin's; anyone else is refused, and the tool is not offered to them.
+
+### `list`
+
+**Optional:** `section` (string), `query` (string: words from a setting's key). **Authority:** organization admin. **Extra control approval:** none.
+
+Returns each setting's key, its current value, what a value looks like and when a change takes effect (at once, from the next message, when the chat connection reconnects, when a container is next recreated, or after a restart). A secret is shown only as set or not set. Settings an agent cannot change are marked.
+
+```json
+{"action":"list","query":"concurrent"}
+```
+
+### `change`
+
+**Required:** `settings` (object: setting key → new value; up to 40 keys). **Authority:** organization admin, in a turn started by a message a person wrote in the conversation (a schedule, a background agent, a relayed or spoken request and the run API are refused). **Extra control approval:** one durable card that an organization admin approves.
+
+Changes several settings in one call. The whole batch is checked first: an unknown key, a value the setting's rule does not accept, or a setting this control does not change refuses the call by name, and no card is posted. A change that would move another setting with it is refused until the call names that setting too. Otherwise one approval card lists every setting named, with its old value and its whole new value; a batch too long to show whole on one card is refused, so ask for fewer settings per call. Nothing changes until an organization admin approves it; then all of the batch is applied together, with the same validation, audit events and after-save steps as the admin dashboard's Save. The result names any setting that needs a gateway restart.
+
+This control changes only the settings that tune how the gateway behaves: run limits, reminders and digests, schedule limits, voice call options, each harness's default model and effort, the memory review, container resource limits, reactions, cost display and rates. Everything else is changed in the admin dashboard or with `npm run settings` on the gateway machine: every secret, the chat connections, the dashboard's public address, what a conversation's container can reach, the instruction text every conversation is given, engine licenses and which is the default, default channel access, templates and organization-wide grants, the features that send content outside the organization, how connected accounts and approvals work, people and their roles. `list` marks each such setting.
+
+```json
+{"action":"change","settings":{"maxConcurrentRuns":6,"showMessageCost":false,"approvalLinks":"always"}}
+```
+
 ## update_gateway
 
 **Arguments:** none. **Authority:** entitled Enterprise gateway admin.

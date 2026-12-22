@@ -7815,5 +7815,257 @@
   "tier": "admin",
   "card": false,
   "precheck": ""
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "member in a channel",
+  "args": {
+   "action": "list"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "member in a channel",
+  "args": {
+   "action": "change",
+   "settings": {
+    "maxConcurrentRuns": 5
+   }
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "member in a channel",
+  "args": {
+   "action": "change",
+   "settings": {
+    "maxConcurrentRuns": 5,
+    "containerEgressMode": "bridge"
+   }
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "`containerEgressMode` is not changed by an agent: the legacy open network mode hands containers raw secret values. Change it in the admin dashboard, or with `npm run settings` on the gateway machine.",
+  "save": "saved"
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "admin in a channel",
+  "args": {
+   "action": "list"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "admin in a channel",
+  "args": {
+   "action": "change",
+   "settings": {
+    "maxConcurrentRuns": 5
+   }
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "admin in a channel",
+  "args": {
+   "action": "change",
+   "settings": {
+    "maxConcurrentRuns": 5,
+    "containerEgressMode": "bridge"
+   }
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "`containerEgressMode` is not changed by an agent: the legacy open network mode hands containers raw secret values. Change it in the admin dashboard, or with `npm run settings` on the gateway machine.",
+  "save": "saved"
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "member in their own direct message",
+  "args": {
+   "action": "list"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "member in their own direct message",
+  "args": {
+   "action": "change",
+   "settings": {
+    "maxConcurrentRuns": 5
+   }
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "member in their own direct message",
+  "args": {
+   "action": "change",
+   "settings": {
+    "maxConcurrentRuns": 5,
+    "containerEgressMode": "bridge"
+   }
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "`containerEgressMode` is not changed by an agent: the legacy open network mode hands containers raw secret values. Change it in the admin dashboard, or with `npm run settings` on the gateway machine.",
+  "save": "saved"
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "action": "list"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "action": "change",
+   "settings": {
+    "maxConcurrentRuns": 5
+   }
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "action": "change",
+   "settings": {
+    "maxConcurrentRuns": 5,
+    "containerEgressMode": "bridge"
+   }
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "`containerEgressMode` is not changed by an agent: the legacy open network mode hands containers raw secret values. Change it in the admin dashboard, or with `npm run settings` on the gateway machine.",
+  "save": "saved"
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "member's scheduled run",
+  "args": {
+   "action": "list"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "member's scheduled run",
+  "args": {
+   "action": "change",
+   "settings": {
+    "maxConcurrentRuns": 5
+   }
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "Gateway settings can be changed only from a message a person wrote in this conversation, in a turn they are watching: not from scheduled or background work, a relayed or spoken request, or the run API.",
+  "save": "saved"
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "member's scheduled run",
+  "args": {
+   "action": "change",
+   "settings": {
+    "maxConcurrentRuns": 5,
+    "containerEgressMode": "bridge"
+   }
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "Gateway settings can be changed only from a message a person wrote in this conversation, in a turn they are watching: not from scheduled or background work, a relayed or spoken request, or the run API.",
+  "save": "saved"
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "unvouched run naming a member",
+  "args": {
+   "action": "list"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "unvouched run naming a member",
+  "args": {
+   "action": "change",
+   "settings": {
+    "maxConcurrentRuns": 5
+   }
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "Gateway settings can be changed only from a message a person wrote in this conversation, in a turn they are watching: not from scheduled or background work, a relayed or spoken request, or the run API.",
+  "save": "saved"
+ },
+ {
+  "tool": "gateway_settings",
+  "context": "unvouched run naming a member",
+  "args": {
+   "action": "change",
+   "settings": {
+    "maxConcurrentRuns": 5,
+    "containerEgressMode": "bridge"
+   }
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "Gateway settings can be changed only from a message a person wrote in this conversation, in a turn they are watching: not from scheduled or background work, a relayed or spoken request, or the run API.",
+  "save": "saved"
  }
 ]

@@ -179,6 +179,11 @@ export const GATEWAY_ACTION_TOOL_BASES = Object.freeze({
     set: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
     clear: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
   }),
+  // The gateway's own settings (src/mcp/tools/gateway-settings.ts), added in 0.7.3.
+  gateway_settings: Object.freeze({
+    list: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler; a secret is listed as set or not set, never its value." },
+    change: { basis: "gateway-gated", why: "Admins only at the gate, from a watched turn, behind an admin's durable card listing the whole batch; no secret and no container-widening switch is accepted." },
+  }),
   // This channel's raw network destinations (src/mcp/tools/egress-hosts.js), merged in 0.7.3 from
   // allow_channel_ssh_host, allow_channel_private_host and revoke_channel_private_host.
   channel_hosts: Object.freeze({
@@ -283,6 +288,7 @@ export const GATEWAY_TOOL_NAMES = [
   "restart_gateway",
   "gateway_guide",
   "gateway_license",
+  "gateway_settings",
   // ── Email accounts (src/mcp/tools/email.js).
   "list_email_accounts",
   "email_mailboxes",

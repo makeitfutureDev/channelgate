@@ -23,6 +23,12 @@ Sign in to the admin web interface and open **Settings**. Use **Search settingsâ
 
 Open **Variables** for global environment variables, **Conversations â†’ Templates** for channel and DM defaults, and **Skills** for organization grants and skill templates. **System health** shows Slack and harness status. **API** lists channel tokens and any existing deprecated organization-wide token.
 
+### Without the admin web interface
+
+The same settings can be written from a terminal on the gateway machine, with no dashboard sign-in, and before the gateway's first start: `npm run settings -- apply setup.json` reads one JSON document holding settings, the first organization admins, approved users and API-key engine licenses, with each secret given as a reference to an environment variable or a file. `plan` shows what a document would change, `status` what a gateway still lacks, `export` writes the current configuration without any secret. A deployment script, or an agent setting up an instance over SSH, uses this. The format is in the operations runbook's *Configuring the gateway from a terminal or a file*.
+
+An organization admin can also ask the agent in a conversation: the [`gateway_settings`](/docs/controls/conversation-settings) control lists the settings and changes many in one call behind one approval card. It changes only the settings that tune how the gateway behaves (limits, reminders, defaults, rates): never a secret, a chat connection, people, engine licenses, the instructions every conversation is given, or anything that decides what a conversation can reach or where its content is sent.
+
 ## Choose a starting policy
 
 1. Configure at least one chat platform and one working engine login.
@@ -51,4 +57,4 @@ If another administrator saves after you loaded the page, a conflicting save is 
 
 ## Permissions and related guides
 
-The admin web interface manages deployment settings. Becoming a channel manager does not grant admin access or permission to change organization settings. Use [Channel settings](/docs/configuration/channel-settings), [Access and users](/docs/configuration/access-and-users), and [Admin dashboard](/docs/features/admin-dashboard) for those scopes.
+The admin web interface, the operator's `npm run settings` command and an organization admin's `gateway_settings` request manage deployment settings. Becoming a channel manager does not grant admin access or permission to change organization settings. Use [Channel settings](/docs/configuration/channel-settings), [Access and users](/docs/configuration/access-and-users), and [Admin dashboard](/docs/features/admin-dashboard) for those scopes.

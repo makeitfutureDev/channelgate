@@ -319,6 +319,40 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   folder it imports only `voice/mute-words.ts` (the phrase-list parser, a module that imports
   nothing), never the voice door. A new setting is a
   definition and its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.
+- `src/gateway/gateway-setup.ts` + `gateway-setup-secrets.ts` + `gateway-setup-words.ts` +
+  `settings-socket.ts` + `settings-socket-protocol.ts` + `scripts/settings.ts` +
+  `src/mcp/tools/gateway-settings.ts` — the gateway's OWN settings (the `settings.json` table of
+  `src/config/gateway-settings.ts`) through the doors that are not the admin dashboard. There is
+  one reading of a save, `planSettingsSave` / `commitSettingsSave` in
+  `src/web/routes/settings.js`, which `PUT /api/settings` and every door below call; each save
+  writes one `gateway_settings_changed` event (keys, actor, `source`, never a value).
+  `gateway-setup.ts` is the door-neutral core: a setup DOCUMENT (`settings`, `admins`, `users`,
+  `engineLicenses`) is read, planned (`planSetup`, stores nothing) and applied (`applySetup`,
+  one `gateway_setup_applied` event); it is stricter than the dashboard (an unknown key or a
+  value the rule does not accept refuses the whole document), idempotent, and never returns a
+  secret — a plan shows a secret only as set, replaced or removed. People go through
+  `setManualUserApproval`, licenses through `src/config/engine-licenses.js`. The operator's door
+  is `npm run settings` (`status`, `schema`, `get`, `export`, `plan`, `apply`, `set`, `unset`):
+  on a running gateway it speaks to the daemon's settings socket
+  (`<runtime root>/config/settings/control.sock`, 0600 in a 0700 directory, one request and one
+  reply, authority = the service account), so the after-save effects run; with no gateway it
+  writes the runtime root itself under the singleton start lock (effects left to the next boot),
+  which is how an install is configured BEFORE its first start; a running gateway without the
+  socket is refused. Secrets enter a document by reference (`{ "fromEnv" }`, `{ "fromFile" }`,
+  resolved by the command; `--secrets-stdin`), never on a command line. The agent's door is the
+  `gateway_settings` tool (`list`, and `change` with MANY settings in one call behind ONE durable
+  admin approval card that lists every change; applied on the click through `invokeApproved`,
+  judged again then; asked only from a chat system's own foreground turn, `gatewaySettingsOrigin`,
+  never a delegated request, the run API or automatic work). That door is an ALLOW-LIST,
+  `toolDoorRefusal`: it changes a key only when `TOOL_DOOR_OPEN` names it (the settings that tune
+  how the gateway behaves) or it is an engine's default model or effort. Every secret, every key
+  that asks for a sign-in verified just now, the operator keys, every chat connection key,
+  everything in `TOOL_DOOR_CLOSED` (a container's reach, the instruction text, licenses, where
+  credentials or a conversation's content go, the approval mechanism, templates and grants),
+  people and licenses are closed, and so is a setting added to the table later: opening one is
+  an edit of `TOOL_DOOR_OPEN` with a stated reason. The card names every setting the call names
+  and every change the save would make on its own; `test/gateway-setup.test.ts` holds the list
+  to the table.
 - `src/gateway/skills/` + `access-grants.js` + `plugin-runtime.js` + `run-grant-artifacts.js` —
   the **skills platform** (`docs/SKILLS.md`): a SQLite catalog of immutable content-hashed
   revisions holding the exact bytes of every file; owners `bundled` / `folder` (the operator's
@@ -684,8 +718,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   digested into the `cg.image.bundle` label — never the checkout.
 - `src/mcp/` — `gateway-server.js` is a thin assembler over `tools/` (one module per family:
   `settings`, `credentials`, `skills`, `schedules`, `chat-replies`, `chat-lists`,
-  `conversation-history`, `my-conversations`, `background`, `channel-admin`, `license` and the
-  rest), each registering its tools behind the verified capability, and `buildControlPlane` holds
+  `conversation-history`, `my-conversations`, `background`, `channel-admin`, `license`,
+  `gateway-settings` and the rest), each registering its tools behind the verified capability, and `buildControlPlane` holds
   the control-plane gate table (which calls need an approval card, decided per action or per
   type through `gateByAction` / `gateByType`). A family of operations is ONE tool with an
   `action` argument, built with the action-tool kit `tool-actions.ts` (`actionTool`: a flat
@@ -871,7 +905,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `security-coverage.mjs`, `check-dco.mjs`), the dashboards (`build-ui.ts` → `npm run build:ui`,
   `build-admin.ts` → `npm run build:admin`, `check-ui-only.mjs`, `run-browser-tests.ts`, and
   `browser-pass.ts`, a read-only pass over every dashboard page in a real browser), the operator
-  report `retired-tool-names.mjs`, the nightly CLI canaries, release
+  report `retired-tool-names.mjs`, the operator's settings command `settings.ts`
+  (`npm run settings`), the nightly CLI canaries, release
   (`release-artifacts.mjs`, `check-release-candidate.mjs`, `reviewed-artifact-fixtures.json`),
   the landing lock (`with-landing-lock.mjs`, a Git ref with liveness checks) and the one-time
   migrations: `migrate-channelgate.mjs` (the pre-rename layout move `server.js` runs first at
@@ -887,7 +922,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   drive a real Chromium are gated on `CG_BROWSER_MODULE` and skip in `npm test`:
   `npm run test:browser` (`scripts/run-browser-tests.ts`, and the `browser` job in CI) finds
   Playwright and Chromium and runs them, and fails when it finds none.
-- `~/.channelgate/` — the runtime root (`gateway.db`, `config/` (with `egress-ca/`),
+- `~/.channelgate/` — the runtime root (`gateway.db`, `config/` (with `egress-ca/` and the
+  operator's `settings/control.sock`),
   `channels/<platform>/<slug>/` metadata mirrors, `logs/`, `run/mcp.sock` + `run/egress-ca.pem`
   (the trust bundle), `eg/<12 hex>/egress.sock` (per-channel egress sockets), `run-tmp/`,
   `engine-state/`, `clean-workspaces/`,

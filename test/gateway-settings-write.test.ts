@@ -293,7 +293,10 @@ test("the declared closed lists and bounds are the gateway's live ones", async (
 
 test("the PUT handler does not read a plain key itself", () => {
   const source = readFileSync(new URL("../src/web/routes/settings.js", import.meta.url), "utf8");
-  const start = source.indexOf('router.put("/settings"');
+  // The reading of a save is planSettingsSave, the function every door calls; the route is its caller.
+  const start = source.indexOf("export async function planSettingsSave(");
+  const route = source.indexOf('router.put("/settings"');
+  assert.ok(route > start && source.slice(route, source.indexOf("// ── License (src/ee/)", route)).includes("await planSettingsSave(body)"), "the route reads a save through the shared plan");
   const handler = source.slice(start, source.indexOf("// ── License (src/ee/)", start));
   assert.ok(start > 0 && handler.includes("planPlainWrite(body, undefined, {"), "the handler plans the plain keys");
   assert.ok(handler.includes("shapes: SECRET_SHAPES") && /secretShapeChecks\(parseServiceAccount\)/.test(source), "the handler hands the plan the shape checks");

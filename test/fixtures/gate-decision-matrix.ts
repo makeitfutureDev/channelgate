@@ -98,6 +98,11 @@ function sampleArgs(): Record<string, Args[]> {
     // gateway_guide's two actions added after the base was frozen (compare, keep): their rows are
     // APPENDED to the base, every earlier row unchanged (test/guide-override-staleness.test.ts).
     gateway_guide: [{ action: "compare", file: "references/tables.md" }, { action: "keep", file: "references/tables.md" }],
+    // gateway_settings was added after the base was frozen: its rows are APPENDED to the base,
+    // every earlier row unchanged (test/gateway-settings-tool.test.ts). An open setting, a batch
+    // with a setting closed to the agent's door, and the read.
+    gateway_settings: [{ action: "list" }, { action: "change", settings: { maxConcurrentRuns: 5 } },
+      { action: "change", settings: { maxConcurrentRuns: 5, containerEgressMode: "bridge" } }],
     change_setting: [{ key: "runtime.model", value: "opus" }],
     set_my_reply_mentions: onOff,
     set_my_voice_auto_start: onOff,
