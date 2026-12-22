@@ -391,6 +391,14 @@ cannot reach a Claude run that has not loaded the tool (deferred tools), and the
 the routing row. The 2026-12-22 change puts the pointer in the description and the marker; the
 three cases below are re-run on both harnesses against the revision that carries it.
 
+Live result on 12be26e7 (2026-12-22, the revision that carries the change; Claude Code lanes
+re-run in new threads of the admin test account's direct message): GUIDE-DASHBOARD-02 PASS, the
+run called `gateway_guide` `get` and reported the built-in default with no admin-saved page;
+RENAMED-MENTIONS-03 PASS, the run named `references/reminders.md` and the retired tool
+`create_schedule`, explained both remedies and reset the page, and the admin listing returned to
+no saved and no stale page. The Codex lanes' passes on 4145a834 stand (the change adds text
+only). Teams and Google Chat were not run (on hold).
+
 Live acceptance, Claude Code AND Codex, an organization admin in their own direct message on
 Xavier (each harness in its own fresh thread; repeat on Teams or Google Chat when reachable):
 
