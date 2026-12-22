@@ -45,7 +45,8 @@ asking inside that DM. Only a person's foreground chat turn can use the tool.
 - `conversation` also returns the original request (4,000 characters).
 - `thread` requests up to 12 messages (1,200 characters each) from that job's chat thread.
   This version attaches live threads to Slack runs. The requester must be a current member of the destination channel.
-  Headless jobs have no attached thread. Use `conversation` for their exchange.
+  Live reads need a connected chat transport. Use `conversation` for headless jobs
+  and direct-host sessions without that connection.
 
 ## Task outcome and success criteria
 
