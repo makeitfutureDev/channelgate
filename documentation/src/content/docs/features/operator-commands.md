@@ -16,7 +16,9 @@ These commands run from the **gateway source checkout**, as its configured OS ac
 | `npm run update` | Host-managed transactional update |
 | `npm run build:image` | Build the managed container image |
 
-Read [installation](/docs/installation) and [operations](/docs/operations) for prerequisites, service permissions, and exact deployment setup. ChannelGate requires Linux and Node 24.22.3 or newer; ordinary engine turns need the supported container runtime/image.
+Read [installation](/docs/installation) for the Node.js requirement of your release. On a
+system-service install, use the [service-account command](/docs/features/updates#choose-the-update-path)
+for updates, backups and image builds.
 
 ## Data and capacity
 
@@ -35,7 +37,10 @@ Additional supported workflows include `npm run vscode -- <conversation>` for th
 
 ## Example
 
-When a run reports a stale runtime image, confirm the daemon checkout, run `npm run build:image`, inspect the build result, then verify a small turn. Building inside an unrelated conversation folder does not update the host daemon's managed image.
+When a run reports a stale runtime image, confirm the daemon checkout, run
+`npm run build:image` as the service user, inspect the build result, then verify a small turn.
+See [Runtime image updates](/docs/features/updates#runtime-image-updates) for CLI version pins
+and automatic rebuilds.
 
 ## Related guides
 
