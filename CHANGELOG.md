@@ -2,6 +2,8 @@
 
 ## 0.7.3 — in development
 
+- Updated: channel containers ship Claude Code 2.1.355 with native Claude Opus 5.6 support.
+
 - Added: Claude Opus 5.6 is selectable in ChannelGate's Claude model pickers, with Anthropic's
   standard rates for usage estimates.
 
