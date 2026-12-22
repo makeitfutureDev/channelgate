@@ -372,7 +372,9 @@ test("an unbound call lists, searches and switches conversations, posting each c
   assert.equal(f.posted.length, 0, "joining a thread posts nothing into it");
   // A task runs in the current conversation; then the call moves to a new thread in #c_work.
   session.emit("tool_call", { id: "t6", name: "run_task", args: { request: "Summarize the pipeline" } });
-  await tick(40);
+  // Wait for the answer itself, not for a fixed delay: on a slow runner the turn had started but
+  // its delivery had not happened after 40 ms, and the next line read `delivered[0]` of nothing.
+  await until(() => f.delivered.length > 0, "the task's answer is delivered in the sales thread");
   assert.equal(f.runs[0].channelId, "C_SALES"); assert.equal(f.runs[0].threadKey, "44.000001");
   assert.equal(f.delivered[0].channel, "C_SALES");
   session.emit("output_transcript", { text: "Started the summary." }); session.emit("turn_complete");
