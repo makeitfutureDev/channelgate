@@ -122,6 +122,9 @@ export async function gatewaySettingsCard(settings: unknown): Promise<string> {
   return plan.ok ? cardText(plan) : `Change gateway settings (${plan.error})`;
 }
 
+/** Under a listing that shows a setting this tool does not change: what the person is told. */
+export const CLOSED_GUIDANCE = `A setting marked "not changed by an agent" is a secret or a setting kept to the admin dashboard and the gateway machine. Asked to change one, tell the person plainly that you cannot change it, even when they are an organization admin and even when it already has the value they asked for, and name both ways it is changed: the admin dashboard, or \`npm run settings\` on the gateway machine.`;
+
 function listLine(row: SettingValueRow): string {
   const closed = row.agent ? " — not changed by an agent" : "";
   if (row.secret) return `• \`${row.key}\`: ${row.configured ? "set" : "not set"} (secret)${closed}`;
@@ -142,7 +145,7 @@ export function register(server: ServerLike, ctx: Ctx): void {
     const sections = [...new Set(rows.map((row) => row.section))].sort();
     const shown = rows.filter((row) => (!wantedSection || row.section.toLowerCase() === wantedSection) && (!needle || row.key.toLowerCase().includes(needle)));
     if (!shown.length) {
-      return text(`No gateway setting matches${needle ? ` "${needle}"` : ""}${wantedSection ? ` in the section "${wantedSection}"` : ""}. The sections are: ${sections.join(", ")}.`);
+      return text(`No gateway setting matches${needle ? ` "${needle}"` : ""}${wantedSection ? ` in the section "${wantedSection}"` : ""}. The sections are: ${sections.join(", ")}. \`query\` finds text inside a setting's key (\`concurrent\`, \`container\`): try one word of the key, or list a section.`);
     }
     const out: string[] = [];
     let current = "";
@@ -150,7 +153,10 @@ export function register(server: ServerLike, ctx: Ctx): void {
       if (row.section !== current) { current = row.section; out.push(`*${current}*`); }
       out.push(listLine(row));
     }
-    out.push("", `Change several at once with action \`change\` and \`settings\`: { key: value, … } — one approval card covers the whole batch. A setting marked "not changed by an agent" is a secret or a setting kept to the admin dashboard and the gateway machine. ${TOOL_DOOR_ELSEWHERE}`);
+    out.push("", "Change several at once with action `change` and `settings`: { key: value, … } — one approval card covers the whole batch.");
+    // An agent that reads the mark never calls `change` with such a key, so it never meets the
+    // refusal's own sentence: what to tell the person is said here.
+    if (shown.some((row) => row.agent)) out.push(CLOSED_GUIDANCE);
     return text(out.join("\n"));
   }
 

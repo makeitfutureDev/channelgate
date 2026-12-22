@@ -94,13 +94,16 @@ for (const engine of ["claude", "codex"]) {
       assert.match(all, /• `containerFullAccessHome`: .* — not changed by an agent/);
       assert.ok(!all.includes(SECRET), "a listing never carries a secret");
       assert.match(all, /one approval card covers the whole batch/);
+      assert.match(all, /tell the person plainly that you cannot change it, even when they are an organization admin/, "a listing with a closed setting says what to tell the person");
+      assert.match(all, /the admin dashboard, or `npm run settings` on the gateway machine/);
       const narrowed = bodyText(await client.callTool({ name: "gateway_settings", arguments: { action: "list", query: "concurrent" } }));
       assert.match(narrowed, /maxConcurrentRuns/);
+      assert.doesNotMatch(narrowed, /cannot change it/, "a listing of open settings only carries no closed-setting guidance");
       assert.doesNotMatch(narrowed, /slackBotToken/);
       const section = bodyText(await client.callTool({ name: "gateway_settings", arguments: { action: "list", section: "calls" } }));
       assert.match(section, /^\*calls\*/);
       assert.doesNotMatch(section, /maxConcurrentRuns/);
-      assert.match(bodyText(await client.callTool({ name: "gateway_settings", arguments: { action: "list", query: "zzzz" } })), /No gateway setting matches "zzzz"\. The sections are: /);
+      assert.match(bodyText(await client.callTool({ name: "gateway_settings", arguments: { action: "list", query: "zzzz" } })), /No gateway setting matches "zzzz"\. The sections are: .*`query` finds text inside a setting's key/);
       assert.equal(approvals.length, 0, "reading posts no card");
     }, { engine });
   });

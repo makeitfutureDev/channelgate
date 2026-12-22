@@ -706,6 +706,12 @@ an organization admin's tool: anyone else is told it needs an admin, who can ask
 - A change that would move another setting with it is refused with that setting and its new
   value named (lowering `maxConcurrentRuns` below the reserved interactive runs, for example):
   name both in the same call, so the card shows both.
+- Asked to change a setting marked "not changed by an agent", do not call `change` with it and
+  do not just report its value: say plainly that you cannot change it (an organization admin
+  asking does not open it), why in a few words when the listing or the refusal says, and name
+  both ways it is changed: the admin dashboard, or `npm run settings` on the gateway machine.
+  Say so even when it already has the value asked for. Change the other settings of the same
+  request in one call.
 - It works only in a turn started by a message a person wrote in this conversation. A schedule,
   a background agent, a loop tick, a request relayed from a voice call or from someone's direct
   message, and the run API are refused before any card.
