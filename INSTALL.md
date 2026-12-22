@@ -11,8 +11,9 @@ for production and pilot configurations, concurrency, storage, and backups.
 ## 1. Prerequisites
 
 - **Linux with systemd** (Ubuntu 24.04 tested). The daemon refuses to start anywhere else.
-- **Node.js ≥ 24.22.3** — install the current Node 24 LTS release and verify with `node -v`; the
-  daemon refuses to start on anything older. The daemon and default runtime image use Node 24. Install from <https://nodejs.org> or your distribution's packages.
+- **Node.js ≥ 24.22.3** for 0.7.3. The 0.7.0 stable release requires Node.js ≥ 24.0.0.
+  Install the current Node 24 LTS release and verify with `node -v`. The daemon and default
+  runtime image use Node 24. Install from <https://nodejs.org> or your distribution's packages.
 - **Claude Code CLI**, installed and signed in on the host as the daemon user. Turns run inside
   the channel containers (the runtime image ships the engine CLIs), and the gateway relays that
   host login's short-lived access token into each container — the credentials file itself is
@@ -151,9 +152,20 @@ The admin UI + health endpoint come up on <http://localhost:4747> (set `PORT` in
 
 ### Safe updates
 
-Operators of any edition can update manually: sign in to the host as the service account, enter
-its checkout, and run `npm run update`. Keep the deployment on its configured upstream branch
-(`main` for stable installations). Enterprise additionally offers the dashboard Update button
+Operators of any edition can update manually from the checkout configured as the systemd unit's
+`WorkingDirectory`. The system installer gives the `channelgate` account a `nologin` shell.
+From an administrator's shell, run the command directly as the service account:
+
+```bash
+cd /path/to/channelgate
+sudo -u channelgate env HOME=/var/lib/channelgate CHANNELGATE_DIR=/var/lib/channelgate \
+  XDG_RUNTIME_DIR="/run/user/$(id -u channelgate)" npm run update
+```
+
+For a customized install, use the unit's account and values for `HOME`, `CHANNELGATE_DIR`,
+`XDG_RUNTIME_DIR`, and `PATH` if Node or npm is outside the system path. For a user-scope service,
+run `npm run update` as its owner with the service's runtime environment. Keep the deployment on
+its configured upstream branch (`main` for stable installations). Enterprise additionally offers the dashboard Update button
 and `update_gateway` (an admin asks the agent in chat); other editions show the commit count behind and manual
 update guidance, and managed update requests are refused by the server.
 
@@ -171,15 +183,29 @@ staging requires 1 GiB free. If local Whisper is enabled but its 1.5 GiB model i
 calculated requirement becomes 3 GiB; disabling local Whisper makes the large optional download
 explicit and skips it.
 
-The candidate runs `npm ci --include=dev` (static checks need development tools even on production hosts), the production advisory gate, the full test suite, and provisioning
-before restart. It is accepted only after a NEW daemon instance reports the expected revision, the
-container runtime command is available, and every chat transport that was connected before the
-update has reconnected (within ten minutes). Engine sign-ins and provider responses do not gate
-the update; channel image binaries get local version-only checks.
+The updater installs exact dependencies (including development tools), checks production
+dependency advisories, runs validation, and provisions the candidate. The 0.7.0 updater runs
+static and regression tests. The 0.7.3 updater can also use quick checks when the candidate's CI
+passed. The `--full-checks` and `--quick-checks` flags require the 0.7.3 updater.
+
+After a full restart, the updater verifies the new daemon instance, expected revision, container
+runtime availability and required chat reconnections. The 0.7.0 updater checks Slack reconnection.
+The 0.7.3 updater checks every chat transport that was connected before the update. Neither runs
+a live Claude or Codex turn. The image check runs local executable version commands.
+
+The managed channel image ships its own Claude Code and Codex versions from
+[`containers/versions.json`](./containers/versions.json). Updating those CLIs on the host leaves
+the image versions unchanged. For a newer channel CLI, update to a ChannelGate release that pins
+it. The updater rebuilds the managed image when its inputs change. An “image is current” message
+means the built image matches the checkout's inputs. A build warning can appear even when the
+daemon update succeeds. See [Container runtime](./docs/OPERATIONS.md#container-runtime).
+
 A post-change failure automatically restores the prior revision and dependencies and verifies that
-restored build. See `~/.channelgate/logs/update.log` and
-`~/.channelgate/update-state.json`; operator recovery snapshots are saved under
-`~/.channelgate/update-backups/`. The dashboard keeps polling through long phases and reconnects,
+restored build. Manual updates write progress to the terminal. Managed updates launched from
+the dashboard or chat write to `<runtime root>/logs/update.log`. Both save status to
+`<runtime root>/update-state.json` and recovery snapshots under `<runtime root>/update-backups/`.
+The default runtime root is `/var/lib/channelgate` for a system-service install and
+`~/.channelgate` for a user install. The dashboard keeps polling through long phases and reconnects,
 asks for login if the restart cleared the admin session, retains the last result across refreshes, and reports a dead updater as interrupted with completion
 and rollback unverified. Check the log and service before retrying an interrupted update.
 

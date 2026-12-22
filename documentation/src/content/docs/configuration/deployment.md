@@ -11,9 +11,16 @@ Start with **4 dedicated vCPU, 16 GB RAM, and 150 GB or more of persistent SSD/N
 
 ## Host prerequisites
 
-Follow [Installation](/docs/installation) for the complete installer. The daemon needs Node.js **24.22.3 or later** (it refuses to start on an older Node) and a usable container CLI. Rootless Podman is the preferred runtime; the daemon probes Podman and then Docker. Build the runtime image for the installed checkout before expecting agent turns to run.
+Follow [Installation](/docs/installation) for the complete installer. ChannelGate 0.7.0 requires
+Node.js **24.0.0 or later**. ChannelGate 0.7.3 requires **24.22.3 or later**. Install the current
+Node 24 LTS release and a usable container CLI. The daemon probes Podman and then Docker.
+Build the runtime image for the installed checkout before starting an agent turn.
 
-Choose the daemon's Linux account and persistent disk location before connecting your team. The optional systemd installer creates a dedicated non-login service account; it is a separate root-only operation. An interactive operator deployment and a dedicated service do not necessarily use the same home or engine login.
+Choose the daemon's Linux account and persistent disk location before connecting your team.
+The systemd installer is a separate root-only operation. It creates a dedicated `channelgate`
+account with a `nologin` shell and uses `/var/lib/channelgate` as both its home and runtime root
+by default. Use the [service-account command](/docs/features/updates#choose-the-update-path)
+for manual updates and image rebuilds.
 
 ## Bootstrap values
 
