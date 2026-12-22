@@ -3518,6 +3518,27 @@ chat system's name. Same on Slack, Microsoft Teams and Google Chat, for Claude C
   system. The page text from gateway_guide action `get` file:"<file>" keeps it." The save is
   never blocked or rewritten; a page the shipped manual does not have gets no warning; the
   retired-tool warning is unchanged beside it.
+- **Where a run looks first (2026-12-22):** the tool header does not reach a Claude Code run that
+  has not yet chosen the tool (the gateway's tools are deferred there: only their names are listed
+  until one is loaded), and the routing row sits deep in `SKILL.md`. Live on 4145a834, Claude Code
+  asked "is the manual customized?" or "is any page broken?" listed and grepped the folder copy and
+  answered from it, while Codex called `get`. So the pointer now also sits where such a run looks,
+  the same for every harness and chat system:
+  - the manual's **description** (the skill listing every harness shows on every turn, and the
+    first lines `head SKILL.md` prints) says, right after the form sentence: "Whether this manual
+    is customized, out of date or broken is answered by `gateway` → `gateway_guide` (`get`),
+    never from these files: this folder's copy is generated." It ends within the first 540
+    characters of the description on every chat system (a listing may cut a long description);
+  - the folder's **marker file** `.gateway-usage-skill`, empty until now, says the folder is
+    generated on every run from the shipped manual plus admin-saved pages with the placeholders
+    filled in, that edits there are overwritten, that these files cannot tell whether the manual
+    is customized, out of date or broken, and that its state, raw pages and changes go through
+    `gateway_guide` (`GUIDE_MARKER_NOTICE`, `src/gateway/guide.js`). Only the marker's presence
+    makes the folder the gateway's (the refresh and the workspace's skill preparation test that
+    it exists, never its content), so a folder holding the older empty marker stays managed and
+    gets the text on its next refresh. An admin-saved `SKILL.md` keeps its own description; the
+    marker still carries the pointer there.
+  No line was added to the hard rules: they are kept for misses that cost privacy or data.
   → TEST-PLAN: The manual's state is read from gateway_guide, never from the folder copy.
 
 ## Admin-saved manual pages that fall behind the shipped manual are flagged (0.7.3, 2026-12-07)

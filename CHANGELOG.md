@@ -2,6 +2,13 @@
 
 ## 0.7.3 — in development
 
+- Fixed: asked whether the operating manual is customized or whether a page of it is broken, the
+  agent on Claude Code looked through the copy of the manual in the conversation's folder and
+  answered from it ("not customized", "nothing broken") even when an admin had saved a page that
+  names a retired tool. That copy is generated and cannot tell. The manual's short description,
+  which the agent sees on every turn, and a note file in that folder now say that the manual's
+  state is answered by `gateway_guide`; the agent on Codex already asked it.
+
 - Fixed: a message too long for one command-line argument (about 128 KB, for example a whole
   pasted document sent through the run API) failed with "couldn't start" on Claude Code and
   Codex whenever the turn started a new engine process. Such a prompt now reaches the engine on

@@ -371,6 +371,25 @@ Automated (`test/gateway-guide-tool.test.ts`, `test/guide-override-staleness.tes
   the card or in the answer. A new reference page: no warning.
 - [x] The placeholder helpers (`src/gateway/guide-placeholders.ts`): `{{PLATFORM_ID}}` is not
   counted as `{{PLATFORM}}`, no shipped page loses nothing, one and several tokens are worded.
+- [x] (2026-12-22) The manual materialized for Slack, Teams and Google Chat: its description,
+  parsed from the frontmatter, holds "Whether this manual is customized, out of date or broken is
+  answered by `gateway` → `gateway_guide` (`get`), never from these files: this folder's copy is
+  generated." ending within its first 540 characters (measured: Slack 492, Teams 512, Google
+  Chat 352), with no condition marker left in it.
+- [x] (2026-12-22) The marker `.gateway-usage-skill` of a new folder, on each chat system, is
+  `GUIDE_MARKER_NOTICE` (generated on every run, edits overwritten, `gateway_guide` `get`); a
+  folder holding the older EMPTY marker and an outdated `SKILL.md` is still refreshed (page and
+  marker rewritten); a same-named `SKILL.md` without the marker is left untouched and gets no
+  marker.
+
+Live result on 4145a834 (QA registry cases GUIDE-DASHBOARD-02 and RENAMED-MENTIONS-03): the Codex
+lanes passed (`gateway_guide` `get` first, right answers). The Claude Code lanes (Opus 5.5, low
+effort) FAILED both state questions: the run never loaded `gateway_guide`, listed and grepped
+`.claude/skills/gateway-usage/` instead (the empty marker included) and answered "not customized
+as far as I can tell" and "none broken" while a saved page named a retired tool. The tool header
+cannot reach a Claude run that has not loaded the tool (deferred tools), and the run never read
+the routing row. The 2026-12-22 change puts the pointer in the description and the marker; the
+three cases below are re-run on both harnesses against the revision that carries it.
 
 Live acceptance, Claude Code AND Codex, an organization admin in their own direct message on
 Xavier (each harness in its own fresh thread; repeat on Teams or Google Chat when reachable):
