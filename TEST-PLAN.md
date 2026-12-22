@@ -34,7 +34,7 @@ node scripts/run-tests.mjs test/gateway-setup.test.ts test/settings-command.test
   name, updated when it exists, its key never answered; an export holds references and reads
   back; the agent door refuses every secret, every recent-sign-in key, every operator key, each
   key of `TOOL_DOOR_CLOSED` (each must still exist in the table), people and licenses.
-- [x] `test/settings-command.test.ts` (17 tests): secret references from the environment and from
+- [x] `test/settings-command.test.ts` (18 tests): secret references from the environment and from
   files, relative to the document, missing ones named without a value; `NAME=value` lines; `set`
   refuses a literal secret on the command line; every command against a recording link (what is
   sent, what is printed, exit codes 0, 1, 2, 3, one JSON line with `--json`); the socket is

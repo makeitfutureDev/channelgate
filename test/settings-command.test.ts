@@ -346,6 +346,14 @@ test("which gateway the command reaches: the running one, the runtime root itsel
   await assert.rejects(reachGateway({ socketPath, root, offline: async () => offline, ask: (async () => { throw Object.assign(new Error("EACCES"), { code: "EACCES" }); }) as never }), /The running gateway could not be reached/);
 });
 
+test("the daemon starts the settings socket at boot and stops it at shutdown", () => {
+  const server = readFileSync(new URL("../src/server.js", import.meta.url), "utf8");
+  const start = server.indexOf("startSettingsSocketService({ log: console, slack })");
+  assert.ok(start > server.indexOf("startTerminalAttachService("), "started beside the terminal-attach socket, once Slack's manager exists");
+  assert.ok(server.includes("await stopSettingsSocketService()"), "stopped on the way down, so an apply in flight finishes first");
+  assert.match(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).scripts.settings, /^node scripts\/settings\.ts$/);
+});
+
 // ── The real command, on a fresh runtime root with no gateway ───────────────────────────────────
 function runCommand(args: string[], { root, home, stdin = "", env = {} as Record<string, string> }: { root: string; home: string; stdin?: string; env?: Record<string, string> }): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
