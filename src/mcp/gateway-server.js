@@ -35,6 +35,7 @@ import { z } from "zod";
 import { permissionPromptIsModelOnly } from "../gateway/direct-permission-requests.ts";
 import { adapterFor, harnessOf } from "../engines/registry.js";
 import { HARNESS_IDS } from "../engines/license-state.js";
+import { registerRunStatus } from "./tools/run-status.ts";
 import { register as registerSchedules } from "./tools/schedules.js";
 import { register as registerBackground, registerPermissionPrompt } from "./tools/background.js";
 import { register as registerChannelAdmin, registerMemoryTool, registerMemoryReadTools } from "./tools/channel-admin.js";
@@ -1361,6 +1362,7 @@ export function createGatewayMcpServer(ctx) {
   if (ctx.toolset === "full" || ctx.toolset === SSH_TOOLSET) {
     if (offerWorkspaceRead) registerWorkspaceRead(server, ctx);
     registerSchedules(server, ctx);
+    if (ctx.toolset === "full") registerRunStatus(server, ctx);
     if (ctx.toolset === "full") { registerBackground(server, ctx); registerIncomingCallTool(server, ctx); }
     registerChannelAdmin(server, ctx);
     // ctx.settingsService is a test's own settings service (ctxFromClaims never sets it): the built-in one otherwise.

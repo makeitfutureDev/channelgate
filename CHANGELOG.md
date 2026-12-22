@@ -20,6 +20,9 @@
   `gateway_settings_changed` event that names the settings changed, who changed them and from
   where, never a value.
 
+- Ask for an HTTP API job by ID in chat to see its status, result or conversation.
+  Organization admins can check runs across chat systems on the same gateway.
+
 - Fixed: asked whether the operating manual is customized or whether a page of it is broken, the
   agent on Claude Code looked through the copy of the manual in the conversation's folder and
   answered from it ("not customized", "nothing broken") even when an admin had saved a page that

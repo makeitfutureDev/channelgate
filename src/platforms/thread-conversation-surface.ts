@@ -188,11 +188,13 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     return { ...read, unavailable: Boolean(ctx.unavailable) };
   }
 
-  async function readThread(client: unknown, channelId: string, threadKey: string, { limit = 40 }: { limit?: number } = {}) {
+  async function readThread(client: unknown, channelId: string, threadKey: string, { limit = 40, requireNativeThread = false }: { limit?: number; requireNativeThread?: boolean } = {}) {
     const connector = required(client);
     if (typeof connector.readHistory !== "function") throw refuse(501, `Reading earlier messages is not available on ${label}.`);
     // A reader's own refusal (a missing permission, a conversation it cannot read) is the answer.
-    const rows = await connector.readHistory({ conversationId: channelId, threadKey: native(connector, threadKey), limit: Math.min(Math.max(limit, 1), 100) })
+    const thread = native(connector, threadKey);
+    if (requireNativeThread && !thread) throw refuse(403, "The job has no readable native thread.");
+    const rows = await connector.readHistory({ conversationId: channelId, threadKey: thread, limit: Math.min(Math.max(limit, 1), 100) })
       .catch((error: any) => { throw refuse(Number(error?.status) || 502, clean(error?.message || `${label} could not read that conversation.`, 400)); });
     return rows.slice(-limit).map((row) => {
       const sender = clean(row.sender, 80) || "Member";

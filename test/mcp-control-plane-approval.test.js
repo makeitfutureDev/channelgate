@@ -885,7 +885,7 @@ test("every registered gateway tool is consciously classified as gated or open (
     "compose_reply", // validates + acknowledges only; the daemon renders the observed call under THIS thread's answer
     "share_file", // one confined conversation file into THIS thread, like the explorer's Share button
     "chat_list", // a List of THIS conversation only (created here or shared with it), as the bot
-    "conversation_history",
+    "get_run_status", "conversation_history",
     "conversation_download_file", // this conversation's files only, into this thread's uploads/ folder
     "run_in_background", "run_agent_in_background", // shell kind has its own admin-click gate in background.js
     "request_approval", "permission_prompt", "report_progress", "ask_questions",

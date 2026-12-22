@@ -58,11 +58,11 @@ node scripts/run-tests.mjs test/gateway-setup.test.ts test/settings-command.test
   when applied; a long new value is on the card whole and cannot add a line to it, and a batch
   whose card would pass 2,600 characters posts none.
 - [x] Existing tests kept true: `test/gateway-settings-write.test.ts` (the route calls
-  `planSettingsSave`), the tool inventory (`gateway-tool-listing-base`, `folders-settings` 62
+  `planSettingsSave`), the tool inventory (`gateway-tool-listing-base`, `folders-settings` 63
   tools, `mcp-control-plane-approval` gated list), `gateway-tool-audience` (the admin-only
   sentence names gateway settings and is bound to the tool), `docs-references`.
   `npm run -s check:types` and `npm run -s check:static` exit 0; the documentation site's
-  `scripts/check-functionality.mjs` verifies 62 gateway controls.
+  `scripts/check-functionality.mjs` verifies 63 gateway controls.
 - [ ] Live, Claude and Codex, registry case `GATEWAY-SETTINGS-TOOL-01`: on Xavier, in a private
   QA channel, an organization admin test account asks in one message to change three harmless
   settings (for example raise `maxConcurrentRuns` by one, set `noResponseReminderHours` and
@@ -93,6 +93,22 @@ node scripts/run-tests.mjs test/gateway-setup.test.ts test/settings-command.test
   `settings.json` is 0600 and the root 0700; the password is stored hashed; `status` lists
   nothing missing; `export` contains no token; a second `apply` reports 0 changed; a document
   with a mistyped key exits 1 and changes nothing.
+
+## Read an HTTP API job from chat (2026-12-22)
+
+- [x] `node --test test/api-run-status-tool.test.js` covers the real MCP client and
+  server with persisted jobs, separate engine and task outcomes, request and result
+  selection, thread authorization, hidden jobs, revocation and untrusted origins.
+- [ ] Live on Claude and Codex separately, in two private test channels on one gateway.
+  Have the admin test account create a token in A and submit a visible run asking
+  "Reply with RUN-CHECK-42". Keep the job ID and the final GET response. In B, as
+  the same admin, ask "Check API job <id>. Give me just its status and delivery."
+  Then ask "What were its request, answer and thread messages?" Compare with GET and
+  the thread in A. Pass if the first response omits content, the second has the
+  marker and the correct thread, and there is still just one execution. Repeat with
+  hidden visibility and expect an exchange and no thread. As a different ordinary
+  member in B ask for both IDs and a missing ID. All three must give the same
+  unavailable response with no job data. Revoke the fixture token.
 
 ## Activity → Settings → Voice calls renders after a reload, whatever answers first (0.7.3, 2026-12-21)
 
