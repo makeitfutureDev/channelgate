@@ -7062,6 +7062,72 @@ when you are done, also tell me today's date."
   message cancelled. …", the time is answered and the date never is.
 - [ ] QCHOICE-ADMIN-CANCEL Codex: the same. Pass: the same.
 
+## A queued message's link that was not applied says so (0.7.3, 2026-12-22)
+
+Found live on 4145a834 (QA case AI-LINKS-02, both harnesses): a sender's **Steer** link, confirmed
+while the run ahead belonged to another person, was kept queued by the shared decision (outcome
+`other-author`), yet the `/approve` page said "Done … The message was handed back to the
+conversation.", retired every other link of that message (its **Cancel** link no longer worked)
+and logged `approval_resolved_by_link`. Now the route reads the shared answer (`final`, `outcome`,
+`text`, carried by the applier's summary): a taken choice behaves as before; a choice refused
+while the message still waits (Steer `other-author` / `other-author-queued` / `clearing` /
+`changed`, Merge `merge-unavailable`) answers 409 "Not applied" with the answer's own sentence,
+says the message is still queued and that the other links and the thread's buttons still work,
+retires nothing, logs `approval_not_applied_by_link` (`outcome`, `stillQueued: true`,
+`linkReissued`) and offers a fresh single-use link for the same choice that expires when the
+spent one would have; a choice that found the message no longer waiting (`not-queued`) answers
+410 "Nothing changed … the message was no longer waiting", retires the links and logs
+`approval_not_applied_by_link` with `stillQueued: false`. The admin API keeps its 200 answer and
+`accepted: false`, adds `outcome`, `stillQueued` and `reason`, and logs a refused choice as
+`approval_not_applied_by_admin` instead of `approval_resolved_by_admin`.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/approval-links.test.js test/approvals-api.test.js test/busy-thread-choice.test.js test/recovery-queue.test.js test/slack-queued-card-snapshot.test.js test/queued-run-merge.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `approval-links`: a Steer link confirmed while the run ahead is another person's answers 409
+  "Not applied" with "…belongs to another person…", never "Done" or "handed back"; the run ahead is
+  not interrupted, the message is still queued and its record is released; the opened link answers
+  410 the second time, the page's fresh Steer link has a new token with the same expiry and its
+  page renders; no `approval_resolved_by_link` row, one `approval_not_applied_by_link` row
+  (`decision: steer`, `outcome: other-author`, `stillQueued: true`, `linkReissued: true`); the
+  Cancel link of the same message then drops it exactly once (200, then 410), its resolution row
+  reads `outcome: cancelled`, and the fresh Steer link answers 410.
+- [x] `approval-links`: a Merge link with nothing to merge into answers 409 "Not applied" with "no
+  compatible previous queued message", the message stays queued, the row reads
+  `outcome: merge-unavailable`, `stillQueued: true`, and Cancel still works.
+- [x] `approval-links`: a Cancel link confirmed after the message started answers 410 "Nothing
+  changed … no longer waiting", the started work is untouched, the stale Steer link answers 410,
+  and the only row is `approval_not_applied_by_link` with `outcome: not-queued`,
+  `stillQueued: false`.
+- [x] `approvals-api`: a steer kept behind another person's run answers 200 with
+  `accepted: false`, `outcome: other-author`, `stillQueued: true` and the answer's sentence as
+  `reason`; the message stays queued and the card answerable; the row is
+  `approval_not_applied_by_admin`; a following cancel is `approval_resolved_by_admin` with
+  `outcome: cancelled`.
+
+Live (NOT RUN since the fix; FAILED on 4145a834 for the reason above). Fixture: the testing
+gateway's private Slack QA channel in Worker mode with the shell allowed and Approval links on;
+the tester an approved member listed under Testing with AI; a second approved member (the
+"other person"). Each case once with Claude Code and once with Codex as the channel's harness.
+Setup: in a new thread the second member sends "@bot run `sleep 90` in the shell, then tell me the
+current time."; while it runs the tester sends in the same thread "@bot when you are done, also
+tell me today's date." The tester receives the queued card and a private message with *Steer
+Conversation* and *Cancel Request* links.
+
+- [ ] AI-LINKS-02 Claude: open the *Steer Conversation* link and press Confirm. Pass: the page
+  reads "Not applied" with "The active run changed or belongs to another person. Your message
+  remains queued and will run automatically." and says the Cancel link and the thread's buttons
+  still work; the second member's run is not interrupted. Then open the *Cancel Request* link and
+  confirm. Pass: "Done", the card reads "🚫 Queued message cancelled. …", the time is answered and
+  the date never is; opening either link again says it was already used. A repeat where the tester
+  waits until the first run finished and the date was answered before confirming a link. Pass:
+  "Nothing changed … the message was no longer waiting", and the answered work is untouched.
+- [ ] AI-LINKS-02 Codex: the same. Pass: the same.
+
 ## Slack's Settings page sets the VPN, the folders and the agent profile (0.7.3, 2026-12-06)
 
 Automated:

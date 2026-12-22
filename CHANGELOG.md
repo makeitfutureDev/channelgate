@@ -9,6 +9,14 @@
   which the agent sees on every turn, and a note file in that folder now say that the manual's
   state is answered by `gateway_guide`; the agent on Codex already asked it.
 
+- Fixed: a queued message's private **Steer** link, confirmed while the run ahead belonged to
+  another person, said "Done … The message was handed back to the conversation." and made the
+  same message's **Cancel** link stop working, although the message stayed queued and nothing
+  had changed. The page now says the choice was not applied and why, that the message is still
+  queued and that the Cancel link and the buttons in the thread still work, and offers the same
+  choice again; a link confirmed after the message already started says nothing changed. The
+  audit log and the admin approvals API record such a choice as not applied.
+
 - Fixed: a message too long for one command-line argument (about 128 KB, for example a whole
   pasted document sent through the run API) failed with "couldn't start" on Claude Code and
   Codex whenever the turn started a new engine process. Such a prompt now reaches the engine on

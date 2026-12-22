@@ -380,9 +380,9 @@ test("every link decision writes approval_resolved_by_link — ids and the decis
 // ── Busy-thread cards ───────────────────────────────────────────────────────────
 
 // A queued busy-thread card as Slack keeps it: the run ahead, the waiting message and its record.
-async function queuedChoice(thread, text) {
+async function queuedChoice(thread, text, { aheadAuthor = MEMBER } = {}) {
   const key = `${SLUG}::${thread}`;
-  const active = { runId: `${key}::active`, authorId: MEMBER, controller: new AbortController() };
+  const active = { runId: `${key}::active`, authorId: aheadAuthor, controller: new AbortController() };
   await runQueue.acquire(key, active);
   const queued = { runId: `${key}::queued`, authorId: MEMBER };
   const waiting = runQueue.acquire(key, queued);
@@ -441,6 +441,118 @@ test("a busy-thread steer link moves the queued message first and interrupts the
     assert.equal(q.active.controller.signal.aborted, true);
     assert.equal(busyThreadChoices.get(q.choiceId), null);
     assert.equal((await fetch(steer, { method: "POST" })).status, 410, "a link works exactly once");
+  } finally {
+    await q.cleanup();
+  }
+});
+
+// A Steer the shared decision refuses while the message keeps waiting (the run ahead is another
+// person's) decided nothing: the page must say so, the Cancel link of the same message must still
+// work, and nothing may be recorded as resolved. Live failure on 4145a834 (QA case AI-LINKS-02):
+// the page said "Done … handed back" and the Cancel link was dead while the message stayed queued.
+test("a busy-thread steer link refused behind another person's run is not applied, keeps the message queued and leaves Cancel working", async () => {
+  const q = await queuedChoice("3.206", "kept steer", { aheadAuthor: ADMIN });
+  try {
+    await deliverBusyThreadChoiceLinks(client, q.choiceId, { channelId: CHANNEL, threadTs: "3.206", userId: MEMBER });
+    const steer = findLink("Steer Conversation");
+    const cancel = findLink("Cancel Request");
+    assert.ok(steer && cancel);
+
+    const kept = await fetch(steer, { method: "POST" });
+    assert.equal(kept.status, 409);
+    const html = await kept.text();
+    assert.match(html, /Not applied/);
+    assert.doesNotMatch(html, /Done|handed back/);
+    assert.match(html, /belongs to another person/, "the shared answer's own sentence says why");
+    assert.match(html, /still queued and runs automatically/);
+    assert.match(html, /Cancel\) and the buttons in the conversation still work/);
+    assert.equal(q.active.controller.signal.aborted, false, "the other person's run is not interrupted");
+    assert.equal(runQueue.isQueued(q.key, q.queued.runId), true, "the message is still queued");
+    assert.ok(busyThreadChoices.get(q.choiceId), "the record is released, not settled");
+
+    // The opened link is spent; the page offers a fresh one for the same choice, never the old one.
+    assert.equal((await fetch(steer, { method: "POST" })).status, 410, "the opened link works exactly once");
+    const fresh = html.match(/<form method="post" action="([^"]+)">/)?.[1];
+    assert.ok(fresh, "a fresh Steer link is offered on the page");
+    assert.notEqual(fresh, new URL(steer).pathname.split("/").pop());
+    const freshUrl = new URL(fresh, steer).href;
+    assert.match(await (await fetch(freshUrl)).text(), /Steer the conversation with this message/);
+    assert.equal(verifyApprovalLinkToken(fresh).claims.expiresAt, verifyApprovalLinkToken(new URL(steer).pathname.split("/").pop()).claims.expiresAt,
+      "the fresh link expires when the spent one would have");
+
+    const events = readEvents({ limit: 60 }).filter((e) => e.approvalId === q.choiceId);
+    assert.equal(events.some((e) => e.event === "approval_resolved_by_link"), false, "a kept Steer is not a resolution");
+    const notApplied = events.find((e) => e.event === "approval_not_applied_by_link");
+    assert.ok(notApplied);
+    assert.equal(notApplied.decision, "steer");
+    assert.equal(notApplied.outcome, "other-author");
+    assert.equal(notApplied.stillQueued, true);
+    assert.equal(notApplied.linkReissued, true);
+
+    // Cancel still works, exactly once, and retires the fresh Steer link with it.
+    const done = await fetch(cancel, { method: "POST" });
+    assert.equal(done.status, 200);
+    assert.match(await done.text(), /The waiting message was dropped/);
+    assert.equal(runQueue.isQueued(q.key, q.queued.runId), false, "the waiting message is dropped");
+    assert.equal(q.active.controller.signal.aborted, false);
+    assert.equal((await fetch(cancel, { method: "POST" })).status, 410);
+    assert.equal((await fetch(freshUrl, { method: "POST" })).status, 410, "the fresh Steer link died with the card");
+    const resolved = readEvents({ limit: 60 }).filter((e) => e.event === "approval_resolved_by_link" && e.approvalId === q.choiceId);
+    assert.equal(resolved.length, 1);
+    assert.equal(resolved[0].decision, "cancel");
+    assert.equal(resolved[0].outcome, "cancelled");
+  } finally {
+    await q.cleanup();
+  }
+});
+
+test("a busy-thread merge link with nothing to merge into is not applied and keeps the message queued", async () => {
+  const q = await queuedChoice("3.207", "kept merge");
+  try {
+    await deliverBusyThreadChoiceLinks(client, q.choiceId, { channelId: CHANNEL, threadTs: "3.207", userId: MEMBER, merge: true });
+    const merge = findLink("Merge to previous queue");
+    const cancel = findLink("Cancel Request");
+    assert.ok(merge && cancel);
+    const kept = await fetch(merge, { method: "POST" });
+    assert.equal(kept.status, 409);
+    const html = await kept.text();
+    assert.match(html, /Not applied/);
+    assert.match(html, /no compatible previous queued message/);
+    assert.equal(runQueue.isQueued(q.key, q.queued.runId), true);
+    const notApplied = readEvents({ limit: 60 }).find((e) => e.event === "approval_not_applied_by_link" && e.approvalId === q.choiceId);
+    assert.equal(notApplied?.outcome, "merge-unavailable");
+    assert.equal(notApplied?.stillQueued, true);
+    assert.equal((await fetch(cancel, { method: "POST" })).status, 200, "Cancel still works");
+    assert.equal(runQueue.isQueued(q.key, q.queued.runId), false);
+  } finally {
+    await q.cleanup();
+  }
+});
+
+test("a busy-thread link confirmed after its message started changes nothing and says it was no longer waiting", async () => {
+  const q = await queuedChoice("3.208", "started meanwhile");
+  try {
+    await deliverBusyThreadChoiceLinks(client, q.choiceId, { channelId: CHANNEL, threadTs: "3.208", userId: MEMBER });
+    const steer = findLink("Steer Conversation");
+    const cancel = findLink("Cancel Request");
+    runQueue.release(q.key, q.active);
+    await settle();
+    assert.equal(runQueue.activeHandle(q.key), q.queued, "the message started");
+
+    const late = await fetch(cancel, { method: "POST" });
+    assert.equal(late.status, 410);
+    const html = await late.text();
+    assert.match(html, /Nothing changed/);
+    assert.match(html, /no longer waiting/);
+    assert.doesNotMatch(html, /Done|handed back|dropped/);
+    assert.equal(q.queued.controller?.signal?.aborted ?? false, false, "the started work is untouched");
+    assert.equal(runQueue.activeHandle(q.key), q.queued);
+    assert.equal((await fetch(steer, { method: "POST" })).status, 410, "a stale sibling link cannot affect started work");
+    const events = readEvents({ limit: 60 }).filter((e) => e.approvalId === q.choiceId);
+    assert.equal(events.some((e) => e.event === "approval_resolved_by_link"), false);
+    const notApplied = events.find((e) => e.event === "approval_not_applied_by_link");
+    assert.equal(notApplied?.outcome, "not-queued");
+    assert.equal(notApplied?.stillQueued, false);
   } finally {
     await q.cleanup();
   }

@@ -28,9 +28,9 @@ import { randomBytes } from "node:crypto";
 import express, { Router } from "express";
 
 import { applyApprovalDecision, canResolveApproval, lookupApproval } from "../../gateway/approvals.ts";
-import { applyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES, isQueuedMessageChoice } from "../../platforms/queue-choice.ts";
+import { applyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES, isQueuedMessageChoice, threadChoiceKeptWaiting } from "../../platforms/queue-choice.ts";
 import { consumeApprovalLinkToken, inspectApprovalLinkToken, retireApprovalLinkTokens } from "../../gateway/approval-link-tokens.js";
-import { approvalLinkBase, buildCardLinks, CARD_LINK_KIND, verifyApprovalLinkToken } from "../approval-links.js";
+import { approvalLinkBase, buildCardLinks, CARD_LINK_KIND, reissueApprovalLinkToken, verifyApprovalLinkToken } from "../approval-links.js";
 import { routeCardAction } from "../../gateway/card-actions.ts";
 import { liveConnector } from "../../platforms/live.js";
 import { platformOfConversation } from "../../platforms/ids.js";
@@ -277,6 +277,46 @@ export function createApprovalLinkRouter({
     return true;
   };
 
+  // ── A waiting message's choice that was NOT taken ──────────────────────────────
+  // Two cases, told apart by the shared answer (src/platforms/queue-choice.ts), never by a chat
+  // system: the message is STILL waiting (a Steer kept queued behind another person's run, a session
+  // being cleared, a Merge with nothing to merge into) — then nothing was decided, so the card's
+  // other links stay live, nothing is recorded as resolved, and the spent link (single use is the
+  // point of these URLs) is replaced on the page by a fresh one for the same choice that expires when
+  // it would have; or the message was NO LONGER waiting (it started, was cancelled or merged
+  // meanwhile) — then nothing changed and its links die with it.
+  const choiceNotApplied = async (res, { claims, target, result, audit }) => {
+    const label = approvalLinkActionLabel(claims.action);
+    const why = String(result?.text || "").trim();
+    if (threadChoiceKeptWaiting(result)) {
+      const fresh = reissueApprovalLinkToken({ id: claims.id, kind: claims.kind, action: claims.action, scope: claims.scope || "",
+        requester: target.requesterId, expiresAt: claims.expiresAt, now: now() });
+      await logEvent("approval_not_applied_by_link", { ...audit, stillQueued: true, linkReissued: Boolean(fresh) });
+      return page(
+        res,
+        409,
+        "Not applied",
+        `<h1><span class="bad">Not applied</span></h1><p class="sub">${escapeHtml(label)} — not applied.</p>` +
+          (why ? `<p>${escapeHtml(why)}</p>` : "") +
+          `<p>Your message is still queued and runs automatically when the work ahead of it finishes. Your other links for this message (such as Cancel) and the buttons in the conversation still work.</p>` +
+          (fresh
+            ? `<form method="post" action="${escapeHtml(fresh)}"><button type="submit">Try again — ${escapeHtml(label)}</button></form>` +
+              `<p class="note">The link you opened has been used. The button above is a new one for the same choice, valid until that link would have expired; it applies only if the message can take it then.</p>`
+            : `<p class="note">The link you opened has been used. You can close this page.</p>`),
+      );
+    }
+    retireApprovalLinkTokens(claims.id, now());
+    await logEvent("approval_not_applied_by_link", { ...audit, stillQueued: false });
+    return page(
+      res,
+      410,
+      "Nothing changed",
+      `<h1>Nothing changed</h1><p class="sub">${escapeHtml(label)} — not applied, because the message was no longer waiting.</p>` +
+        `<p>${escapeHtml(why || "This message has already started, finished or been cancelled.")}</p>` +
+        `<p class="note">The other links for this message no longer work. You can close this page.</p>`,
+    );
+  };
+
   const notNow = (res) => page(res, 503, "Card link", '<h1>Not right now</h1><p class="sub">The chat connection this card belongs to is not available. Try your link again in a moment; it has not been used.</p>');
 
   const cardPage = async (res, claims, resolved, token, error = "") => {
@@ -414,8 +454,7 @@ export function createApprovalLinkRouter({
           decidedBy: target.requesterId,
         });
         if (result?.expired) return deadEnd(res, "resolved");
-        retireApprovalLinkTokens(claims.id, now());
-        await logEvent("approval_resolved_by_link", {
+        const audit = {
           channel,
           author: target.requesterId,
           slug: target.slug,
@@ -424,7 +463,11 @@ export function createApprovalLinkRouter({
           decision: claims.action,
           scope: "",
           kind: BUSY_THREAD_CHOICE_KIND,
-        });
+          outcome: String(result?.outcome || ""),
+        };
+        if (!result?.accepted) return await choiceNotApplied(res, { claims, target, result, audit });
+        retireApprovalLinkTokens(claims.id, now());
+        await logEvent("approval_resolved_by_link", audit);
         return page(
           res,
           200,
