@@ -7,6 +7,13 @@ passes `claude-opus-5-6` to Claude Code. The explicit Opus 5.5 choice remains av
 For model usage estimated from token counts, the Opus 5.6 rates cover input, output and
 prompt caching at Anthropic's standard rates.
 
+## Claude Sonnet 5.6 (2026-12-22)
+
+Choose **Sonnet 5.6** in the Claude model picker in chat or in the admin dashboard. ChannelGate
+passes `claude-sonnet-5-6` to Claude Code. Sonnet 5.5 remains an explicit choice. Sonnet 5.6
+requires Claude Code 2.1.354 or later and a Claude account or provider that offers the model.
+Token-based usage estimates use the model's standard input, output and prompt-cache rates.
+
 ## The gateway is configured from a file, a terminal command or a conversation (0.7.3, 2026-12-22)
 
 Until now the gateway's own settings had one door, the admin dashboard's Settings page: a person

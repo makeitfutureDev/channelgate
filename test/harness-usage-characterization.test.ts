@@ -749,7 +749,7 @@ test("a shared history mount is recognised for the same engines and folders", ()
   check("SHARED", actual, SHARED_EXPECTED);
 });
 
-const FINGERPRINT_EXPECTED = "v2:5af495cd48feae8d";
+const FINGERPRINT_EXPECTED = "v2:f1114ec9a6100414";
 
 test("the outside-scan fingerprint of the fixed rates is unchanged", () => {
   // A deliberate change to a SHIPPED rate table moves this string (and makes every deployment
