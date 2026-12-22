@@ -13,8 +13,10 @@
 
 - Added: an organization admin can ask the agent to read and change the gateway's own settings
   (`gateway_settings`). Several settings are changed in one request behind one approval card
-  that lists every change. Secrets, people, engine licenses and the settings that decide what a
-  conversation's container can reach stay out of it.
+  that lists every change. It covers the settings that tune how the gateway behaves (limits,
+  reminders, defaults, rates). Secrets, chat connections, people, engine licenses, the
+  instructions every conversation is given and everything that decides what a conversation can
+  reach or where its content is sent stay in the dashboard and the terminal command.
 
 - Changed: every save of the gateway's settings, from the dashboard too, is recorded as one
   `gateway_settings_changed` event that names the settings changed, who changed them and from

@@ -338,7 +338,7 @@ export const defaultDeps = (runtimeRoot: RuntimeRootChoice): SettingsCommandDeps
     printError: (line) => { process.stderr.write(`${line}\n`); },
     readFile: (file) => readFileSync(file, "utf8"),
     // An export names every setting and person of the gateway: the operator's own file.
-    writeFile: (file, text) => writeFileSync(file, text, { mode: 0o600 }),
+    writeFile: (file, text) => { writeFileSync(file, text, { mode: 0o600 }); chmodSync(file, 0o600); },
     readStdin: async () => {
       const chunks: Buffer[] = [];
       for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));

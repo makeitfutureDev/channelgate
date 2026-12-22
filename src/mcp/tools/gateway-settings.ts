@@ -24,7 +24,7 @@ import {
   type SettingValueRow, type SetupDocument, type SetupPlan, type SetupRefusal,
 } from "../../gateway/gateway-setup.ts";
 import { appliedLines, appliesWords, planChangesAnything, settingLine } from "../../gateway/gateway-setup-words.ts";
-import { reachesSettings } from "../../gateway/origins.ts";
+import { isDelegatedOrigin, originFacts, reachesSettings } from "../../gateway/origins.ts";
 import { actionTool } from "../tool-actions.ts";
 
 type ToolResult = { content: { type: string; text?: string }[]; isError?: boolean };
@@ -47,6 +47,15 @@ export const GATEWAY_SETTINGS_BATCH_LIMIT = 40;
  */
 export const GATEWAY_SETTINGS_CARD_LIMIT = 2600;
 const SHOWN_VALUE = 160;
+
+/**
+ * The turns that may ask for a change: a person's own message on a chat system, in a turn they
+ * are watching. A request relayed through an intermediary (a voice task, a request sent from a
+ * direct message), the run API and every automatic turn are refused: nobody who typed the request
+ * is looking at the thread the card would be posted in.
+ */
+export const gatewaySettingsOrigin = (origin: unknown): boolean => reachesSettings(origin) && !isDelegatedOrigin(origin) && Boolean(originFacts(origin)?.foregroundOf);
+export const GATEWAY_SETTINGS_ORIGIN_REFUSAL = "Gateway settings can be changed only from a message a person wrote in this conversation, in a turn they are watching: not from scheduled or background work, a relayed or spoken request, or the run API.";
 
 /** The `settings` argument as a setup document, or the sentence that says why it is not one. */
 export function batchDocument(settings: unknown): { ok: true; setup: SetupDocument; keys: string[] } | SetupRefusal {
@@ -77,19 +86,31 @@ export async function gatewaySettingsProblem(settings: unknown): Promise<string>
   const plan = await planBatch(settings);
   if (!plan.ok) return plan.error;
   if (!planChangesAnything(plan)) return "Every setting named is already as requested.";
-  const card = cardText(plan);
-  if (card.length > GATEWAY_SETTINGS_CARD_LIMIT) {
-    return `These changes are too long to show whole on one approval card (${card.length} characters, at most ${GATEWAY_SETTINGS_CARD_LIMIT}), and an admin must be able to read `
+  const length = shownLength(cardText(plan));
+  if (length > GATEWAY_SETTINGS_CARD_LIMIT) {
+    return `These changes are too long to show whole on one approval card (${length} characters as a chat system writes them, at most ${GATEWAY_SETTINGS_CARD_LIMIT}), and an admin must be able to read `
       + "every change they approve. Ask for fewer settings in one call; a single long value is changed in the admin dashboard, or with `npm run settings` on the gateway machine.";
   }
   return "";
 }
 
-/** Every change of a planned batch, one per line, each new value whole. */
+/**
+ * A card text's length as the longest chat system writes it: a chat system that escapes `&`, `<`
+ * and `>` writes each as up to five characters, and what it then cuts is the end of the card.
+ */
+const shownLength = (text: string): number => text.length + 4 * (text.match(/[&<>]/g)?.length ?? 0);
+
+/**
+ * Every setting the call names, one per line, each new value whole. A setting that already has
+ * the value asked for is on the card too: the approved call stores every value it names when the
+ * card is clicked, whatever the setting holds by then.
+ */
 function cardText(plan: SetupPlan): string {
   const moved = plan.settings.filter((line) => line.change !== "same");
+  const kept = plan.settings.filter((line) => line.change === "same");
   const lines = [`Change ${moved.length} gateway setting${moved.length === 1 ? "" : "s"} for EVERY conversation of this gateway:`];
   for (const line of moved) lines.push(`• ${settingLine(line)}`);
+  if (kept.length) lines.push("Kept as it is now, and set to this value if it has changed by the time this is approved:", ...kept.map((line) => `• ${line.key}: ${line.to}`));
   if (plan.restartNeeded.length) lines.push(`Takes effect only after a gateway restart: ${plan.restartNeeded.join(", ")}.`);
   return lines.join("\n");
 }
@@ -139,8 +160,8 @@ export function register(server: ServerLike, ctx: Ctx): void {
   async function change({ settings }: { settings?: unknown }): Promise<ToolResult> {
     if (!(await requireAdmin())) return text("🚫 Only organization admins can change the gateway's settings. Nothing was changed.");
     const approved = ctx.origin === "approval";
-    if (!approved && !reachesSettings(ctx.origin)) {
-      return text("🚫 Gateway settings can be changed only from a turn a person started and is watching, not from scheduled or background work. Nothing was changed.");
+    if (!approved && !gatewaySettingsOrigin(ctx.origin)) {
+      return text(`🚫 ${GATEWAY_SETTINGS_ORIGIN_REFUSAL} Nothing was changed.`);
     }
     const document = batchDocument(settings);
     if (!document.ok) return { ...text(`${document.error} Nothing was changed.`), isError: true };

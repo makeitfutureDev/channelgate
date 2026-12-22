@@ -24,7 +24,7 @@ const SECRET_DONE = { set: "set", replaced: "replaced", removed: "removed", chan
 export function settingLine(line: SettingLine, tense: Tense = "plan"): string {
   if (line.change === "same") return `${line.key}: already ${line.secret ? "as written" : line.to}`;
   if (line.secret) return `${line.key}: ${(tense === "plan" ? SECRET_PLAN : SECRET_DONE)[line.change]} (secret; applies ${appliesWords(line.applies)})`;
-  return `${line.key}: ${line.from} → ${line.to} (applies ${appliesWords(line.applies)})`;
+  return `${line.key}: ${line.from} → ${line.to} (${line.follows ? "changed along with the settings named; " : ""}applies ${appliesWords(line.applies)})`;
 }
 
 const personWords = (person: PersonLine): string => `${person.id}${person.name ? ` (${person.name})` : ""}`;

@@ -50,7 +50,7 @@ import { register as registerChatReplies } from "./tools/chat-replies.ts";
 import { register as registerTeamsNative } from "./tools/teams-native.js";
 import { register as registerConversationHistory } from "./tools/conversation-history.js";
 import { register as registerLicense } from "./tools/license.js";
-import { gatewaySettingsCard, gatewaySettingsProblem, register as registerGatewaySettings } from "./tools/gateway-settings.ts";
+import { GATEWAY_SETTINGS_ORIGIN_REFUSAL, gatewaySettingsCard, gatewaySettingsOrigin, gatewaySettingsProblem, register as registerGatewaySettings } from "./tools/gateway-settings.ts";
 import { register as registerChannelDatabase } from "./tools/channel-database.js";
 import { register as registerWorkspaceRead } from "./tools/workspace-read.js";
 import { register as registerSkills } from "./tools/skills.js";
@@ -861,7 +861,7 @@ export function buildControlPlane(ctx) {
     ["gateway_settings", gateByAction({
       list: { authz: "admin", details: AUTOMATIC },
       change: { authz: "admin", tier: "admin",
-        precheck: async ({ settings } = {}) => postureRun() || gatewaySettingsProblem(settings),
+        precheck: async ({ settings } = {}) => (gatewaySettingsOrigin(origin) ? "" : GATEWAY_SETTINGS_ORIGIN_REFUSAL) || gatewaySettingsProblem(settings),
         details: ({ settings } = {}) => gatewaySettingsCard(settings),
         labels: () => ({ approve: "Change settings", deny: "Cancel" }) },
     })],

@@ -47,7 +47,7 @@ import { requireAdapter } from "../engines/registry.js";
 import { logEvent } from "../util/logger.js";
 import { passkeysConfigured } from "../web/auth.js";
 import { verifyPassword } from "../web/security.js";
-import { clearFlagOf } from "../web/settings-write.ts";
+import { changedSettingKeys, clearFlagOf, restartNeededOf } from "../web/settings-write.ts";
 import { commitSettingsSave, planSettingsSave } from "../web/routes/settings.js";
 import { makeDefaultLicense } from "./default-license.ts";
 
@@ -187,11 +187,40 @@ export function settableKeys(): string[] {
 const fieldOf = (key: string): Readonly<GatewaySettingField> | undefined => gatewaySettingField(key);
 const isSecret = (key: string): boolean => Boolean(fieldOf(key)?.secret);
 
-// What the agent's tool never changes, and why. Beside these: every secret, and every setting the
-// table gives the authority `admin-recent-auth` (a change of it asks the dashboard for a sign-in
-// verified just now, which a chat turn cannot give).
-// Three kinds: a switch that widens what a conversation's container reaches, what the daemon and
-// every container run, and an address a stored credential is sent to.
+// The agent's door is an ALLOW-LIST: a setting is open to it only when it is named in
+// TOOL_DOOR_OPEN (or is an engine's default model or effort). Every other key is closed, so a
+// setting added to the table later is closed until someone decides otherwise here. Open are the
+// settings that tune how the gateway behaves (limits, reminders, defaults, wording, accounting);
+// closed is everything that decides what a conversation can reach, whom the gateway trusts, where
+// a credential or a conversation's content is sent, and what every conversation is told.
+export const TOOL_DOOR_OPEN: ReadonlySet<string> = new Set([
+  // Turns and defaults.
+  "sessionKeepalive", "contextWindow", "modelShortcuts", "engineFallback", "engineFallbackMode",
+  "maxConcurrentRuns", "reservedInteractiveRuns", "agentsFile", "agentMemory",
+  "memoryReviewEvery", "memoryReviewModel", "memoryReviewCodexModel", "memoryReviewAgyModel", "memoryReviewNotify",
+  // Container resources (never its reach).
+  "containerIdleMinutes", "containerMaxRunning", "containerPidsLimit", "containerMemory", "containerCpus",
+  // Messages.
+  "mentionReactions", "teamsMentionReactions", "googleChatMentionReactions", "threadStatusReactions", "showMessageCost",
+  "whisperEnabled", "transcriptionGeminiModel",
+  // Calls.
+  "voiceCallsEnabled", "voiceCallModel", "voiceCallVoice", "voiceDefaultProvider", "voiceChatgptEnabled", "voiceChatgptModel",
+  "voiceChatgptAllowanceMinutes", "iosCallsEnabled",
+  // Schedules, reminders and digests.
+  "scheduleMinIntervalMinutes", "scheduleMaxPerChannel", "noResponseReminderHours", "defaultNudges",
+  "followupRemindersEnabled", "followupDigestHours", "followupTimeZone", "followupDoneReactions",
+  // Drive sync's pace (never whether it runs or as whom).
+  "driveSyncIntervalMinutes", "driveSyncConflict",
+  // Skills.
+  "skillsSyncIntervalMinutes", "skillsContextWarnTokens",
+  // Appearance and accounting.
+  "logoColor", "codexRatePer1MTokens", "codexModelRates", "claudeModelRates", "assumedModels",
+]);
+
+// Why a closed setting is closed, for the ones worth a sentence of their own. Beside these: every
+// secret, every setting the table gives the authority `admin-recent-auth` (a change of it asks the
+// dashboard for a sign-in verified just now, which a chat turn cannot give), the operator's keys,
+// and every chat connection setting.
 export const TOOL_DOOR_CLOSED: Readonly<Record<string, string>> = Object.freeze({
   containerFullAccessHome: "it mounts the operator's whole home into Admin channels",
   containerEgressMode: "the legacy open network mode hands containers raw secret values",
@@ -207,14 +236,42 @@ export const TOOL_DOOR_CLOSED: Readonly<Record<string, string>> = Object.freeze(
   driveSyncRclonePath: "it names a program the gateway runs on its own machine",
   driveSyncKeyFile: "it names the credential file Drive sync signs in with",
   driveSyncSubject: "it decides whose Google Drive the gateway acts as",
+  driveSyncEnabled: "it starts copying conversations' folders to Google Drive",
   skillsPublishRepo: "the skills publishing credential is sent to that repository",
+  skillsPublishBranch: "it decides where the skills publishing credential writes",
+  skillsPublishSubpath: "it decides where the skills publishing credential writes",
+  skillsPublishMode: "it decides how the skills publishing credential writes",
   channelTemplate: "it sets the mode, network access and grants every new channel starts with",
   dmTemplates: "it sets the mode and grants direct messages run with",
   accessGrants: "it grants connections and skills to every conversation",
+  defaultChannelAccess: "it decides who may talk to the agent in new channels",
+  agentsInstructions: "it is the instruction text given to every conversation, Admin channels included",
+  engine: "it decides which engine license answers every conversation by default",
+  engineEnabled: "it switches engine licenses on and off",
+  enginePool: "it decides which engine licenses answer by default",
+  composioMode: "it changes how every conversation reaches people's connected accounts",
+  composioSdkPolicy: "it changes what conversations may do with connected accounts",
+  voiceChatgptLogin: "it decides whose sign-in voice calls use",
+  publicFileLinksEnabled: "it lets every conversation publish files outside the organization",
+  emailAccountsEnabled: "it lets conversations connect mailboxes",
+  perplexityResearchEnabled: "it sends conversations' research questions to another service",
+  transcriptionProvider: "it decides which service voice notes are sent to",
+  errorDiagnosisChannel: "it decides where failed runs' diagnoses are posted",
+  approvalLinks: "it changes how approvals themselves are given",
+  aiTestingUsers: "it decides whose approvals may be given by link",
+  appleAppIds: "it decides which apps may use the dashboard's passkeys",
+  googleWorkspaceOAuthClientId: "it decides which Google app people's accounts are connected through",
+  apnsTeamId: "it names the Apple account call notifications are sent with",
+  apnsKeyId: "it names the Apple key call notifications are sent with",
+  apnsBundleId: "it names the app call notifications are sent to",
 });
-const TOOL_EXCLUDED = TOOL_DOOR_CLOSED;
 /** An engine provider's server address: its stored API key is sent there. */
 const isProviderAddress = (key: string): boolean => (QWEN_PROVIDERS as { settings: { baseUrl: string } }[]).some((entry) => entry.settings.baseUrl === key);
+/** An engine's default model or effort: which model answers when a conversation picked none. */
+const isEngineDefault = (key: string): boolean => (ENGINES as string[]).some((id) => {
+  const adapter = (requireAdapter as (id: string) => { defaultModelKey: string; defaultEffortKey: string })(id);
+  return adapter.defaultModelKey === key || adapter.defaultEffortKey === key;
+});
 
 /** Why the agent's tool does not change this key, or "" when it may ask for it. */
 export function toolDoorRefusal(key: string): string {
@@ -224,7 +281,10 @@ export function toolDoorRefusal(key: string): string {
   if (field.secret) return "it is a secret, and a secret is never typed into a conversation";
   if (field.authority === "admin-recent-auth") return "changing it needs a sign-in verified just now";
   if (isProviderAddress(key)) return "that provider's API key is sent to that address";
-  return Object.hasOwn(TOOL_EXCLUDED, key) ? TOOL_EXCLUDED[key] : "";
+  if (Object.hasOwn(TOOL_DOOR_CLOSED, key)) return TOOL_DOOR_CLOSED[key];
+  if (field.section === "connection") return "it decides which chat system and account the gateway accepts messages from";
+  if (TOOL_DOOR_OPEN.has(key) || isEngineDefault(key)) return "";
+  return "it is not among the settings an agent may change";
 }
 export const TOOL_DOOR_ELSEWHERE = "Change it in the admin dashboard, or with `npm run settings` on the gateway machine.";
 
@@ -294,7 +354,7 @@ function readSettingsSection(section: Record<string, unknown>, door: SetupDoor):
       reading.removed.push(key);
       continue;
     }
-    if (field.secret && (typeof value !== "string" || !value.length)) {
+    if (field.secret && (typeof value !== "string" || !value.trim().length)) {
       return refuse(`\`${key}\` is a secret: give its value as text, or null to remove the stored one.`, "settings", key);
     }
     reading.body[key] = value;
@@ -312,6 +372,8 @@ export interface SettingLine {
   from?: string;
   to?: string;
   applies: GatewaySettingApplies;
+  /** The document did not name this key: the save changes it because of one it did name. */
+  follows?: boolean;
 }
 export interface PersonLine { id: string; name?: string; change: "new-admin" | "new-user" | "same" }
 export interface LicenseLine { kind: string; label: string; change: "create" | "update"; default: boolean; id?: string }
@@ -385,6 +447,28 @@ async function planSettingsSection(section: Record<string, unknown>, door: Setup
     // stored (the tool refuses a batch whose card would not fit). Elsewhere a long value is cut.
     const to = door === "tool" ? JSON.stringify(after) ?? "(not set)" : shown(after);
     lines.push({ key, secret: false, change: same ? "same" : "changed", from: shown(before === undefined ? field.default : before), to, applies: field.applies });
+  }
+  // What the save changes on its own (a lower run limit lowers the reserved runs, a new default
+  // license drops the old one's pool): shown as a change like any other, never applied unseen.
+  for (const key of Object.keys(save.patch)) {
+    if (reading.keys.includes(key) || unchanged.includes(key)) continue;
+    const field = fieldOf(key);
+    if (!field || field.secret) continue;
+    const before = stored[key], after = save.patch[key];
+    if (isDeepStrictEqual(before, after) || (before === undefined && (after === undefined || isDeepStrictEqual(field.default, after)))) continue;
+    if (before === undefined && field.default === undefined && (after === "" || after === null)) continue;
+    const to = door === "tool" ? JSON.stringify(after) ?? "(not set)" : shown(after);
+    lines.push({ key, secret: false, change: "changed", from: shown(before === undefined ? field.default : before), to, applies: field.applies, follows: true });
+  }
+  if (door === "tool") {
+    // The card must name everything an approval changes, and a setting closed to this door stays
+    // closed when another setting would change it.
+    const follower = lines.find((line) => line.follows);
+    if (follower) {
+      const closed = toolDoorRefusal(follower.key);
+      if (closed) return refuse(`This would also change \`${follower.key}\`, which is not changed by an agent: ${closed}. ${TOOL_DOOR_ELSEWHERE}`, "settings", follower.key);
+      return refuse(`This would also change \`${follower.key}\` (${follower.from} → ${follower.to}). Name \`${follower.key}\` in the same call with that value, so the approval card shows it.`, "settings", follower.key);
+    }
   }
   return { reading, save, lines };
 }
@@ -535,7 +619,10 @@ async function applyLicenses(setup: SetupDocument, options: ApplyOptions, applie
       line.note = "It still needs its sign-in: open Engine licenses in the admin dashboard, or run the sign-in command it shows on the gateway machine.";
     }
     applied.engineLicenses.push(line);
-    if (makeDefault === true) {
+    if (makeDefault === true && line.verified === false) {
+      line.default = false;
+      applied.notes.push(`${record.label} was not made the gateway's default: it could not be verified. Fix it and apply the document again.`);
+    } else if (makeDefault === true) {
       await (makeDefaultLicense as (id: string, options: { author: string }) => Promise<unknown>)(record.id, { author: options.actor });
       applied.notes.push(`${record.label} is now the gateway's default license.`);
     }
@@ -555,15 +642,27 @@ export async function applySetup(setup: SetupDocument, options: ApplyOptions): P
   const applied: SetupApplied = { ok: true, settings: plan.settings, changed: [], restartNeeded: [], admins: plan.admins, users: plan.users, engineLicenses: [], notes: [] };
   const partial = (error: string, section: SetupSection, done: Partial<SetupApplied>): SetupPartial => ({ ...refuse(error, section), applied: done });
   if (settings) {
-    const saved = await commitSave(settings.save, {
-      actor: options.actor, source: options.source, effectAuthor: options.actor, operator: options.door === "terminal",
-      connectSlack: options.connectSlack, slack: options.slack, effects: options.effects !== false,
-    });
-    if (!saved.ok) return refuse(saved.error, "settings");
-    applied.changed = [...saved.changed];
-    applied.restartNeeded = [...saved.restartNeeded];
-    if (saved.workspaceSync) applied.notes.push("The organization's skills were synchronized into the work folders.");
-    if (saved.defaultLicense) applied.notes.push("The gateway default moved: conversations and threads that follow it run on the new default from their next message.");
+    const before = { ...storedSettings() };
+    try {
+      const saved = await commitSave(settings.save, {
+        actor: options.actor, source: options.source, effectAuthor: options.actor, operator: options.door === "terminal",
+        connectSlack: options.connectSlack, slack: options.slack, effects: options.effects !== false,
+      });
+      if (!saved.ok) return refuse(saved.error, "settings");
+      applied.changed = [...saved.changed];
+      applied.restartNeeded = [...saved.restartNeeded];
+      if (saved.workspaceSync) applied.notes.push("The organization's skills were synchronized into the work folders.");
+      if (saved.defaultLicense) applied.notes.push("The gateway default moved: conversations and threads that follow it run on the new default from their next message.");
+    } catch (error) {
+      // The save stores first and runs its follow-up steps after (a reconnect, a workspace
+      // sync): a step that throws has not undone the write, and the answer must not say it has.
+      const moved = changedSettingKeys(settings.save.patch, before, storedSettings());
+      const words = String((error as Error)?.message || error).slice(0, 300);
+      if (!moved.length) return refuse(`The settings could not be saved: ${words}`, "settings");
+      applied.changed = moved;
+      applied.restartNeeded = restartNeededOf(moved);
+      applied.notes.push(`The settings were stored, but a step after the save failed: ${words}`);
+    }
   }
   try {
     await applyPeople(plan, options);
@@ -669,10 +768,19 @@ export async function exportSetup(): Promise<SetupDocument & { settings: Record<
   }
   const everyone = Object.entries(await (getUsers as () => Promise<Record<string, NonNullable<UserRecord>>>)() || {});
   const person = ([id, user]: [string, NonNullable<UserRecord>]): SetupPerson => ({ id, ...(user.name ? { name: user.name } : {}) });
+  // One variable name per license secret: valid as a name whatever the label, and never shared.
+  const taken = new Set<string>();
+  const licenseEnvName = (label: string, key: string): string => {
+    const base = `LICENSE_${envNameOf(label)}_${envNameOf(key)}`.replace(/_+/g, "_");
+    let name = base;
+    for (let n = 2; taken.has(name); n += 1) name = `${base}_${n}`;
+    taken.add(name);
+    return name;
+  };
   const engineLicenses = licenseRecords().map((record) => {
     const plain = Object.fromEntries(Object.entries(record).filter(([key, value]) => LICENSE_FIELDS.includes(key) && !LICENSE_SECRET_FIELDS.includes(key) && key !== "default" && value !== "" && value !== undefined && value !== null));
     const secrets = Object.fromEntries(LICENSE_SECRET_FIELDS.filter((key) => typeof (record as unknown as Record<string, unknown>)[key] === "string" && (record as unknown as Record<string, string>)[key].length > 0)
-      .map((key) => [key, { fromEnv: `${envNameOf(record.label)}_${envNameOf(key)}` }]));
+      .map((key) => [key, { fromEnv: licenseEnvName(record.label, key) }]));
     return { ...plain, ...secrets } as SetupLicense;
   });
   return {

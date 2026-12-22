@@ -4,7 +4,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -72,6 +72,24 @@ test("references are filled in from the environment and from files; a missing on
     assert.equal(refused.ok, false);
     assert.match((refused as { error: string }).error, words);
   }
+  // A reference fills in a secret only: on a plain setting it would copy a variable or a file
+  // into a value that is listed and printed. Nothing is read for it.
+  const reads: string[] = [];
+  const watching = { ...sources, readFile: (file: string) => { reads.push(file); return sources.readFile(file); } };
+  for (const [document, words] of [
+    [{ settings: { agentsInstructions: { fromFile: "/secrets/app" } } }, /^settings\.agentsInstructions: "fromEnv" and "fromFile" fill in a secret only, and `agentsInstructions` is not one\. Write its value in the document\.$/],
+    [{ settings: { logoColor: { fromEnv: "BOT" } } }, /^settings\.logoColor: "fromEnv" and "fromFile" fill in a secret only/],
+    [{ engineLicenses: [{ kind: "claude-api", label: "Main", baseUrl: { fromEnv: "BOT" } }] }, /^engineLicenses "Main" baseUrl: "fromEnv" and "fromFile" fill in a license's apiKey or serviceAccount only\./],
+  ] as [Row, RegExp][]) {
+    const refused = resolveSetupSecrets(document, watching);
+    assert.equal(refused.ok, false, JSON.stringify(document));
+    assert.match((refused as { error: string }).error, words);
+    assert.ok(!(refused as { error: string }).error.includes(SECRET));
+  }
+  assert.deepEqual(reads, [], "no file is read for a refused reference");
+  // A key the table does not know is left as written, for the reader to refuse by name.
+  const stranger = resolveSetupSecrets({ settings: { noSuchKey: { fromEnv: "BOT" } } }, sources);
+  assert.deepEqual(stranger.ok && (stranger.document as { settings: Row }).settings, { noSuchKey: { fromEnv: "BOT" } });
   const big = resolveSetupSecrets({ settings: { slackBotToken: { fromFile: "/big" } } }, { ...sources, readFile: () => "x".repeat(SECRET_FILE_LIMIT + 1) });
   assert.match((big as { error: string }).error, /larger than 256 KiB/);
   // A document that is not an object is passed on for the reader to refuse.
@@ -406,6 +424,13 @@ test("a fresh install is configured before its first start: settings, a first ad
   assert.equal(statSync(path.join(root, "config", "settings.json")).mode & 0o777, 0o600);
   assert.equal(statSync(root).mode & 0o777, 0o700);
 
+  // An export written over a file other accounts could read is narrowed to its owner.
+  const out = path.join(home, "exported.json");
+  writeFileSync(out, "{}", { mode: 0o644 });
+  chmodSync(out, 0o644);
+  const toFile = await runCommand(["export", "-o", out], { root, home });
+  assert.equal(toFile.code, 0, toFile.stderr);
+  assert.equal(statSync(out).mode & 0o777, 0o600);
   const exported = await runCommand(["export"], { root, home });
   assert.equal(exported.code, 0, exported.stderr);
   const document = JSON.parse(exported.stdout);

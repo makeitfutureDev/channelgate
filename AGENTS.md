@@ -342,11 +342,17 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   resolved by the command; `--secrets-stdin`), never on a command line. The agent's door is the
   `gateway_settings` tool (`list`, and `change` with MANY settings in one call behind ONE durable
   admin approval card that lists every change; applied on the click through `invokeApproved`,
-  judged again then). That door is narrower by rule, `toolDoorRefusal`: no secret, no key that
-  asks for a sign-in verified just now, no operator key, nothing in `TOOL_DOOR_CLOSED` (what
-  decides a container's reach, where credentials are sent, the templates and organization grants)
-  and no people or licenses — a new setting that widens what a conversation can reach is added to
-  that list in the same change, and `test/gateway-setup.test.ts` fails when a secret is open.
+  judged again then; asked only from a chat system's own foreground turn, `gatewaySettingsOrigin`,
+  never a delegated request, the run API or automatic work). That door is an ALLOW-LIST,
+  `toolDoorRefusal`: it changes a key only when `TOOL_DOOR_OPEN` names it (the settings that tune
+  how the gateway behaves) or it is an engine's default model or effort. Every secret, every key
+  that asks for a sign-in verified just now, the operator keys, every chat connection key,
+  everything in `TOOL_DOOR_CLOSED` (a container's reach, the instruction text, licenses, where
+  credentials or a conversation's content go, the approval mechanism, templates and grants),
+  people and licenses are closed, and so is a setting added to the table later: opening one is
+  an edit of `TOOL_DOOR_OPEN` with a stated reason. The card names every setting the call names
+  and every change the save would make on its own; `test/gateway-setup.test.ts` holds the list
+  to the table.
 - `src/gateway/skills/` + `access-grants.js` + `plugin-runtime.js` + `run-grant-artifacts.js` —
   the **skills platform** (`docs/SKILLS.md`): a SQLite catalog of immutable content-hashed
   revisions holding the exact bytes of every file; owners `bundled` / `folder` (the operator's

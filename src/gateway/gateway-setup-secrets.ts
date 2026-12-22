@@ -88,6 +88,14 @@ export function resolveSetupSecrets(raw: unknown, sources: SecretSources): Resol
     const settings: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(raw.settings)) {
       const reference = secretReferenceOf(value);
+      const field = gatewaySettingField(key);
+      // A key the table does not know is left as written: the document's reading refuses it by name.
+      if (reference && !field) { settings[key] = value; continue; }
+      // A reference fills in a SECRET only. A plain setting is listed and printed, so a reference
+      // there would copy an environment variable or a file into a value everyone can read.
+      if (reference && !field?.secret) {
+        return { ok: false, error: `settings.${key}: "fromEnv" and "fromFile" fill in a secret only, and \`${key}\` is not one. Write its value in the document.` };
+      }
       if (reference) {
         const read = resolveReference(reference, `settings.${key}`, sources);
         if ("ok" in read) return read;
@@ -108,6 +116,9 @@ export function resolveSetupSecrets(raw: unknown, sources: SecretSources): Resol
       const license: Record<string, unknown> = {};
       for (const [field, value] of Object.entries(entry)) {
         const reference = secretReferenceOf(value);
+        if (reference && !LICENSE_SECRETS.includes(field)) {
+          return { ok: false, error: `engineLicenses ${name} ${field}: "fromEnv" and "fromFile" fill in a license's ${LICENSE_SECRETS.join(" or ")} only. Write this value in the document.` };
+        }
         if (reference) {
           const read = resolveReference(reference, `engineLicenses ${name} ${field}`, sources);
           if ("ok" in read) return read;

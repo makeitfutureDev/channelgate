@@ -33,10 +33,16 @@ admin dashboard's alone.
   - One `gateway_setup_applied` event per apply: keys, account ids and license ids, the door,
     whether a gateway was running, and for the agent door who asked. No value.
   - A step that fails after an earlier one was stored is reported as applied in part, with what
-    was applied.
+    was applied. A step that fails after the settings themselves were stored (a
+    reconnect, a workspace sync) is a stored change with a note, and the event is still written.
+  - A license its server refuses is stored and reported as not verified, and is not made the
+    gateway's default. A secret given as spaces only is refused (it is no value).
 - **Secrets by reference** (`src/gateway/gateway-setup-secrets.ts`): a secret's value in a
   document is `{ "fromEnv": "NAME" }` or `{ "fromFile": "path" }`, resolved by the command on the
-  gateway machine, so the document itself holds no credential. `--secrets-stdin` reads
+  gateway machine, so the document itself holds no credential. A reference fills in a
+  secret only (a secret setting, a license's `apiKey` or `serviceAccount`); on a plain key it is
+  refused and nothing is read, so a document cannot copy a variable or a file into a value that
+  is listed and printed. `--secrets-stdin` reads
   `NAME=value` lines, for values piped over SSH. A literal secret in a document is accepted with
   a warning that names where it is; a literal secret on the command line is refused. `export`
   writes references. No command, plan, result or event carries a secret.
@@ -60,27 +66,54 @@ admin dashboard's alone.
   - `list` (optional `section`, `query`): every setting with its value, what a value looks like
     and when a change applies. A secret is only set or not set.
   - `change` takes `settings`, an object of key → value, up to 40 keys: **many settings in one
-    call, behind ONE durable approval card** that lists every change (from → to) and that an
-    organization admin approves. Each new value is on the card whole (a line break inside a
-    value stays an escape, so a value cannot forge a line), and a batch whose card would pass
-    2,600 characters is refused before a card is posted, so nothing an admin cannot read is ever
-    approved. Nothing changes before the click; the click applies the whole
-    batch through the same reading as the dashboard. A batch that would be refused (unknown key,
-    wrong value, closed key, nothing to change) posts no card and names the setting. Only a turn
-    a person started and is watching may ask; a schedule or background run is refused. The saved
-    call is judged again at the click: a requester who is no longer an admin, or a key closed
-    since, refuses it whole. Audited with the approving admin as actor and the requester named.
-  - **Closed to this door** (`TOOL_DOOR_CLOSED` and the rules beside it in `gateway-setup.ts`):
-    every secret; the settings that ask for a sign-in verified just now (`publicUrl`,
-    `adminPassword`); the three operator keys; what decides a
-    container's reach or what runs in it (`containerFullAccessHome`, `containerEgressMode`,
-    `containerEgressSecretsStrict`, `fsRoots`, `privateMcpHosts`, `containerCli`,
-    `containerImage`); who is trusted or where credentials are sent (`trustedBotApps`,
-    `platformUrl`, `composioMcpUrl`, `trustProxy`, `skillsPublishRepo`, a provider's base URL);
-    Drive sync's program, key file and impersonated account (`driveSyncRclonePath`,
-    `driveSyncKeyFile`, `driveSyncSubject`); what every conversation starts with or is granted
-    (`channelTemplate`, `dmTemplates`, `accessGrants`); people and engine licenses. Each refusal says why and names the dashboard and `npm run settings`. A test fails
-    when a secret, a recent-sign-in key or an operator key is open to the door.
+    call, behind ONE durable approval card** that an organization admin approves. The card
+    lists every setting the call names: a change as from → to, and one that already has the
+    value as kept ("set to this value if it has changed by the time this is approved"), because
+    the click stores every value named. Each new value is on the card whole (a line break
+    inside a value stays an escape, so a value cannot forge a line). A batch whose card would
+    pass 2,600 characters, counted as the chat system writes them (`&`, `<` and `>` as five
+    each), is refused before a card is posted, so nothing an admin cannot read is ever approved.
+  - **Nothing is applied unseen.** A change the save would make on its own (a lower
+    `maxConcurrentRuns` lowers `reservedInteractiveRuns`) refuses the batch with that setting
+    and its new value named, until the call names it too; when that setting is closed to the
+    door, the batch is refused outright.
+  - Nothing changes before the click; the click applies the whole batch through the same
+    reading as the dashboard. A batch that would be refused (unknown key, wrong value, closed
+    key, nothing to change) posts no card and names the setting. The saved call is judged again
+    at the click: a requester who is no longer an admin, or a key closed since, refuses it
+    whole. Audited with the approving admin as actor and the requester named.
+  - **Only a person's own message on a chat system may ask** (`gatewaySettingsOrigin`: the
+    Slack, Teams and Google Chat foreground origins). A schedule, a background agent, a
+    continuation, a request relayed through an intermediary (a voice task, a request sent from
+    a direct message), an SSH session, a side question and the run API are refused before a
+    card, in one sentence.
+  - **The door is an allow-list** (`TOOL_DOOR_OPEN` in `gateway-setup.ts`, 50 keys, plus each
+    engine's default model and effort). It opens the settings that tune how the gateway
+    behaves: run limits, session keep-alive and context window, model shortcuts and fallback,
+    the memory review, container resource limits, reactions, cost display, voice call options,
+    schedule and reminder limits, Drive sync's pace, skills sync pace, the logo colour and the
+    cost rates. Every other key is closed, so a setting added to the table later is closed to
+    an agent until it is opened there. `TOOL_DOOR_CLOSED` gives the reason said for the keys
+    worth one: what decides a container's reach or what runs in it (`containerFullAccessHome`,
+    `containerEgressMode`, `containerEgressSecretsStrict`, `fsRoots`, `privateMcpHosts`,
+    `containerCli`, `containerImage`); what every conversation is told (`agentsInstructions`);
+    engine licenses (`engine`, `engineEnabled`, `enginePool`); who is trusted or admitted
+    (`trustedBotApps`, `trustProxy`, `defaultChannelAccess`, `appleAppIds`,
+    `googleWorkspaceOAuthClientId`); where a credential is sent or writes (`platformUrl`,
+    `composioMcpUrl`, a provider's base URL, `skillsPublishRepo`, `skillsPublishBranch`,
+    `skillsPublishSubpath`, `skillsPublishMode`, the `apns*` keys); what sends a
+    conversation's content outside (`publicFileLinksEnabled`, `emailAccountsEnabled`,
+    `driveSyncEnabled`, `perplexityResearchEnabled`, `transcriptionProvider`,
+    `errorDiagnosisChannel`); the identity model (`composioMode`, `composioSdkPolicy`,
+    `voiceChatgptLogin`, `driveSyncRclonePath`, `driveSyncKeyFile`, `driveSyncSubject`); the
+    approval mechanism itself (`approvalLinks`, `aiTestingUsers`); and what every conversation
+    starts with (`channelTemplate`, `dmTemplates`, `accessGrants`). Also closed, by rule:
+    every secret, the settings that ask for a sign-in verified just now (`publicUrl`,
+    `adminPassword`), the three operator keys, every chat connection setting (section
+    `connection`: a Teams app id or a Google Chat project number decides whose messages the
+    gateway accepts), people and engine licenses. Each refusal says why and names the dashboard
+    and `npm run settings`. A test holds the open list to the table and fails when a secret, a
+    recent-sign-in key, an operator key or a connection key is open.
   - A requester who is not an admin is told, with the other admin-only gateway actions, that
     changing the gateway's settings needs an organization admin who can ask here
     (`ADMIN_ONLY_FOR_REQUESTER`).

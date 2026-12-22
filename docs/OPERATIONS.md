@@ -359,13 +359,16 @@ service account.
   takes a role away.
 - `engineLicenses`: provider licenses (an API key, AWS, Google Cloud, Azure), matched by kind and
   name: created when new, updated when a license of that name exists, checked against the provider
-  as on the Engine licenses page. `"default": true` makes it the gateway's first license.
+  as on the Engine licenses page. `"default": true` makes it the gateway's first license, unless
+  its server just refused it: then it is stored, reported as not verified, and the default stays.
 
 Applying the same document twice changes nothing the second time, so a deployment can re-run it.
 
 **Secrets.** Give a secret as a reference: `{ "fromEnv": "NAME" }` (a variable of the command's
 environment) or `{ "fromFile": "path" }`. Then the document holds no credential and can be kept
-in a repository or pasted into a conversation. To hand the values over without leaving them in
+in a repository or pasted into a conversation. A reference fills in a secret only (a secret
+setting, or a license's `apiKey` / `serviceAccount`): on any other key it is refused, so a
+document cannot copy a variable or a file into a setting that is listed and printed. To hand the values over without leaving them in
 a shell history or a process list, pipe them as `NAME=value` lines:
 
 ```sh
@@ -392,10 +395,14 @@ device flow a person completes; API-key licenses need none), and create the Slac
 until one is set; `status` says so.
 
 **From a conversation.** An organization admin can also ask the agent: the `gateway_settings`
-tool lists the settings and changes many in one call behind one approval card. It is narrower
-than the terminal: no secret, no people or licenses, and none of the settings that decide what a
-container can reach (`npm run settings -- schema --json` marks each such key with the reason in
-`agent`).
+tool lists the settings and changes many in one call behind one approval card. It is much
+narrower than the terminal. It changes only the settings on its own list, the ones that tune how
+the gateway behaves (limits, reminders, defaults, rates), and nothing that decides whom the
+gateway trusts, what a conversation reaches, where its content or a credential is sent, or what
+every conversation is told; no secret, no chat connection, no people or licenses.
+`npm run settings -- schema --json` marks every key it does not change with the reason in
+`agent`. It answers only a message a person wrote in the conversation: a schedule, a relayed or
+spoken request and the run API are refused.
 
 ## Backup and restore
 

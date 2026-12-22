@@ -9,7 +9,7 @@ import { ensureTestEnv, tempDir } from "./helpers.js";
 
 const scratch = String(ensureTestEnv());
 const {
-  LICENSE_SECRET_FIELDS, TOOL_DOOR_CLOSED, applySetup, exportSetup, planSetup, readSetupDocument, settableKeys, setupReadiness, setupSchema,
+  LICENSE_SECRET_FIELDS, TOOL_DOOR_CLOSED, TOOL_DOOR_OPEN, applySetup, exportSetup, planSetup, readSetupDocument, settableKeys, setupReadiness, setupSchema,
   setupValues, toolDoorRefusal,
 } = await import("../src/gateway/gateway-setup.ts");
 const { appliedLines, planChangesAnything, planLines, settingLine, valueLines } = await import("../src/gateway/gateway-setup-words.ts");
@@ -151,6 +151,12 @@ test("applying stores the settings, audits the keys and never a value, and a sec
 });
 
 test("null removes a stored secret, and only a secret", async () => {
+  // Spaces only is no value: a box that trims would store "" and the plan would call it replaced.
+  for (const blank of ["", "   ", "\n"]) {
+    const refused = await planSetup(doc({ settings: { slackBotToken: blank } }), { door: "terminal" });
+    assert.equal(refused.ok, false, JSON.stringify(blank));
+    assert.match((refused as { error: string }).error, /`slackBotToken` is a secret: give its value as text, or null to remove the stored one\./);
+  }
   (saveSettings as (patch: Row) => unknown)({ geminiApiKey: "AIzaSy-setup-test-gemini-key-000000000000" });
   const plan = await planSetup(doc({ settings: { geminiApiKey: null } }), { door: "terminal" });
   assert.equal(plan.ok, true, plan.ok ? "" : plan.error);
@@ -242,6 +248,16 @@ test("an engine license is created by kind and name, updated when it exists, and
   assert.equal((listLicenseRecords as () => Row[])().length, count + 1);
   assert.equal(((listLicenseRecords as () => Row[])().find((row) => row.id === record.id) as Row).apiKey, KEY, "a document that names no key keeps the stored one");
 
+  // A license its server refused is stored (so it can be fixed) and is NOT made everyone's default.
+  const defaultBefore = stored().engine;
+  const failing = await applySetup(doc({ engineLicenses: [{ kind: "claude-api", label: "Setup test key", default: true }] }), { ...TERMINAL, effects: false, verify: async () => ({ verification: { ok: false, message: "401 from its server" } }) });
+  assert.equal(failing.ok, true, failing.ok ? "" : (failing as { error: string }).error);
+  if (failing.ok) {
+    assert.deepEqual({ verified: failing.engineLicenses[0].verified, default: failing.engineLicenses[0].default }, { verified: false, default: false });
+    assert.ok(failing.notes.some((note) => /Setup test key was not made the gateway's default: it could not be verified/.test(note)));
+  }
+  assert.equal(stored().engine, defaultBefore);
+
   const unknown = await planSetup(doc({ engineLicenses: [{ kind: "claude-magic", label: "X" }] }), { door: "terminal" });
   assert.equal(unknown.ok, false);
   assert.match((unknown as { error: string }).error, /"claude-magic" is not a license kind\. The kinds are: /);
@@ -259,6 +275,11 @@ test("an export is a document that can be applied elsewhere: values for plain se
   const license = exported.engineLicenses?.find((entry) => entry.label === "Setup test key");
   assert.ok(license);
   for (const field of LICENSE_SECRET_FIELDS) if (license && field in license) assert.deepEqual(Object.keys(license[field] as object), ["fromEnv"]);
+  // A license secret's variable is a valid name whatever the license is called, and nobody else's.
+  assert.deepEqual(license?.apiKey, { fromEnv: "LICENSE_SETUP_TEST_KEY_API_KEY" });
+  const names = (exported.engineLicenses || []).flatMap((entry) => LICENSE_SECRET_FIELDS.map((field) => (entry[field] as { fromEnv?: string } | undefined)?.fromEnv).filter(Boolean));
+  assert.equal(new Set(names).size, names.length);
+  for (const name of names) assert.match(String(name), /^[A-Za-z_][A-Za-z0-9_]*$/);
   // Every key an export holds is one a document may name, so it reads back.
   assert.equal(readSetupDocument(exported).ok, true);
   for (const key of Object.keys(exported.settings)) assert.ok(settableKeys().includes(key), key);
@@ -297,11 +318,31 @@ test("the agent's door is narrower: no secret, no fresh-sign-in setting, no cont
     if (field?.secret) assert.match(toolDoorRefusal(key), /secret|gateway machine/, key);
     if (field?.authority === "admin-recent-auth") assert.ok(toolDoorRefusal(key), key);
   }
-  // The named exclusions exist in the table (a renamed key would silently open).
+  // The named exclusions exist in the table, and so does every key the door opens.
   for (const key of Object.keys(TOOL_DOOR_CLOSED)) {
     assert.ok(settableKeys().includes(key), `${key} is still a setting`);
     assert.ok(toolDoorRefusal(key), key);
+    assert.ok(!TOOL_DOOR_OPEN.has(key), `${key} is both open and closed`);
   }
+  for (const key of TOOL_DOOR_OPEN) assert.ok(settableKeys().includes(key), `${key} is still a setting`);
+  // The door is an allow-list: a key nobody opened is closed, so a setting added to the table
+  // later is closed to an agent until someone decides otherwise.
+  const open = settableKeys().filter((key) => !toolDoorRefusal(key));
+  const engineDefaults = open.filter((key) => !TOOL_DOOR_OPEN.has(key));
+  assert.ok(engineDefaults.every((key) => /^(default[A-Z]\w*(Model|Effort)|licenseDefault(Model|Effort):.+)$/.test(key)), engineDefaults.join(" "));
+  assert.deepEqual(open.filter((key) => TOOL_DOOR_OPEN.has(key)).sort(), [...TOOL_DOOR_OPEN].sort());
+  // What decides whom the gateway trusts, what a conversation reaches, where its content or a
+  // credential goes and what every conversation is told stays closed, one by one.
+  for (const key of [
+    "googleChatProjectNumber", "googleChatAppServiceAccount", "googleChatSubscription", "googleChatConnection", "googleChatBotUserId", "teamsAppId", "teamsTenantId",
+    "teamsAllMessageEvents", "teamsFilesEnabled", "teamsFileDriveIds", "engine", "engineEnabled", "enginePool", "agentsInstructions", "appleAppIds", "googleWorkspaceOAuthClientId",
+    "publicFileLinksEnabled", "emailAccountsEnabled", "errorDiagnosisChannel", "transcriptionProvider", "skillsPublishBranch", "skillsPublishSubpath", "skillsPublishMode",
+    "composioMode", "composioSdkPolicy", "voiceChatgptLogin", "approvalLinks", "aiTestingUsers", "driveSyncEnabled", "defaultChannelAccess", "perplexityResearchEnabled",
+  ]) {
+    assert.ok(settableKeys().includes(key), `${key} is still a setting`);
+    assert.ok(toolDoorRefusal(key), key);
+  }
+  for (const key of settableKeys()) if (gatewaySettingField(key)?.section === "connection") assert.ok(toolDoorRefusal(key), key);
   for (const key of ["containerFullAccessHome", "containerEgressMode", "containerEgressSecretsStrict", "adminPassword", "licenseKey", "apiKey", "publicUrl", "bindHost", "fsRoot", "updateChecks", "composioMcpUrl", "qwenBaseUrl"]) {
     const plan = await planSetup(doc({ settings: { [key]: key === "containerFullAccessHome" || key === "containerEgressSecretsStrict" ? true : "x" } }), { door: "tool" });
     assert.equal(plan.ok, false, key);
@@ -331,4 +372,17 @@ test("a setting's line reads the same in a plan and in a result", () => {
   assert.equal(settingLine({ key: "s", secret: true, change: "replaced", applies: "next-turn" }), "s: would be replaced (secret; applies from the next message)");
   assert.equal(settingLine({ key: "s", secret: true, change: "replaced", applies: "restart" }, "done"), "s: replaced (secret; applies after the gateway restarts)");
   assert.deepEqual(planLines({ ok: true, settings: [], admins: [], users: [], engineLicenses: [], restartNeeded: [] }), ["The document names nothing to change."]);
+});
+
+test("a step that fails after the save is a stored change with a note, never 'nothing was applied'", async () => {
+  const before = Number(stored().maxConcurrentRuns);
+  const slack = { snapshot: () => ({ status: "disconnected", connected: false }), connect: async () => { throw new Error("the chat connection refused"); } };
+  const applied = await applySetup(doc({ settings: { maxConcurrentRuns: before + 1, slackSigningSecret: "fixture-signing-secret-0000" } }), { ...TERMINAL, connectSlack: true, slack });
+  assert.equal(applied.ok, true, applied.ok ? "" : (applied as { error: string }).error);
+  if (!applied.ok) return;
+  assert.deepEqual([...applied.changed].sort(), ["maxConcurrentRuns", "slackSigningSecret"]);
+  assert.ok(applied.notes.some((note) => note === "The settings were stored, but a step after the save failed: the chat connection refused"), applied.notes.join(" | "));
+  assert.equal(stored().maxConcurrentRuns, before + 1);
+  assert.deepEqual([...(events("gateway_setup_applied")[0].settings as string[])].sort(), ["maxConcurrentRuns", "slackSigningSecret"]);
+  await applySetup(doc({ settings: { maxConcurrentRuns: before, slackSigningSecret: null } }), { ...TERMINAL, effects: false });
 });

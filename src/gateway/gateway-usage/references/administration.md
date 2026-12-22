@@ -685,36 +685,51 @@ over the Pub/Sub connection) is described in `references/platform.md`.
 
 ## The gateway's own settings (admin)
 
-The settings that hold for EVERY conversation of this gateway (how many turns run at once,
-reminders and digests, voice calls, the default harness and model, update checks and the rest of
-the admin dashboard's Settings page) are read and changed with `gateway_settings`. It is an
-organization admin's tool: anyone else is told it needs an admin, who can ask here.
+A part of the settings that hold for EVERY conversation of this gateway can be read and changed
+with `gateway_settings`: the ones that tune how the gateway behaves (how many turns run at once,
+reminders and digests, schedule limits, voice call options, each harness's default model and
+effort, the memory review, container resource limits, reactions, cost display and rates). It is
+an organization admin's tool: anyone else is told it needs an admin, who can ask here.
 
 - `gateway_settings` action `list` shows each setting's key, its current value, what a value
   looks like and when a change takes effect. Narrow it with `section` or with `query` (words from
-  the key). A secret shows only as set or not set.
+  the key). A secret shows only as set or not set, and a setting this tool does not change is
+  marked "not changed by an agent".
 - `gateway_settings` action `change` takes `settings`, an object of key → new value, and changes
   **all of them in one call**: ten settings are one call and one approval card, never ten. The
-  card lists every change (from → to); an organization admin approves it once and the whole batch
-  is applied, or nothing is. Read the keys from `list` first: a key that does not exist, a value
-  its rule does not accept or a setting that is closed to agents refuses the whole batch before
-  any card, and names the setting. The card shows every new value whole, so a batch too long
-  for one card is refused too: ask for fewer settings per call.
-- Some settings say when they apply: at once, from the next message, when the chat connection
-  reconnects, when a conversation's container is next recreated, or after a gateway restart. The
-  answer names the ones that need a restart; restart only when the admin asks (**Restarting the
-  gateway safely** below).
+  card lists every setting named (from → to; one that already has the value is listed as kept);
+  an organization admin approves it once and the whole batch is applied, or nothing is. Read the
+  keys from `list` first: a key that does not exist, a value its rule does not accept or a
+  setting this tool does not change refuses the whole batch before any card, and names the
+  setting. The card shows every new value whole, so a batch too long for one card is refused
+  too: ask for fewer settings per call.
+- A change that would move another setting with it is refused with that setting and its new
+  value named (lowering `maxConcurrentRuns` below the reserved interactive runs, for example):
+  name both in the same call, so the card shows both.
+- It works only in a turn started by a message a person wrote in this conversation. A schedule,
+  a background agent, a loop tick, a request relayed from a voice call or from someone's direct
+  message, and the run API are refused before any card.
+- Some settings say when they apply: at once, from the next message, when a conversation's
+  container is next recreated, or after a gateway restart. The answer names the ones that need
+  a restart; restart only when the admin asks (**Restarting the gateway safely** below).
 
-**Closed to this tool, by design** (the answer says so and names the other way): every secret
-(tokens, API keys, the admin password; the product license key has its own tool,
-`gateway_license`), the dashboard's public address, the switches that decide what a
-conversation's container can reach (host-home access for Admin channels, the legacy open network
-mode, the strict-secrets switch, the allowed folder roots and private MCP hosts, the container
-image and CLI), the addresses credentials are sent to, Drive sync's account and key file, the
-templates and organization-wide grants every conversation starts with, people and their roles,
-and engine licenses. Those are changed in the admin dashboard, or by the operator on the gateway
-machine with `npm run settings` (which also configures a gateway before its first start;
-`docs/OPERATIONS.md`).
+**Not changed by this tool, by design** (the answer says why and names the other way). The tool
+changes only the settings on its own list; everything else is the dashboard's, including every
+setting a later release adds until it is opened here. In particular: every secret (tokens, API
+keys, the admin password; the product license key has its own tool, `gateway_license`); the chat
+connections (Slack, Microsoft Teams, Google Chat: their ids, endpoints and options); the
+dashboard's public address; what a conversation's container can reach (host-home access for
+Admin channels, the network mode, the strict-secrets switch, folder roots, private MCP hosts,
+the container image and CLI); the instruction text every conversation is given; the default
+engine license, which licenses are switched on and the default pool; who may talk in new
+channels, the templates and the organization-wide grants; the features that send a
+conversation's content outside (public file links, mailboxes, Drive sync, research, the
+transcription service, where failure diagnoses are posted); how connected accounts are reached
+(Composio mode and policy); how approvals are given (approval links and their testers); the
+addresses credentials are sent to and where the skills publishing credential writes; people and
+their roles; and engine licenses. Those are changed in the admin dashboard, or by the operator
+on the gateway machine with `npm run settings` (which also configures a gateway before its
+first start; `docs/OPERATIONS.md`).
 Never suggest editing `settings.json` by hand.
 
 This conversation's own settings and the requester's own are still `list_settings` /

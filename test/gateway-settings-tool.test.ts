@@ -9,7 +9,8 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const { createGatewayMcpServer, ctxFromClaims, createDirectDaemonIpc, buildControlPlane } = await import("../src/mcp/gateway-server.js");
-const { GATEWAY_SETTINGS_BATCH_LIMIT, GATEWAY_SETTINGS_CARD_LIMIT, batchDocument, gatewaySettingsCard, gatewaySettingsProblem } = await import("../src/mcp/tools/gateway-settings.ts");
+const { GATEWAY_SETTINGS_BATCH_LIMIT, GATEWAY_SETTINGS_CARD_LIMIT, batchDocument, gatewaySettingsCard, gatewaySettingsOrigin, gatewaySettingsProblem } = await import("../src/mcp/tools/gateway-settings.ts");
+const { RUN_ORIGINS } = await import("../src/gateway/origins.ts");
 const { GATEWAY_ACTION_TOOL_BASES, GATEWAY_TOOL_NAMES } = await import("../src/gateway/mcp-catalog.js");
 const { setUser, upsertChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { getSettings, saveSettings } = await import("../src/config/settings.js");
@@ -106,27 +107,27 @@ for (const engine of ["claude", "codex"]) {
 
   test(`${engine}: a batch of several settings posts ONE admin card that lists every change, and changes nothing until the click`, async () => {
     await withClient(async ({ client, approvals, server }) => {
-      const result = bodyText(await change(client, { maxConcurrentRuns: 5, showMessageCost: false, approvalLinks: "always" }));
+      const result = bodyText(await change(client, { maxConcurrentRuns: 5, showMessageCost: false, followupDoneReactions: ["tada"] }));
       assert.match(result, /awaiting approval \(request settings-card\)\. The exact change is saved with no deadline/);
       assert.equal(approvals.length, 1, "one card for the whole batch");
       const card = approvals[0] as { toolName: string; requiredTier: string; toolInput: { details: string }; durableAction: Row };
       assert.equal(card.toolName, "gateway_settings");
       assert.equal(card.requiredTier, "admin");
-      assert.match(card.toolInput.details, /^Change 3 gateway settings for EVERY conversation of this gateway:\n• maxConcurrentRuns: 8 → 5 \(applies at once\)\n• showMessageCost: true → false \(applies from the next message\)\n• approvalLinks: "auto" → "always" \(applies at once\)$/);
+      assert.match(card.toolInput.details, /^Change 3 gateway settings for EVERY conversation of this gateway:\n• maxConcurrentRuns: 8 → 5 \(applies at once\)\n• showMessageCost: true → false \(applies from the next message\)\n• followupDoneReactions: \["white_check_mark","heavy_check_mark"\] → \["tada"\] \(applies at once\)$/);
       assert.deepEqual([card.durableAction.kind, card.durableAction.tool, card.durableAction.tier, card.durableAction.authorId], ["control_plane", "gateway_settings", "admin", ADMIN]);
-      assert.deepEqual(card.durableAction.args, { action: "change", settings: { maxConcurrentRuns: 5, showMessageCost: false, approvalLinks: "always" } });
+      assert.deepEqual(card.durableAction.args, { action: "change", settings: { maxConcurrentRuns: 5, showMessageCost: false, followupDoneReactions: ["tada"] } });
       assert.deepEqual({ runs: stored().maxConcurrentRuns, cost: stored().showMessageCost }, { runs: 8, cost: true }, "nothing changes before the click");
 
       // The click: the daemon applies the saved call through the same handler.
       const applied = await server.invokeApproved("gateway_settings", card.durableAction.args as Row);
       assert.equal(applied.ok, true, applied.text);
       assert.match(applied.text, /^✅ Gateway settings changed\.\nSettings: 3 changed\.\n {2}maxConcurrentRuns: 8 → 5 \(applies at once\)/);
-      assert.deepEqual({ runs: stored().maxConcurrentRuns, cost: stored().showMessageCost, links: stored().approvalLinks }, { runs: 5, cost: false, links: "always" });
+      assert.deepEqual({ runs: stored().maxConcurrentRuns, cost: stored().showMessageCost, done: stored().followupDoneReactions }, { runs: 5, cost: false, done: ["tada"] });
       const row = events("gateway_setup_applied")[0];
       assert.deepEqual({ source: row.source, actor: row.actor, requestedBy: row.requestedBy }, { source: "agent-tool", actor: `admin:${ADMIN}`, requestedBy: ADMIN });
-      assert.deepEqual([...(row.settings as string[])].sort(), ["approvalLinks", "maxConcurrentRuns", "showMessageCost"]);
+      assert.deepEqual([...(row.settings as string[])].sort(), ["followupDoneReactions", "maxConcurrentRuns", "showMessageCost"]);
     }, { engine });
-    (saveSettings as (patch: Row) => unknown)({ maxConcurrentRuns: 8, showMessageCost: true, approvalLinks: "auto" });
+    (saveSettings as (patch: Row) => unknown)({ maxConcurrentRuns: 8, showMessageCost: true, followupDoneReactions: ["white_check_mark", "heavy_check_mark"] });
   });
 }
 
@@ -165,13 +166,20 @@ test("a batch that cannot be applied as a whole posts no card and changes nothin
   assert.deepEqual({ runs: stored().maxConcurrentRuns, token: stored().slackBotToken }, { runs: 8, token: SECRET });
 });
 
-test("a schedule or background run cannot ask, and a saved call is judged again when it is applied", async () => {
-  for (const origin of ["schedule", "background_agent"]) {
+test("only a person's own message on a chat system can ask, and a saved call is judged again when it is applied", async () => {
+  // Every origin of the table that is not a chat system's own foreground turn: automatic work, a
+  // request relayed through an intermediary (a voice task, a request sent from a direct message),
+  // the run API, an SSH session, a side question.
+  const refused = (RUN_ORIGINS as readonly string[]).filter((origin) => !gatewaySettingsOrigin(origin));
+  assert.deepEqual((RUN_ORIGINS as readonly string[]).filter((origin) => gatewaySettingsOrigin(origin)).sort(), ["googlechat_foreground", "msteams_foreground", "slack_foreground"]);
+  for (const origin of ["schedule", "background_agent", "voice_call", "dm_request", "api_foreground", "ssh_session", "side_question", "continuation", "recovery"]) {
+    assert.ok(refused.includes(origin), origin);
     await withClient(async ({ client, approvals }) => {
-      assert.match(bodyText(await change(client, { maxConcurrentRuns: 4 })), /Settings can be changed only from a turn a person started and is watching, not from scheduled or background work\. No approval card was posted/);
-      assert.equal(approvals.length, 0);
+      assert.match(bodyText(await change(client, { maxConcurrentRuns: 4 })), /Gateway settings can be changed only from a message a person wrote in this conversation, in a turn they are watching: not from scheduled or background work, a relayed or spoken request, or the run API\. No approval card was posted/, origin);
+      assert.equal(approvals.length, 0, origin);
     }, { claims: { origin } });
   }
+  assert.equal(stored().maxConcurrentRuns, 8);
   // A card saved while a key was open is applied through the same door: a closed key, a typo or a
   // requester who is no longer an admin refuses the whole saved batch.
   const approved = (author: string) => (createGatewayMcpServer as unknown as (ctx: unknown) => Harness["server"])(
@@ -191,27 +199,39 @@ test("the batch helpers: a document from the argument, the gate's question and t
   assert.match((batchDocument(many) as { error: string }).error, new RegExp(`One call changes at most ${GATEWAY_SETTINGS_BATCH_LIMIT} settings`));
   assert.equal(await gatewaySettingsProblem({ maxConcurrentRuns: 4 }), "");
   assert.match(await gatewaySettingsProblem({ skillsSyncIntervalMinutes: "soon" }), /skillsSyncIntervalMinutes/);
-  // A setting that counts only after a restart says so on the card, and one already as asked is left off it.
+  // A setting that counts only after a restart says so on the card. One already as asked is on
+  // the card too, with the value the approved call will store: the click stores every value named.
   const card = await gatewaySettingsCard({ maxConcurrentRuns: 8, skillsSyncIntervalMinutes: 45 });
-  assert.match(card, /^Change 1 gateway setting for EVERY conversation of this gateway:\n• skillsSyncIntervalMinutes: .* → 45 \(applies after the gateway restarts\)\nTakes effect only after a gateway restart: skillsSyncIntervalMinutes\.$/);
+  assert.match(card, /^Change 1 gateway setting for EVERY conversation of this gateway:\n• skillsSyncIntervalMinutes: .* → 45 \(applies after the gateway restarts\)\nKept as it is now, and set to this value if it has changed by the time this is approved:\n• maxConcurrentRuns: 8\nTakes effect only after a gateway restart: skillsSyncIntervalMinutes\.$/);
+  // What a save changes on its own is never applied unseen: the call must name it, and then the card shows it.
+  (saveSettings as (patch: Row) => unknown)({ reservedInteractiveRuns: 6 });
+  const follows = await gatewaySettingsProblem({ maxConcurrentRuns: 3 });
+  assert.match(follows, /^This would also change `reservedInteractiveRuns` \(6 → 2\)\. Name `reservedInteractiveRuns` in the same call with that value, so the approval card shows it\.$/);
+  assert.equal(await gatewaySettingsProblem({ maxConcurrentRuns: 3, reservedInteractiveRuns: 2 }), "");
+  assert.match(await gatewaySettingsCard({ maxConcurrentRuns: 3, reservedInteractiveRuns: 2 }), /^Change 2 gateway settings for EVERY conversation of this gateway:\n• maxConcurrentRuns: 8 → 3 \(applies at once\)\n• reservedInteractiveRuns: 6 → 2 /);
+  (saveSettings as (patch: Row) => unknown)({ reservedInteractiveRuns: 2 });
 
   // What an admin approves is what is stored: a new value is on the card WHOLE, with no line of
   // its own making (a line break inside a value stays an escape), and a batch whose card would
   // not fit is refused before a card exists.
-  const long = `Answer briefly.\n• maxConcurrentRuns: 8 → 500 (applies at once) ${"x".repeat(400)} END-OF-VALUE`;
-  const whole = await gatewaySettingsCard({ agentsInstructions: long });
-  assert.ok(whole.includes("END-OF-VALUE"), "the new value is not cut on the card");
+  const long = [`tada\n• maxConcurrentRuns: 8 → 500 (applies at once) ${"x".repeat(400)} end-of-value`];
+  const whole = await gatewaySettingsCard({ followupDoneReactions: long });
+  assert.ok(whole.includes("end-of-value"), "the new value is not cut on the card");
   assert.equal(whole.split("\n").length, 2, "a value cannot add a line to the card");
-  assert.equal(await gatewaySettingsProblem({ agentsInstructions: long }), "");
-  const tooLong = await gatewaySettingsProblem({ agentsInstructions: "y".repeat(GATEWAY_SETTINGS_CARD_LIMIT) });
-  assert.match(tooLong, /too long to show whole on one approval card \(\d+ characters, at most 2600\), and an admin must be able to read every change they approve\./);
+  assert.equal(await gatewaySettingsProblem({ followupDoneReactions: long }), "");
+  const tooLong = await gatewaySettingsProblem({ followupDoneReactions: ["y".repeat(GATEWAY_SETTINGS_CARD_LIMIT)] });
+  assert.match(tooLong, /too long to show whole on one approval card \(\d+ characters as a chat system writes them, at most 2600\), and an admin must be able to read every change they approve\./);
+  // A chat system writes &, < and > longer, and cuts the END of the card: the limit counts them as written.
+  const escaped = ["&".repeat(600)];
+  assert.ok((await gatewaySettingsCard({ followupDoneReactions: escaped })).length < GATEWAY_SETTINGS_CARD_LIMIT);
+  assert.match(await gatewaySettingsProblem({ followupDoneReactions: escaped }), /too long to show whole on one approval card/);
 });
 
 test("a batch too long for its card posts none", async () => {
   await withClient(async ({ client, approvals }) => {
-    const result = await change(client, { agentsInstructions: "y".repeat(GATEWAY_SETTINGS_CARD_LIMIT) });
+    const result = await change(client, { followupDoneReactions: ["y".repeat(GATEWAY_SETTINGS_CARD_LIMIT)] });
     assert.match(bodyText(result), /too long to show whole on one approval card/);
     assert.equal(approvals.length, 0);
   });
-  assert.notEqual(stored().agentsInstructions, "y".repeat(GATEWAY_SETTINGS_CARD_LIMIT));
+  assert.notDeepEqual(stored().followupDoneReactions, ["y".repeat(GATEWAY_SETTINGS_CARD_LIMIT)]);
 });
