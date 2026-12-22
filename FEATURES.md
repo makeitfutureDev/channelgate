@@ -1,5 +1,12 @@
 # ChannelGate — Features
 
+## Claude Opus 5.6 (2026-12-22)
+
+Choose **Opus 5.6** in the Claude model picker in chat or in the admin dashboard. ChannelGate
+passes `claude-opus-5-6` to Claude Code. The explicit Opus 5.5 choice remains available.
+For model usage estimated from token counts, the Opus 5.6 rates cover input, output and
+prompt caching at Anthropic's standard rates.
+
 ## The gateway is configured from a file, a terminal command or a conversation (0.7.3, 2026-12-22)
 
 Until now the gateway's own settings had one door, the admin dashboard's Settings page: a person

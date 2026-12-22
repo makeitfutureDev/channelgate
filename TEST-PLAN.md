@@ -11,6 +11,18 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+
+## Claude Opus 5.6 (2026-12-22)
+
+- [ ] `MODEL-OPUS56-01` (Claude and Codex starting harnesses). In each release candidate's
+  disposable Claude-default and Codex-default Slack QA conversations, open a fresh thread.
+  Use `/model` → Just this thread → Claude → Opus 5.6 → Low. Verify the picker also offers
+  Opus 5.5. Ask “Reply with exactly CG_OPUS56_OK”, then “Reply with exactly CG_OPUS56_RESUME_OK”
+  in the same thread. Both replies must match and show the actual Claude model
+  `claude-opus-5-6` in the turn evidence. Verify the Codex-default conversation still starts
+  new unpinned threads on Codex. In the admin dashboard, open a disposable conversation's
+  Claude Runtime model list and verify the Opus 5.6 option.
+
 ## The gateway is configured from a file, a terminal command or a conversation (0.7.3, 2026-12-22)
 
 Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3). The gateway's own settings get three more
