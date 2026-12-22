@@ -1,5 +1,16 @@
 # ChannelGate — Test Plan
 
+## Claude Opus 5.6 (2026-12-22)
+
+- [ ] `MODEL-OPUS56-01` (Claude and Codex starting harnesses). In each release candidate's
+  disposable Claude-default and Codex-default Slack QA conversations, open a fresh thread.
+  Use `/model` → Just this thread → Claude → Opus 5.6 → Low. Verify the picker also offers
+  Opus 5.5. Ask “Reply with exactly CG_OPUS56_OK”, then “Reply with exactly CG_OPUS56_RESUME_OK”
+  in the same thread. Both replies must match and show the actual Claude model
+  `claude-opus-5-6` in the turn evidence. Verify the Codex-default conversation still starts
+  new unpinned threads on Codex. In the admin dashboard, open a disposable conversation's
+  Claude Runtime model list and verify the Opus 5.6 option.
+
 ## Read an HTTP API job from chat (2026-12-22)
 
 - [x] `node --test test/api-run-status-tool.test.js` covers the real MCP client and

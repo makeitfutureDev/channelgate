@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added: Claude Opus 5.6 is selectable in ChannelGate's Claude model pickers, with Anthropic's
+  standard rates for usage estimates.
+
 - Ask for an HTTP API job by ID in chat to see its status, result or conversation.
   Organization admins can check runs across chat systems on the same gateway.
 

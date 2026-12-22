@@ -156,6 +156,7 @@ function syncEffortOptions({ engineSelect, modelSelect, effortSelect, label, val
 // server's isValidModel guard; "" = blank (inherit: gateway default, or the CLI default).
 const MODEL_OPTIONS = {
   claude: [
+    ["claude-opus-5-6", "Opus 5.6"],
     ["claude-opus-5-5", "Opus 5.5"],
     ["claude-fable-5-2", "Fable 5.2"],
     ["claude-sonnet-5-5", "Sonnet 5.5"],

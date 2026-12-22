@@ -1,5 +1,12 @@
 # ChannelGate — Features
 
+## Claude Opus 5.6 (2026-12-22)
+
+Choose **Opus 5.6** in the Claude model picker in chat or in the admin dashboard. ChannelGate
+passes `claude-opus-5-6` to Claude Code. The explicit Opus 5.5 choice remains available.
+For model usage estimated from token counts, the Opus 5.6 rates cover input, output and
+prompt caching at Anthropic's standard rates.
+
 ## Inspect an HTTP API job from chat (2026-12-22)
 
 Ask the agent for the status of a specific `jobId` on this gateway. The read-only
