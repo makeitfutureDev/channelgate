@@ -30,7 +30,12 @@ function excerpt(value: unknown, limit: number) {
 // subsequent human messages is a separate permission, checked by the target chat system.
 async function readThread(ctx: Context, channelId: string, key: string) {
   const { conversationService } = await import("../../gateway/conversations.ts");
-  const thread = await conversationService().read({ userId: ctx.createdBy }, channelId, key, { channelWide: true, limit: 12 });
+  // The job itself identifies this gateway's thread, even before anyone has replied
+  // and Activity has indexed it. Check the linked account's live conversation access.
+  const service = conversationService();
+  const { actor, entry } = await service.admit({ userId: ctx.createdBy }, channelId);
+  await service.refuseSudo(entry.slug, key);
+  const thread = await service.messages(actor, channelId, key, { limit: 12, requireNativeThread: true });
   return thread.messages.map(row => ({ from: excerpt(row.from, 80), text: excerpt(row.text, 1200) }));
 }
 

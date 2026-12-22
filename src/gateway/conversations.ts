@@ -471,8 +471,8 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
   }
 
   /** The most recent messages of a thread as `person` reads them, oldest first, with people named. */
-  async function namedRows(person: Person, channelId: string, threadKey: string, { limit }: { limit?: number } = {}) {
-    const rows = await (deps.readThread || surfaceOf(channelId).readThread)(person.client, channelId, threadKey, { ...(limit ? { limit } : {}), botUserId: person.botUserId });
+  async function namedRows(person: Person, channelId: string, threadKey: string, { limit, requireNativeThread }: { limit?: number; requireNativeThread?: boolean } = {}) {
+    const rows = await (deps.readThread || surfaceOf(channelId).readThread)(person.client, channelId, threadKey, { ...(limit ? { limit } : {}), ...(requireNativeThread ? { requireNativeThread } : {}), botUserId: person.botUserId });
     const names = new Map<string, string>();
     for (const row of rows) {
       if (row.from !== "agent" && !names.has(row.from)) names.set(row.from, clean(row.name || (await deps.loadUser(row.from).catch(() => null))?.name || "Member", 60));
@@ -481,11 +481,11 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
   }
 
   /** The most recent messages of an already admitted thread, oldest first, with people named. */
-  async function messages(person: Person, channelId: string, threadKey: string, { limit }: { limit?: number } = {}) {
+  async function messages(person: Person, channelId: string, threadKey: string, options: { limit?: number; requireNativeThread?: boolean } = {}) {
     // A long call keeps the account it was admitted with; the link behind it is asked every time.
     if (!await linked(person)) throw httpError(403, "You are not authorized to work in that conversation.");
     // A message's files are named in its text, as every replay names them (platforms/format/shared-files.ts).
-    const named: NamedMessage[] = (await namedRows(person, channelId, threadKey, { limit }))
+    const named: NamedMessage[] = (await namedRows(person, channelId, threadKey, options))
       .map((row) => ({ from: row.sender, text: [row.text, sharedFilesNote(row.files)].filter(Boolean).join(" ") }));
     return { messages: named, text: named.map((row) => `${row.from}: ${row.text}`).join("\n") };
   }

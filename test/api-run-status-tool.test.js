@@ -141,23 +141,40 @@ test("conversation service checks the linked account before reading only the sto
   const old = conversationSurface("googlechat");
   await setUser("users/1234", { approved: true, platform: "googlechat" });
   await setActivityIdentities("UADMIN", ["users/1234"]);
+  const { createThreadConversationSurface } = await import("../src/platforms/thread-conversation-surface.ts");
+  const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
   const calls = [];
-  registerConversationSurface("googlechat", {
-    ...old,
-    connection: () => ({ client: {} }),
-    access: async (_, id) => ({ user: { approved: true }, allows: async () => id === "users/1234" }),
-    readThread: async (_, channelId, key) => {
-      calls.push([channelId, key]);
-      return [{ from: "agent", text: "thread reply" }];
+  let member = true;
+  const connector = {
+    platform: "googlechat", post: async () => null,
+    threadFor: key => key.startsWith("spaces/RUN/threads/") ? key : null,
+    readHistory: async ({ conversationId, threadKey, limit }) => {
+      calls.push([conversationId, threadKey, limit]);
+      return [{ fromApp: true, text: "thread reply" }];
     },
-  });
+  };
+  registerConversationSurface("googlechat", createThreadConversationSurface({
+    platform: "googlechat", connector: () => connector,
+    workspaceContext: async ({ channelId, ownerId }) => {
+      if (!member || channelId !== other.channelId || ownerId !== "users/1234") throw new Error("not a member");
+      return { userIsAdmin: false };
+    },
+  }));
   try {
     await useTool({}, async read => {
       const out = await read(running, "thread", { threadKey: "wrong", channelId: "wrong" });
       assert.deepEqual(out.messages, [{ from: "Agent", text: "thread reply" }]);
+      const invalid = save("00000008-123", other, { slackThread: true, threadKey: "unknown" });
+      assert.equal((await read(invalid, "thread")).messages, null);
+      await setThreadSudo(other.slug, "spaces/RUN/threads/one", true);
+      assert.equal((await read(running, "thread")).messages, null);
+      await setThreadSudo(other.slug, "spaces/RUN/threads/one", false);
+      member = false;
+      assert.equal((await read(running, "thread")).messages, null);
+      member = true;
       await setActivityIdentities("UADMIN", []);
       assert.equal((await read(running, "thread")).messages, null);
-      assert.deepEqual(calls, [[other.channelId, "spaces/RUN/threads/one"]]);
+      assert.deepEqual(calls, [[other.channelId, "spaces/RUN/threads/one", 12]]);
     });
   } finally {
     registerConversationSurface("googlechat", old);
