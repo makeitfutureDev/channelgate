@@ -190,15 +190,31 @@ const isSecret = (key: string): boolean => Boolean(fieldOf(key)?.secret);
 // What the agent's tool never changes, and why. Beside these: every secret, and every setting the
 // table gives the authority `admin-recent-auth` (a change of it asks the dashboard for a sign-in
 // verified just now, which a chat turn cannot give).
-const TOOL_EXCLUDED: Readonly<Record<string, string>> = Object.freeze({
+// Three kinds: a switch that widens what a conversation's container reaches, what the daemon and
+// every container run, and an address a stored credential is sent to.
+export const TOOL_DOOR_CLOSED: Readonly<Record<string, string>> = Object.freeze({
   containerFullAccessHome: "it mounts the operator's whole home into Admin channels",
   containerEgressMode: "the legacy open network mode hands containers raw secret values",
   containerEgressSecretsStrict: "it decides whether secrets without a destination reach containers",
-  platformUrl: "the product license key is sent to that address",
   fsRoots: "it widens which host folders conversations can be pointed at",
   privateMcpHosts: "it approves private network destinations for every conversation",
+  containerCli: "it names the program the gateway runs every container with",
+  containerImage: "it names the image every conversation's container runs",
+  trustedBotApps: "it decides which other apps' messages are answered",
+  platformUrl: "the product license key is sent to that address",
+  composioMcpUrl: "people's Composio keys are sent to that address",
   trustProxy: "it decides which address the sign-in backoff believes",
+  driveSyncRclonePath: "it names a program the gateway runs on its own machine",
+  driveSyncKeyFile: "it names the credential file Drive sync signs in with",
+  driveSyncSubject: "it decides whose Google Drive the gateway acts as",
+  skillsPublishRepo: "the skills publishing credential is sent to that repository",
+  channelTemplate: "it sets the mode, network access and grants every new channel starts with",
+  dmTemplates: "it sets the mode and grants direct messages run with",
+  accessGrants: "it grants connections and skills to every conversation",
 });
+const TOOL_EXCLUDED = TOOL_DOOR_CLOSED;
+/** An engine provider's server address: its stored API key is sent there. */
+const isProviderAddress = (key: string): boolean => (QWEN_PROVIDERS as { settings: { baseUrl: string } }[]).some((entry) => entry.settings.baseUrl === key);
 
 /** Why the agent's tool does not change this key, or "" when it may ask for it. */
 export function toolDoorRefusal(key: string): string {
@@ -207,13 +223,32 @@ export function toolDoorRefusal(key: string): string {
   if (Object.hasOwn(OPERATOR_KEYS, key)) return "it is set on the gateway machine only";
   if (field.secret) return "it is a secret, and a secret is never typed into a conversation";
   if (field.authority === "admin-recent-auth") return "changing it needs a sign-in verified just now";
+  if (isProviderAddress(key)) return "that provider's API key is sent to that address";
   return Object.hasOwn(TOOL_EXCLUDED, key) ? TOOL_EXCLUDED[key] : "";
 }
 export const TOOL_DOOR_ELSEWHERE = "Change it in the admin dashboard, or with `npm run settings` on the gateway machine.";
 
+/** How many single-letter edits turn one word into the other. */
+function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j += 1) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+/** The key a mistyped one most likely means: the same letters in another case, one that contains it, or a few letters off. */
 const closest = (key: string, known: readonly string[]): string => {
   const lower = key.toLowerCase();
-  return known.find((name) => name.toLowerCase() === lower) || known.find((name) => name.toLowerCase().includes(lower) || lower.includes(name.toLowerCase())) || "";
+  const exact = known.find((name) => name.toLowerCase() === lower);
+  if (exact) return exact;
+  let best = "", bestDistance = Math.max(2, Math.floor(lower.length / 5)) + 1;
+  for (const name of known) {
+    const distance = editDistance(lower, name.toLowerCase());
+    if (distance < bestDistance) { best = name; bestDistance = distance; }
+  }
+  return best || (lower.length >= 5 ? known.find((name) => name.toLowerCase().includes(lower)) || "" : "");
 };
 
 // ── A settings section, read ──────────────────────────────────────────────────────────────────
@@ -346,7 +381,10 @@ async function planSettingsSection(section: Record<string, unknown>, door: Setup
       continue;
     }
     const same = isDeepStrictEqual(before, after) || (before === undefined && isDeepStrictEqual(field.default, after));
-    lines.push({ key, secret: false, change: same ? "same" : "changed", from: shown(before === undefined ? field.default : before), to: shown(after), applies: field.applies });
+    // The agent's door shows the new value WHOLE: what an admin approves on the card is what is
+    // stored (the tool refuses a batch whose card would not fit). Elsewhere a long value is cut.
+    const to = door === "tool" ? JSON.stringify(after) ?? "(not set)" : shown(after);
+    lines.push({ key, secret: false, change: same ? "same" : "changed", from: shown(before === undefined ? field.default : before), to, applies: field.applies });
   }
   return { reading, save, lines };
 }
@@ -583,7 +621,10 @@ export function setupSchema(): SettingFact[] {
     };
   });
 }
-const TYPE_WORDS: Readonly<Record<string, string>> = Object.freeze({ string: "text", boolean: "true or false", integer: "a whole number", number: "a number", object: "an object", "string[]": "a list of text values", array: "a list" });
+const TYPE_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  string: "text", boolean: "true or false", integer: "a whole number", number: "a number", list: "a list",
+  record: "an object (the admin Settings page shows its shape)", mixed: "a value or a list (the admin Settings page shows its shape)",
+});
 const OPERATOR_EXPECTS: Readonly<Record<string, string>> = Object.freeze({
   bindHost: "an IP address or host name the dashboard listens on (default: this machine only)",
   fsRoot: "the absolute path of an existing directory",

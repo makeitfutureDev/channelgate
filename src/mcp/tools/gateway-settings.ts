@@ -40,6 +40,12 @@ interface Ctx {
 export const GATEWAY_SETTINGS_SOURCE = "agent-tool";
 /** One call's batch: more than this is a setup document for the terminal, not a chat request. */
 export const GATEWAY_SETTINGS_BATCH_LIMIT = 40;
+/**
+ * The longest card text a batch may have. An approval card shows about 2,800 characters and then
+ * says how much it hid (../../gateway/approval-card.ts): a change the approving admin cannot read
+ * must not be on a card, so a longer batch is refused before one is posted.
+ */
+export const GATEWAY_SETTINGS_CARD_LIMIT = 2600;
 const SHOWN_VALUE = 160;
 
 /** The `settings` argument as a setup document, or the sentence that says why it is not one. */
@@ -70,19 +76,29 @@ export async function planBatch(settings: unknown): Promise<SetupPlan | SetupRef
 export async function gatewaySettingsProblem(settings: unknown): Promise<string> {
   const plan = await planBatch(settings);
   if (!plan.ok) return plan.error;
-  return planChangesAnything(plan) ? "" : "Every setting named is already as requested.";
+  if (!planChangesAnything(plan)) return "Every setting named is already as requested.";
+  const card = cardText(plan);
+  if (card.length > GATEWAY_SETTINGS_CARD_LIMIT) {
+    return `These changes are too long to show whole on one approval card (${card.length} characters, at most ${GATEWAY_SETTINGS_CARD_LIMIT}), and an admin must be able to read `
+      + "every change they approve. Ask for fewer settings in one call; a single long value is changed in the admin dashboard, or with `npm run settings` on the gateway machine.";
+  }
+  return "";
+}
+
+/** Every change of a planned batch, one per line, each new value whole. */
+function cardText(plan: SetupPlan): string {
+  const moved = plan.settings.filter((line) => line.change !== "same");
+  const lines = [`Change ${moved.length} gateway setting${moved.length === 1 ? "" : "s"} for EVERY conversation of this gateway:`];
+  for (const line of moved) lines.push(`• ${settingLine(line)}`);
+  if (plan.restartNeeded.length) lines.push(`Takes effect only after a gateway restart: ${plan.restartNeeded.join(", ")}.`);
+  return lines.join("\n");
 }
 
 /** The approval card's text: every change of the batch, one per line. */
 export async function gatewaySettingsCard(settings: unknown): Promise<string> {
   const plan = await planBatch(settings);
   // The precheck refused such a batch already; this is the card for one that got past it.
-  if (!plan.ok) return `Change gateway settings (${plan.error})`;
-  const moved = plan.settings.filter((line) => line.change !== "same");
-  const lines = [`Change ${moved.length} gateway setting${moved.length === 1 ? "" : "s"} for EVERY conversation of this gateway:`];
-  for (const line of moved) lines.push(`• ${settingLine(line)}`);
-  if (plan.restartNeeded.length) lines.push(`Takes effect only after a gateway restart: ${plan.restartNeeded.join(", ")}.`);
-  return lines.join("\n");
+  return plan.ok ? cardText(plan) : `Change gateway settings (${plan.error})`;
 }
 
 function listLine(row: SettingValueRow): string {
