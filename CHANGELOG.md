@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Ask for an HTTP API job by ID in chat to see its status, result or conversation.
+  Organization admins can check runs across chat systems on the same gateway.
+
 - Chat now supports bounded goals, persistent effort on Codex with GPT-6.3 Astra, and read-only
   planning and instruction audits. Use `/doctor` to check a session, `/btw` to ask a side
   question and `/rewind` to revisit recent context. See FEATURES.md for limits and examples.
