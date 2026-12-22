@@ -49,6 +49,7 @@ import { register as registerChatReplies } from "./tools/chat-replies.ts";
 import { register as registerTeamsNative } from "./tools/teams-native.js";
 import { register as registerConversationHistory } from "./tools/conversation-history.js";
 import { register as registerLicense } from "./tools/license.js";
+import { gatewaySettingsCard, gatewaySettingsProblem, register as registerGatewaySettings } from "./tools/gateway-settings.ts";
 import { register as registerChannelDatabase } from "./tools/channel-database.js";
 import { register as registerWorkspaceRead } from "./tools/workspace-read.js";
 import { register as registerSkills } from "./tools/skills.js";
@@ -850,6 +851,19 @@ export function buildControlPlane(ctx) {
       set: { authz: "admin", details: AUTOMATIC },
       clear: { authz: "admin", details: AUTOMATIC },
     })],
+    // gateway_settings (./tools/gateway-settings.ts): the gateway's own settings. Reading them is
+    // an admin's. `change` moves EVERY conversation at once on text a model wrote, so it is an
+    // admin's request from a turn a person is watching AND an admin's click on a durable card
+    // that lists every change of the batch — one card for the whole call, however many settings
+    // it names. The batch is planned before the card (a wrong key or value, a key closed to
+    // agents, or nothing to change posts none) and again when the saved call is applied.
+    ["gateway_settings", gateByAction({
+      list: { authz: "admin", details: AUTOMATIC },
+      change: { authz: "admin", tier: "admin",
+        precheck: async ({ settings } = {}) => postureRun() || gatewaySettingsProblem(settings),
+        details: ({ settings } = {}) => gatewaySettingsCard(settings),
+        labels: () => ({ approve: "Change settings", deny: "Cancel" }) },
+    })],
 
     // ── Code channels and thread forks (./tools/code-channels.js, ./tools/code-spaces.ts, ./tools/thread-forks.js) ─
     // Slack code channels: opening one creates a Slack channel other people are invited into and
@@ -1358,6 +1372,7 @@ export function createGatewayMcpServer(ctx) {
     registerTeamsNative(server, ctx);
     registerConversationHistory(server, ctx);
     registerLicense(server, ctx);
+    registerGatewaySettings(server, ctx);
     registerSkills(server, ctx);
     registerAgentDirectory(server, ctx);
     registerAgentMail(server, ctx);

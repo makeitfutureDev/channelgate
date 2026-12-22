@@ -1869,6 +1869,45 @@
     "taskSupport": "forbidden"
    }
   },
+  "gateway_settings": {
+   "name": "gateway_settings",
+   "description": "This ChannelGate gateway's own settings: the gateway-wide ones of the admin dashboard's Settings pages (not this conversation's settings: those are `list_settings` / `change_setting`). Organization admins only.\nActions:\n- `list`: The gateway-wide settings with their current values, what a value looks like and when a change applies. A secret shows only whether it is set. Narrow it with `section` or `query`.\n- `change`: Change one or MANY gateway settings in one call: `settings` is { key: value, … }. The whole batch is checked first (one wrong key or value refuses all of it), then ONE approval card lists every change for an organization admin; the gateway applies it on the click. Put everything the person asked for in the same call. Secrets and a few security switches are not changed here.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "change"
+      ]
+     },
+     "section": {
+      "description": "list: only this section (the answer names the sections).",
+      "type": "string"
+     },
+     "query": {
+      "description": "list: only keys that contain this text.",
+      "type": "string"
+     },
+     "settings": {
+      "type": "object",
+      "propertyNames": {
+       "type": "string"
+      },
+      "additionalProperties": {},
+      "description": "change: every setting to change in this one call, as { key: new value }. Keys and value shapes are those `list` shows."
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
   "use_skill": {
    "name": "use_skill",
    "description": "Call this when you START FOLLOWING a skill whose SKILL.md asks for it (skills that declare a preferred model). Not for reading or comparing skills. The gateway decides how to honor the skill's preferred engine/model for THIS turn and answers with exactly what to do next: continue as you are, stop so the same session is resumed on the preferred model, or delegate to a background agent on the other engine. Follow the reply literally.",
@@ -4262,6 +4301,7 @@
    "conversation_history",
    "conversation_download_file",
    "gateway_license",
+   "gateway_settings",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -4451,6 +4491,7 @@
    "conversation_history",
    "conversation_download_file",
    "gateway_license",
+   "gateway_settings",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -4540,6 +4581,7 @@
    "conversation_history",
    "conversation_download_file",
    "gateway_license",
+   "gateway_settings",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -4614,6 +4656,7 @@
    "change_credential",
    "share_file~2",
    "gateway_license",
+   "gateway_settings",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -4771,6 +4814,7 @@
    "change_credential",
    "share_file~2",
    "gateway_license",
+   "gateway_settings",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -4846,6 +4890,7 @@
    "change_credential",
    "share_file~2",
    "gateway_license",
+   "gateway_settings",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -4906,6 +4951,7 @@
    "change_credential",
    "share_file~3",
    "gateway_license",
+   "gateway_settings",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -5063,6 +5109,7 @@
    "change_credential",
    "share_file~3",
    "gateway_license",
+   "gateway_settings",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -5136,6 +5183,7 @@
    "change_credential",
    "share_file~3",
    "gateway_license",
+   "gateway_settings",
    "use_skill",
    "skill_catalog",
    "skill_grants",
