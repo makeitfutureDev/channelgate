@@ -113,8 +113,8 @@ The rules are the updater's own: `src/gateway/dashboard-diff.ts` classifies a di
 ## Where a change goes
 
 A feature is written once in the core and reaches every chat system (Slack, Microsoft Teams,
-Google Chat) and every harness (Claude Code, Codex) the same way. `AGENTS.md` ("Where things
-live") is the map; the usual homes:
+Google Chat) and every harness (Claude Code, Codex) the same way. `docs/CODE-MAP.md` ("Where
+things live") is the map; the usual homes:
 
 - **A typed command**: one `defineCommand` entry in `src/gateway/commands.ts` (or a setting's
   `command`, below), answered as data that each chat system words.
