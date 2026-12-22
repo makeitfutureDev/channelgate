@@ -7121,8 +7121,8 @@ npm run check:static && npm run check:types
   `approval_not_applied_by_admin`; a following cancel is `approval_resolved_by_admin` with
   `outcome: cancelled`.
 
-Live (FAILED on 4145a834 for the reason above; the Steer and Cancel legs held on 12be26e7 on both
-harnesses on 2026-12-22; the stale-link leg is NOT RUN since its wording fix, below). Fixture: the testing
+Live (FAILED on 4145a834 for the reason above; PASSED on both harnesses on 2026-12-22: the Steer
+and Cancel legs on 12be26e7, the late-link leg on 5e03b404, which carries its wording fix). Fixture: the testing
 gateway's private Slack QA channel in Worker mode with the shell allowed and Approval links on;
 the tester an approved member listed under Testing with AI; a second approved member (the
 "other person"). Each case once with Claude Code and once with Codex as the channel's harness.
@@ -7131,7 +7131,7 @@ current time."; while it runs the tester sends in the same thread "@bot when you
 tell me today's date." The tester receives the queued card and a private message with *Steer
 Conversation* and *Cancel Request* links.
 
-- [ ] AI-LINKS-02 Claude: open the *Steer Conversation* link and press Confirm. Pass: the page
+- [x] AI-LINKS-02 Claude: open the *Steer Conversation* link and press Confirm. Pass: the page
   reads "Not applied" with "The active run changed or belongs to another person. Your message
   remains queued and will run automatically." and says the Cancel link and the thread's buttons
   still work; the second member's run is not interrupted. Then open the *Cancel Request* link and
@@ -7148,7 +7148,12 @@ Conversation* and *Cancel Request* links.
   applied", the same message's Cancel link then cancelled it exactly once; the late Cancel link
   changed nothing but its page read only "This approval link was already used. Each link works
   exactly once.", which was untrue of a link never pressed and is the wording fixed here.
-- [ ] AI-LINKS-02 Codex: the same. Pass: the same. Observed on 12be26e7: the same as Claude.
+  Observed on 5e03b404 (2026-12-22): the Cancel review page was left open until the queued
+  message had started and been answered, then confirmed for the first time; the answer was
+  untouched and both of that message's links (Cancel, then Steer) showed the revised sentence.
+- [x] AI-LINKS-02 Codex: the same. Pass: the same. Observed on 12be26e7 and on 5e03b404: the same
+  as Claude. Not run on either harness: the legacy pre-0.7.0 three-choice card (no such pending
+  record exists on the gateway tested; covered by the automated test above).
 
 ## Slack's Settings page sets the VPN, the folders and the agent profile (0.7.3, 2026-12-06)
 
