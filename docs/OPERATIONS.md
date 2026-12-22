@@ -121,6 +121,12 @@ containers' volumes and the runtime root in place. The service must never
 share credentials or a runtime root with interactive development. ChannelGate runs on Linux only;
 there is no other service packaging.
 
+For system-service maintenance, run commands directly as the service account. The installer
+sets its shell to `/usr/sbin/nologin`, which prevents a login with `su - channelgate`.
+Use the unit's working directory and environment as shown in [Safe updates](../INSTALL.md#safe-updates).
+Use the same command prefix for `npm run backup` and `npm run build:image` so they use the
+service runtime root and its own rootless image store.
+
 **Engine credentials — Claude uses the host user's own login.** The gateway authenticates Claude
 with the `claude` sign-in of the user the daemon runs as (`$CLAUDE_CONFIG_DIR`, else `~/.claude`) —
 the same one that user maintains in their own shell. Keep that signed in and there is nothing else
@@ -154,8 +160,8 @@ stdio MCP server Claude Code itself spawns; only the gateway's own bridges and a
 servers are ever injected, and they run as the same user in any case. The token is the ACCESS half
 only (hours), never the refresh token.
 
-**Engine credentials on Linux:** the service account cannot run `claude login` (no login shell,
-its own empty home), so the engines authenticate via API keys. The installer creates a 0600
+**Engine credentials on Linux:** For an unattended system-service install, configure API keys
+for the service account. The installer creates a 0600
 `<runtime root>/service.env` template read by the unit (`EnvironmentFile=`): fill in
 `ANTHROPIC_API_KEY` (and `OPENAI_API_KEY` for Codex), then `systemctl restart channelgate`.
 The installer also resolves the `claude`/`codex` binaries at install time and bakes their
@@ -446,8 +452,10 @@ npm run build:image -- --no-cache
 The build bakes the **daemon user's real uid/gid** into the image's `agent` user, so build it as
 that user — building as someone else produces an image whose channels cannot write their own
 workdir, and building as root is refused outright. CLI versions come from
-`containers/versions.json`; bump a pin, rebuild, and each channel picks the new image up on its next
-turn (the container fingerprint follows the resolved image ID, not the moving tag).
+`containers/versions.json`. Updating Claude Code or Codex on the host leaves the container
+versions unchanged. A manual rebuild uses the same pins, even with `--no-cache`. To get a newer
+CLI in the managed image, run the updater after your branch receives a release with the new pin.
+Each idle channel picks up the rebuilt image on its next turn.
 
 **A self-update rebuilds it for you.** The transactional updater runs the build itself, after
 dependencies and before the restart, whenever the candidate

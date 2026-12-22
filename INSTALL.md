@@ -124,11 +124,25 @@ The admin UI + health endpoint come up on <http://localhost:4747> (set `PORT` in
 
 ### Safe updates
 
-Operators of any edition can update manually: sign in to the host as the service account, enter
-its checkout, and run `npm run update`. Keep the deployment on its configured upstream branch
-(`main` for stable installations). Enterprise additionally offers the dashboard Update button,
-Slack `/update`, and `update_gateway`; other editions show the commit count behind and manual
-update guidance, and managed update requests are refused by the server.
+Operators of any edition can run `npm run update` from the checkout configured as the systemd
+unit's `WorkingDirectory`. The system installer gives the `channelgate` account a `nologin`
+shell. From an administrator's shell, run the command directly as the service account:
+
+```bash
+cd /path/to/channelgate &&
+  sudo -u channelgate env HOME=/var/lib/channelgate CHANNELGATE_DIR=/var/lib/channelgate \
+    XDG_RUNTIME_DIR="/run/user/$(id -u channelgate)" npm run update
+```
+
+For a customized install, use the unit's account and values for `HOME`, `CHANNELGATE_DIR`,
+`XDG_RUNTIME_DIR`, and `PATH` if Node or npm is outside the system path. For a user-scope service,
+run `npm run update` as its owner with the service's runtime environment. Keep the deployment on
+its configured upstream branch (`main` for stable installations). Enterprise additionally offers
+the dashboard Update button, Slack `/update`, and `update_gateway`.
+
+The updater takes a recovery snapshot before a full update. For a separate encrypted config
+backup, use the same service-account command with `npm run backup` and confirm it succeeds
+before updating.
 
 Managed updates require the service account's systemd user manager and bus. They launch a
 separate transient service so restarting the daemon cannot kill the updater. A missing user bus
@@ -137,20 +151,30 @@ The updater requires an active `channelgate.service` under systemd (system or us
 can prove both candidate and rollback restarts.
 
 Before changing Git it checks upstream access, a clean fast-forward-only checkout, Node/npm,
-settings, service state, free space, current gateway health, and an isolated Claude turn. Base
-staging requires 1 GiB free. If local Whisper is enabled but its 1.5 GiB model is missing, the
-calculated requirement becomes 3 GiB; disabling local Whisper makes the large optional download
-explicit and skips it.
+settings, service state, free space, and current gateway health. Base staging requires 1 GiB free,
+or 3 GiB when local Whisper is enabled and its model needs downloading.
 
-The candidate runs `npm ci --include=dev` (static checks need development tools even on production hosts), the production advisory gate, the full test suite, and provisioning
-before restart. It is accepted only after the replacement reports the expected revision, Claude is
-available, Slack reconnects when previously connected, and a second isolated Claude turn succeeds.
-A post-change failure automatically restores the prior revision and dependencies and verifies that
-restored build. See `~/.channelgate/logs/update.log` and
-`~/.channelgate/update-state.json`; operator recovery snapshots are saved under
-`~/.channelgate/update-backups/`. The dashboard keeps polling through long phases and reconnects,
-asks for login if the restart cleared the admin session, retains the last result across refreshes, and reports a dead updater as interrupted with completion
-and rollback unverified. Check the log and service before retrying an interrupted update.
+The 0.7.0 updater installs exact dependencies (including development tools), checks production
+dependency advisories, runs static and regression tests, and provisions the candidate. It verifies
+the replacement daemon's revision, container runtime availability, and Slack reconnection if
+Slack was connected before the update. The image check runs local executable version commands.
+The updater does not run live Claude or Codex turns. The `--full-checks` and `--quick-checks`
+flags require the 0.7.3 updater.
+
+The managed channel image ships its own Claude Code and Codex versions from
+[`containers/versions.json`](./containers/versions.json). Updating those CLIs on the host leaves
+the image versions unchanged. For a newer channel CLI, update to a ChannelGate release that pins
+it. The updater rebuilds the managed image when its inputs change. An “image is current” message
+means the built image matches the checkout's inputs. A build warning can appear even when the
+daemon update succeeds. See [Container runtime](./docs/OPERATIONS.md#container-runtime).
+
+A post-change failure automatically restores the prior revision and dependencies and verifies
+the restored build. Manual updates write progress to the terminal. Managed updates launched from
+the dashboard or chat write to `<runtime root>/logs/update.log`. Both save status to
+`<runtime root>/update-state.json` and recovery snapshots under `<runtime root>/update-backups/`.
+The default runtime root is `/var/lib/channelgate` for a system-service install and
+`~/.channelgate` for a user install. Check the result and service status before retrying
+an interrupted update.
 
 ## 4. Create the Slack app (from the manifest)
 
