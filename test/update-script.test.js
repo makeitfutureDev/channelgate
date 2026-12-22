@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const update = readFileSync(new URL("../scripts/update.sh", import.meta.url), "utf8");
 const provision = readFileSync(new URL("../scripts/update-provision.sh", import.meta.url), "utf8");
@@ -13,6 +17,23 @@ test("update shell is a strict compatibility wrapper around the Node transaction
   assert.match(update, /set -euo pipefail/);
   assert.match(update, /exec node "\$APP_DIR\/scripts\/update-runner\.mjs" "\$@"/);
   assert.doesNotMatch(update, /git pull|npm ci|systemctl/);
+});
+
+test("manual update refuses a wrong runtime directory before creating transaction files", (t) => {
+  const parent = mkdtempSync(path.join(tmpdir(), "cg-update-wrong-root-"));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const root = path.join(parent, "wrong-runtime");
+  const script = fileURLToPath(new URL("../scripts/update.sh", import.meta.url));
+  const result = spawnSync("bash", [script], {
+    encoding: "utf8",
+    env: { ...process.env, CHANNELGATE_DIR: root },
+    timeout: 10_000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 2, result.stderr);
+  assert.ok(result.stderr.includes(root));
+  assert.match(result.stderr, /as its OS account with CHANNELGATE_DIR/);
+  assert.equal(existsSync(root), false);
 });
 
 test("runner retains targeted systemd service support", () => {

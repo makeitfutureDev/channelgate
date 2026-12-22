@@ -267,10 +267,18 @@ function readJson(file) {
 }
 
 function internalAuth(root) {
-  const value = readJson(path.join(root, "config", "internal-auth.json"));
-  const port = Number(value.port);
-  const secret = String(value.secret || "");
-  if (!Number.isInteger(port) || port <= 0 || !secret) throw refusal("gateway internal health credentials are unavailable");
+  const unavailable = () => refusal(
+    `cannot read valid daemon health credentials from runtime directory ${JSON.stringify(root)}. Check that the service is running, then run the update as its OS account with CHANNELGATE_DIR set to the service's runtime directory.`,
+  );
+  let value;
+  try {
+    value = readJson(path.join(root, "config", "internal-auth.json"));
+  } catch {
+    throw unavailable();
+  }
+  const port = Number(value?.port);
+  const secret = String(value?.secret || "");
+  if (!Number.isInteger(port) || port <= 0 || !secret) throw unavailable();
   return { port, secret };
 }
 
@@ -1450,6 +1458,9 @@ export async function main() {
     if (!token) throw new Error("reserved update transaction is missing its owner token");
     owner = { transactionId, token };
   } else {
+    // A shell may default to the operator's home. Verify the daemon's runtime directory
+    // before reserving an update there or creating any files in it.
+    internalAuth(root);
     const reserved = reserveUpdate({ root, source: "cli" });
     if (!reserved.ok) {
       logStep(`Update already running: ${reserved.transaction?.id || "unknown transaction"}`);
@@ -1469,6 +1480,6 @@ const invoked = process.argv[1] && realpathSync(process.argv[1]) === realpathSyn
 if (invoked) {
   main().catch((error) => {
     console.error(`❌ Update runner failed: ${safeMessage(error)}`);
-    process.exitCode = 1;
+    process.exitCode = error?.code === "EUPDATE_REFUSED" ? 2 : 1;
   });
 }

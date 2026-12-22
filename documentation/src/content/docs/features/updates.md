@@ -12,9 +12,9 @@ a `nologin` shell. From an administrator's shell, change to the unit's `WorkingD
 and invoke the updater as that account:
 
 ```sh
-cd /path/to/channelgate
-sudo -u channelgate env HOME=/var/lib/channelgate CHANNELGATE_DIR=/var/lib/channelgate \
-  XDG_RUNTIME_DIR="/run/user/$(id -u channelgate)" npm run update
+cd /path/to/channelgate &&
+  sudo -u channelgate env HOME=/var/lib/channelgate CHANNELGATE_DIR=/var/lib/channelgate \
+    XDG_RUNTIME_DIR="/run/user/$(id -u channelgate)" npm run update
 ```
 
 For a custom service, use the account and environment values from its unit, including its
@@ -33,6 +33,10 @@ The 0.7.0 stable release requires Node.js 24.0.0 or later. Upgrade the service's
 24.22.3 or later before updating to 0.7.3. Before a material upgrade, create an encrypted backup
 and test the restore drill. Check disk capacity, current work, and service health. Keep recovery
 files until the updated installation has been verified.
+
+The updater takes a recovery snapshot before a full update. For a separate encrypted config
+backup, use the same service-account command with `npm run backup` and confirm it succeeds
+before updating.
 
 Only one update transaction can run at a time. A second request reports the existing transaction. The updater checks Git safety and disk space, snapshots the revision/dependencies/configuration, installs exact dependencies, runs security and regression checks, provisions configuration, checks the runtime image, restarts, and verifies authenticated readiness.
 

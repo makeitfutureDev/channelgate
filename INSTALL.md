@@ -157,9 +157,9 @@ Operators of any edition can update manually from the checkout configured as the
 From an administrator's shell, run the command directly as the service account:
 
 ```bash
-cd /path/to/channelgate
-sudo -u channelgate env HOME=/var/lib/channelgate CHANNELGATE_DIR=/var/lib/channelgate \
-  XDG_RUNTIME_DIR="/run/user/$(id -u channelgate)" npm run update
+cd /path/to/channelgate &&
+  sudo -u channelgate env HOME=/var/lib/channelgate CHANNELGATE_DIR=/var/lib/channelgate \
+    XDG_RUNTIME_DIR="/run/user/$(id -u channelgate)" npm run update
 ```
 
 For a customized install, use the unit's account and values for `HOME`, `CHANNELGATE_DIR`,
@@ -168,6 +168,11 @@ run `npm run update` as its owner with the service's runtime environment. Keep t
 its configured upstream branch (`main` for stable installations). Enterprise additionally offers the dashboard Update button
 and `update_gateway` (an admin asks the agent in chat); other editions show the commit count behind and manual
 update guidance, and managed update requests are refused by the server.
+
+The updater takes a recovery snapshot before a full update. For a separate encrypted config
+backup, use the same service-account command with `npm run backup` and confirm it succeeds
+before updating. If the CLI reports that it cannot read the daemon's health credentials,
+check that the service is running and that `CHANNELGATE_DIR` matches the unit.
 
 Managed updates require the service account's systemd user manager and bus. They launch a
 separate transient service so restarting the daemon cannot kill the updater. A missing user bus
