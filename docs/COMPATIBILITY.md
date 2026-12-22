@@ -28,7 +28,7 @@ definitions are in `TEST-PLAN.md` and `docs/RELEASE-ACCEPTANCE.md`.
 | --- | --- | --- |
 | Operating system | Linux (systemd) with rootless Podman; Ubuntu 24.04 tested | CI on Ubuntu |
 | Node.js | 24.0.0 minimum; current Node 24 LTS recommended for host and container. The exact minimum and latest 24.x run in CI. The optional SQLite FTS5 index still degrades to a plain scan if absent | Full matrix CI |
-| Claude Code | Pinned nightly target `2.1.318` (official installer) | Real CLI surface + stub transport |
+| Claude Code | The channel image pins `2.1.355`, which includes native Opus 5.6 support from `2.1.354`. The nightly canary installs the exact pin with Anthropic's installer. Model availability depends on the Claude account or provider. | Real CLI surface + stub transport + authenticated container canary |
 | Codex CLI | Pinned nightly target `0.162.1`. The container login relay relies on three behaviors verified on 0.156.1 (2026-09-26 spike, `TEST-PLAN.md` P4): a turn runs on an `auth.json` with an access token and an empty refresh token; a valid access token is not refreshed because of `last_refresh` age; `login status` and a turn accept a JWT whose signature segment is a placeholder. `codex exec` needs a closed stdin. Re-run the spike on a Codex bump | Real CLI surface + stub transport; the relay spike before promotion |
 | SQLite | Built-in `node:sqlite` | Migrations + backup/restore quick-check |
 | VS Code (editor attach) | Any client. Servers for `1.139.0` and `1.138.0` are shared in the channel image (image spec 1.5.0); another version downloads its own into the channel volume as before | Live image test (`npm run test:live-container`) + a real Remote-SSH / attach connection before promotion |
