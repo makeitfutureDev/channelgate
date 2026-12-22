@@ -57,6 +57,8 @@ const CARD_ARGUMENTS: Record<string, Row> = {
   change_setting: { key: "posture.mode", value: "admin" },
   // Overwriting a file of the guide every channel reads (its `get` and `reset` post none).
   gateway_guide: { action: "update", file: "references/auto-mode-test.md", content: "x" },
+  // A batch of the gateway's own settings (its `list` posts none; the fixture stores the default of 8).
+  gateway_settings: { action: "change", settings: { maxConcurrentRuns: 5 } },
 };
 // Entries that need more than arguments before their card is posted. Each is named with where its
 // card is proved; a new name is added here only with such a reason.

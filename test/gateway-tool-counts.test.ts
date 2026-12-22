@@ -45,10 +45,13 @@ function callersOf(place: ListingPlace): [Caller, Record<string, unknown>][] {
 // ask_questions, so Teams's is one tool shorter. An SSH session was offered my_conversations on
 // 2026-12-07 (owner decision: what the developer types there is their own request): +1 per SSH caller.
 // One additional read-only tool for API job inspection in a chat turn.
+// One additional tool for organization admins only, gateway_settings (2026-12-22): an admin's
+// chat turn and an admin's SSH session (where `list` reads and `change` is refused in words, as
+// from every origin that is not a person's own chat message); never a manager or a member.
 const BUDGET: Record<string, Record<Caller, number>> = {
-  slack: { admin: 51, manager: 47, member: 47, "member, own DM": 47, "SSH admin": 41, "SSH manager": 37, "SSH member": 37, "agent message": 12, "memory review": 1 },
-  msteams: { admin: 43, manager: 39, member: 39, "member, own DM": 39, "SSH admin": 33, "SSH manager": 29, "SSH member": 29, "agent message": 5, "memory review": 1 },
-  googlechat: { admin: 43, manager: 39, member: 39, "member, own DM": 39, "SSH admin": 34, "SSH manager": 30, "SSH member": 30, "agent message": 5, "memory review": 1 },
+  slack: { admin: 52, manager: 47, member: 47, "member, own DM": 47, "SSH admin": 42, "SSH manager": 37, "SSH member": 37, "agent message": 12, "memory review": 1 },
+  msteams: { admin: 44, manager: 39, member: 39, "member, own DM": 39, "SSH admin": 34, "SSH manager": 29, "SSH member": 29, "agent message": 5, "memory review": 1 },
+  googlechat: { admin: 44, manager: 39, member: 39, "member, own DM": 39, "SSH admin": 35, "SSH manager": 30, "SSH member": 30, "agent message": 5, "memory review": 1 },
 };
 
 test("each caller kind on each chat system is offered exactly its budgeted number of gateway tools", async () => {

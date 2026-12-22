@@ -47,8 +47,6 @@ import { requireAdapter } from "../engines/registry.js";
 import { logEvent } from "../util/logger.js";
 import { passkeysConfigured } from "../web/auth.js";
 import { verifyPassword } from "../web/security.js";
-import { changedSettingKeys, clearFlagOf, restartNeededOf } from "../web/settings-write.ts";
-import { commitSettingsSave, planSettingsSave } from "../web/routes/settings.js";
 import { makeDefaultLicense } from "./default-license.ts";
 
 export type SetupDoor = "terminal" | "tool";
@@ -322,7 +320,7 @@ interface SettingsReading {
   keys: string[];
 }
 
-function readSettingsSection(section: Record<string, unknown>, door: SetupDoor): SettingsReading | SetupRefusal {
+function readSettingsSection(section: Record<string, unknown>, door: SetupDoor, clearFlagOf: (key: string) => string): SettingsReading | SetupRefusal {
   const known = settableKeys();
   const reading: SettingsReading = { body: {}, operatorPatch: {}, removed: [], keys: [] };
   for (const [key, value] of Object.entries(section)) {
@@ -396,15 +394,25 @@ const shown = (value: unknown): string => {
 
 interface PlannedSave { ok: true; patch: Record<string, unknown>; passwordChanged: boolean; passwordBefore: string }
 type SaveRefusal = { ok: false; status: number; error: string; code?: string; stale?: true };
-const planSave = planSettingsSave as (body: Record<string, unknown>, options: { operator: boolean }) => Promise<PlannedSave | SaveRefusal>;
 interface SaveCommitted { ok: true; changed: string[]; restartNeeded: string[]; defaultLicense?: unknown; workspaceSync?: unknown }
 interface CommitOptions { actor: string; source: string; effectAuthor: string; operator: boolean; connectSlack?: boolean; slack?: unknown; effects: boolean }
-const commitSave = commitSettingsSave as unknown as (plan: PlannedSave, options: CommitOptions) => Promise<SaveCommitted | SaveRefusal>;
+
+// The save is the admin route's own module, loaded when a plan first needs it and never with
+// this file: this file is in the import graph of every run (the agent's tool imports it), and
+// the admin routes with their after-save effects are not.
+interface SaveModule {
+  planSettingsSave: (body: Record<string, unknown>, options: { operator: boolean }) => Promise<PlannedSave | SaveRefusal>;
+  commitSettingsSave: (plan: PlannedSave, options: CommitOptions) => Promise<SaveCommitted | SaveRefusal>;
+}
+const saveModule = async (): Promise<SaveModule> => await import("../web/routes/settings.js") as unknown as SaveModule;
+const writeModule = (): Promise<typeof import("../web/settings-write.ts")> => import("../web/settings-write.ts");
+const planSave: SaveModule["planSettingsSave"] = async (body, options) => (await saveModule()).planSettingsSave(body, options);
+const commitSave: SaveModule["commitSettingsSave"] = async (plan, options) => (await saveModule()).commitSettingsSave(plan, options);
 
 interface SettingsPlanned { reading: SettingsReading; save: PlannedSave; lines: SettingLine[] }
 
 async function planSettingsSection(section: Record<string, unknown>, door: SetupDoor): Promise<SettingsPlanned | SetupRefusal> {
-  const reading = readSettingsSection(section, door);
+  const reading = readSettingsSection(section, door, (await writeModule()).clearFlagOf);
   if ("ok" in reading) return reading;
   // The admin password is stored hashed, so it cannot be compared as other values are: a
   // document that names the password already in force changes nothing, and applying the same
@@ -656,6 +664,7 @@ export async function applySetup(setup: SetupDocument, options: ApplyOptions): P
     } catch (error) {
       // The save stores first and runs its follow-up steps after (a reconnect, a workspace
       // sync): a step that throws has not undone the write, and the answer must not say it has.
+      const { changedSettingKeys, restartNeededOf } = await writeModule();
       const moved = changedSettingKeys(settings.save.patch, before, storedSettings());
       const words = String((error as Error)?.message || error).slice(0, 300);
       if (!moved.length) return refuse(`The settings could not be saved: ${words}`, "settings");
