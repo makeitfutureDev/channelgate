@@ -309,9 +309,9 @@ test("every resolution writes an approval_resolved_by_admin event naming the pri
 });
 
 // A queued busy-thread card as Slack keeps it: the run ahead, the waiting message and its record.
-async function queuedChoice(thread, text) {
+async function queuedChoice(thread, text, { aheadAuthor = MEMBER } = {}) {
   const key = `${SLUG}::${thread}`;
-  const active = { runId: `${key}::active`, authorId: MEMBER, controller: new AbortController() };
+  const active = { runId: `${key}::active`, authorId: aheadAuthor, controller: new AbortController() };
   await runQueue.acquire(key, active);
   const queued = { runId: `${key}::queued`, authorId: MEMBER };
   const waiting = runQueue.acquire(key, queued);
@@ -373,6 +373,38 @@ test("busy-thread cards: steer moves the queued message first and interrupts; qu
     assert.equal(busyThreadChoices.get(queue.choiceId), null, "the card is closed");
   } finally {
     await queue.cleanup();
+  }
+});
+
+test("busy-thread cards: a steer kept queued behind another person's run is reported and audited as not applied", async () => {
+  const kept = await queuedChoice("2.520", "kept by the admin API", { aheadAuthor: ADMIN });
+  try {
+    const res = await admin(`/api/approvals/thread-choice/${kept.choiceId}`, { choice: "steer" });
+    assert.equal(res.status, 200, "the HTTP contract is unchanged");
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.accepted, false);
+    assert.equal(body.cancelled, false);
+    assert.equal(body.outcome, "other-author");
+    assert.equal(body.stillQueued, true);
+    assert.match(body.reason, /belongs to another person/);
+    assert.equal(kept.active.controller.signal.aborted, false, "the other person's run is not interrupted");
+    assert.equal(runQueue.isQueued(kept.key, kept.queued.runId), true, "the message is still queued");
+    assert.ok(busyThreadChoices.get(kept.choiceId), "the card can still be answered");
+    const events = readEvents({ limit: 50 }).filter((e) => e.approvalId === kept.choiceId);
+    assert.equal(events.some((e) => e.event === "approval_resolved_by_admin"), false, "a kept steer is not a resolution");
+    const notApplied = events.find((e) => e.event === "approval_not_applied_by_admin");
+    assert.equal(notApplied?.outcome, "other-author");
+    assert.equal(notApplied?.stillQueued, true);
+
+    const cancel = await admin(`/api/approvals/thread-choice/${kept.choiceId}`, { choice: "cancel" });
+    const cancelled = await cancel.json();
+    assert.equal(cancelled.accepted, true);
+    assert.equal(cancelled.outcome, "cancelled");
+    assert.equal(cancelled.stillQueued, false);
+    assert.equal(readEvents({ limit: 50 }).find((e) => e.event === "approval_resolved_by_admin" && e.approvalId === kept.choiceId)?.outcome, "cancelled");
+  } finally {
+    await kept.cleanup();
   }
 });
 

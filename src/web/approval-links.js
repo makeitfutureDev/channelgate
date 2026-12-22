@@ -251,6 +251,22 @@ export function buildApprovalLinks({ baseUrl, id, kind = "approval", requester =
   return links;
 }
 
+// A fresh token for the SAME choice a spent link carried, for the same person and expiring when the
+// spent one would have: used when that choice was refused while its message is still waiting (a
+// Steer kept queued behind another person's run), so the person can try again from the page without
+// the spent link ever working twice. The bare token, not a URL: the page posts it to a relative
+// action. "" when the link has (nearly) expired or cannot be signed or recorded — never a replayable one.
+export function reissueApprovalLinkToken({ id, kind, action, scope = "", requester = "", expiresAt, now = Date.now(), secret = "" } = {}) {
+  if (!id || !(Number(expiresAt) - now > 1_000)) return "";
+  try {
+    const minted = mintApprovalLinkToken({ id, kind, action, scope: scope || "", expiresAt: Number(expiresAt), secret });
+    recordApprovalLinkToken({ nonce: minted.nonce, approvalId: String(id), kind, action, scope: scope || "", requester: String(requester || ""), expiresAt: Number(expiresAt) });
+    return minted.token;
+  } catch {
+    return "";
+  }
+}
+
 // The card link rung's links (src/platforms/ui-plan.ts): one per (action, record), minted for the
 // ONE person who may take that decision and recorded in the same single-use ledger, under the
 // record's own id so a decision retires its siblings. `choices` is [{ action, label }]. A choice

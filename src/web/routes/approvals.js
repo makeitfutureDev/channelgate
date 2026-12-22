@@ -20,7 +20,7 @@
 // value, a command or a token.
 import { Router } from "express";
 import { applyApprovalDecision, approvalScopesFor, APPROVAL_SCOPES, listPendingApprovals, lookupApproval } from "../../gateway/approvals.ts";
-import { applyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES, isQueuedMessageChoice } from "../../platforms/queue-choice.ts";
+import { applyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES, isQueuedMessageChoice, threadChoiceKeptWaiting } from "../../platforms/queue-choice.ts";
 import { getChannelsIndex, getUsers } from "../../config/store.js";
 import { logEvent } from "../../util/logger.js";
 
@@ -179,7 +179,10 @@ export function createApprovalsRouter({ slack } = {}) {
         decidedBy: ADMIN_PRINCIPAL,
       });
       if (result?.expired) return res.status(404).json({ ok: false, error: "this choice has already been used, stopped, or expired" });
-      await logEvent("approval_resolved_by_admin", {
+      // Only a choice that was taken is a resolution; one the shared decision refused (the message
+      // kept waiting, or was no longer waiting) is audited as what it was.
+      const stillQueued = threadChoiceKeptWaiting(result);
+      await logEvent(result?.accepted ? "approval_resolved_by_admin" : "approval_not_applied_by_admin", {
         channel,
         author: record.authorId || record.event?.user || "",
         slug: record.slug || "",
@@ -187,8 +190,11 @@ export function createApprovalsRouter({ slack } = {}) {
         principal: ADMIN_PRINCIPAL,
         decision: choice,
         kind: BUSY_THREAD_CHOICE_KIND,
+        outcome: String(result?.outcome || ""),
+        ...(result?.accepted ? {} : { stillQueued }),
       });
-      res.json({ ok: true, id, choice, resolvedBy: ADMIN_PRINCIPAL, accepted: Boolean(result?.accepted), cancelled: Boolean(result?.cancelled) });
+      res.json({ ok: true, id, choice, resolvedBy: ADMIN_PRINCIPAL, accepted: Boolean(result?.accepted), cancelled: Boolean(result?.cancelled),
+        outcome: String(result?.outcome || ""), stillQueued, ...(result?.accepted || !result?.text ? {} : { reason: String(result.text) }) });
     } catch (e) {
       next(e);
     }

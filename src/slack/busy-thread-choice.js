@@ -244,9 +244,13 @@ export async function handleBusyThreadChoice({ ack, body, action, client, respon
   return { ok: false, reason: "expired" };
 }
 
+// `final`, `outcome` and `text` are the shared answer's own: a caller that is not the card itself (a
+// signed link, the admin API) tells "kept waiting" (not final) from "no longer waiting" (final,
+// `not-queued`) by them, and words the result with the answer's sentence.
 const queueChoiceSummary = (answer, choice) => {
   const taken = queueChoiceTaken(answer);
-  return { ok: taken, choice, accepted: taken, cancelled: answer.outcome === "cancelled", ...(answer.denied ? { reason: "denied" } : {}) };
+  return { ok: taken, choice, accepted: taken, cancelled: answer.outcome === "cancelled", final: answer.final === true,
+    outcome: String(answer.outcome || ""), text: String(answer.text || ""), ...(answer.denied ? { reason: "denied" } : {}) };
 };
 
 // A claimed choice, applied for the admin approvals API and the signed thread_choice links (through

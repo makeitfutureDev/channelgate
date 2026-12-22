@@ -417,7 +417,17 @@ export interface ThreadChoiceApplication {
   decidedBy?: string;
 }
 // `expired`: the record was not a queued message's (isQueuedMessageChoice), so nothing was decided.
-export type ThreadChoiceApplier = (args: ThreadChoiceApplication) => Promise<{ ok: boolean; choice: string; accepted?: boolean; cancelled?: boolean; expired?: boolean }>;
+// `final`, `outcome` and `text` are the shared answer's (QueueChoiceAnswer): a choice that was not
+// taken (`accepted` false) either kept the message waiting (`final` false: the other choices and the
+// card's buttons still work) or found it no longer waiting (`final` true, outcome `not-queued`).
+export interface ThreadChoiceResult {
+  ok: boolean; choice: string; accepted?: boolean; cancelled?: boolean; expired?: boolean;
+  final?: boolean; outcome?: string; text?: string; reason?: string;
+}
+export type ThreadChoiceApplier = (args: ThreadChoiceApplication) => Promise<ThreadChoiceResult>;
+/** A choice that was not taken and left the message waiting: its other choices still apply. */
+export const threadChoiceKeptWaiting = (result: ThreadChoiceResult | null | undefined): boolean =>
+  Boolean(result && !result.expired && !result.accepted && result.final === false);
 const appliers: { current: ThreadChoiceApplier | null } = { current: null };
 export function setThreadChoiceApplier(apply: ThreadChoiceApplier | null): void { appliers.current = apply; }
 export async function applyThreadChoice(args: ThreadChoiceApplication) {
