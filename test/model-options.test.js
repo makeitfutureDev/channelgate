@@ -11,7 +11,7 @@ test("Slack offers a short Claude list with exact versioned IDs", () => {
   const claudeValues = modelOptionsForEngine("claude").map(({ value }) => value);
   const codexValues = modelOptionsForEngine("codex").map(({ value }) => value);
 
-  assert.deepEqual(claudeValues, ["__default__", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+  assert.deepEqual(claudeValues, ["__default__", "claude-opus-5-6", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5"]);
   assert.ok(codexValues.includes("gpt-6.3-astra"));
   // Retired models (engines/retired-models.ts) are never offered.
   assert.ok(!codexValues.includes("gpt-6.2-astra"));
@@ -33,6 +33,7 @@ test("admin UI consumes server model manifests and keeps exact versions as its o
   assert.match(source, /m\.models \|\| \[\]/);
   assert.match(source, /MODEL_EFFORT_OPTIONS/);
   assert.match(source, /current && modelMatchesEngine\(current, eng\).*options\.push\(\[current, current\]\)/);
+  assert.match(claudeList, /\["claude-opus-5-6", "Opus 5\.6"\]/);
   assert.match(claudeList, /\["claude-opus-5-5", "Opus 5\.5"\]/);
   assert.match(claudeList, /\["claude-fable-5-2", "Fable 5\.2"\]/);
   assert.match(claudeList, /\["claude-sonnet-5-5", "Sonnet 5\.5"\]/);
