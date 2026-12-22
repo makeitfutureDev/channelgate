@@ -349,6 +349,8 @@ export const GATEWAY_TOOL_NAMES = [
   "post_table",
   "post_chart",
   "compose_reply",
+  // Read-only API job lookup by a verified person, with live source visibility checks.
+  "get_run_status",
   "conversation_history",
   "conversation_download_file",
   // ── Code channels and thread forks (src/mcp/tools/code-channels.js, code-spaces.ts, thread-forks.js).

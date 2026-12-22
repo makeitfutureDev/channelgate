@@ -44,10 +44,11 @@ function callersOf(place: ListingPlace): [Caller, Record<string, unknown>][] {
 // ask_questions where Google Chat's fixture thread does not); an SSH session never gets
 // ask_questions, so Teams's is one tool shorter. An SSH session was offered my_conversations on
 // 2026-12-07 (owner decision: what the developer types there is their own request): +1 per SSH caller.
+// One additional read-only tool for API job inspection in a chat turn.
 const BUDGET: Record<string, Record<Caller, number>> = {
-  slack: { admin: 50, manager: 46, member: 46, "member, own DM": 46, "SSH admin": 41, "SSH manager": 37, "SSH member": 37, "agent message": 12, "memory review": 1 },
-  msteams: { admin: 42, manager: 38, member: 38, "member, own DM": 38, "SSH admin": 33, "SSH manager": 29, "SSH member": 29, "agent message": 5, "memory review": 1 },
-  googlechat: { admin: 42, manager: 38, member: 38, "member, own DM": 38, "SSH admin": 34, "SSH manager": 30, "SSH member": 30, "agent message": 5, "memory review": 1 },
+  slack: { admin: 51, manager: 47, member: 47, "member, own DM": 47, "SSH admin": 41, "SSH manager": 37, "SSH member": 37, "agent message": 12, "memory review": 1 },
+  msteams: { admin: 43, manager: 39, member: 39, "member, own DM": 39, "SSH admin": 33, "SSH manager": 29, "SSH member": 29, "agent message": 5, "memory review": 1 },
+  googlechat: { admin: 43, manager: 39, member: 39, "member, own DM": 39, "SSH admin": 34, "SSH manager": 30, "SSH member": 30, "agent message": 5, "memory review": 1 },
 };
 
 test("each caller kind on each chat system is offered exactly its budgeted number of gateway tools", async () => {

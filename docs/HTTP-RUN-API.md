@@ -59,6 +59,23 @@ the turn last, before anything is provisioned, spawned or billed. An admission r
 lock, spending limit, product license) completes the job with `taskStatus: "blocked"` and the
 reason in `outcome`, and nothing ran (see Task outcome below).
 
+## Check one job from chat
+
+Give the agent the exact `jobId` from POST. It calls `get_run_status` internally, including
+when a container receives `403 gateway-self` for direct HTTP requests. The lookup covers
+the gateway's API response store (normally seven days). An organization admin can look
+across conversations, subject to the destination policy. Other callers can inspect jobs
+from their own tokens in the current conversation. Direct messages require the owner
+asking inside that DM. Only a person's foreground chat turn can use the tool.
+
+- `detail: "status"` (default) reports execution, task and delivery states, timestamps,
+  platform, conversation ID and the attached thread reference when present.
+- `result` adds the stored answer (8,000 characters), summary and error (1,000 each).
+- `conversation` also returns the original request (4,000 characters).
+- `thread` requests up to 12 messages (1,200 characters each) from that job's chat thread.
+  The conversation service checks the requester's linked account on the destination chat system.
+  Headless jobs have no attached thread. Use `conversation` for their exchange.
+
 ## Task outcome and success criteria
 
 `status` says whether the **engine** finished (`completed`, `failed`, `interrupted`, `stopped`).

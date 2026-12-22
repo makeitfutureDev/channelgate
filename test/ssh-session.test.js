@@ -301,7 +301,7 @@ test("the ssh toolset is the control plane minus the thread-bound tools; ssh_ses
   const full = await names("full");
   const ssh = await names(SSH_TOOLSET);
   const review = await names("memory-review");
-  const threadBound = ["call_user", "run_in_background", "run_agent_in_background", "report_progress", "request_approval", "permission_prompt",
+  const threadBound = ["get_run_status", "call_user", "run_in_background", "run_agent_in_background", "report_progress", "request_approval", "permission_prompt",
     // A change of a setting is for the person whose turn it is: a session over SSH is in no thread.
     // (`list_settings` stays, reading only the conversation's approved harnesses, below.)
     "change_setting"];

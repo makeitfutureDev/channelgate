@@ -11,6 +11,22 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Read an HTTP API job from chat (2026-12-22)
+
+- [x] `node --test test/api-run-status-tool.test.js` covers the real MCP client and
+  server with persisted jobs, separate engine and task outcomes, request and result
+  selection, thread authorization, hidden jobs, revocation and untrusted origins.
+- [ ] Live on Claude and Codex separately, in two private test channels on one gateway.
+  Have the admin test account create a token in A and submit a visible run asking
+  "Reply with RUN-CHECK-42". Keep the job ID and the final GET response. In B, as
+  the same admin, ask "Check API job <id>. Give me just its status and delivery."
+  Then ask "What were its request, answer and thread messages?" Compare with GET and
+  the thread in A. Pass if the first response omits content, the second has the
+  marker and the correct thread, and there is still just one execution. Repeat with
+  hidden visibility and expect an exchange and no thread. As a different ordinary
+  member in B ask for both IDs and a missing ID. All three must give the same
+  unavailable response with no job data. Revoke the fixture token.
+
 ## Activity → Settings → Voice calls renders after a reload, whatever answers first (0.7.3, 2026-12-21)
 
 The dashboard kit's re-render read a form's inline style as `form.style`; a form's named controls
