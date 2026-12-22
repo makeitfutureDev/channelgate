@@ -5,6 +5,9 @@
 - Added: Claude Opus 5.6 is selectable in ChannelGate's Claude model pickers, with Anthropic's
   standard rates for usage estimates.
 
+- Added: Claude Sonnet 5.6 is selectable in ChannelGate's Claude model pickers, with Anthropic's
+  standard rates for usage estimates.
+
 - Added: the gateway can be configured without opening the admin dashboard. `npm run settings`
   on the gateway machine reads, plans and applies settings (`status`, `schema`, `get`, `export`,
   `plan`, `apply`, `set`, `unset`), on a running gateway and on an install that has never

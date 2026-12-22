@@ -71,7 +71,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
 - `src/config/` — `paths.js` (every location; env `CHANNELGATE_DIR`, `CHANNELGATE_DB`,
   `CG_WORKSPACE_DIR`; the pre-rename `CLAUDE_GATEWAY_*` names still resolve with a one-time
   warning), `settings.js` (UI-managed settings, getters, engine enablement, the runtime-change
-  policy), `gateway-settings.ts` (the settings.json field table: one declaration per key — type,
+  policy, and model-specific Claude rates for external usage estimates), `gateway-settings.ts`
+  (the settings.json field table: one declaration per key — type,
   literal default, environment variable, secret kind, writer, authority, Enterprise feature, when
   a change applies, admin section; a new gateway setting is declared there first, and
   `test/gateway-settings-table.test.ts` fails on a key without an entry. `GET /api/settings`
@@ -592,7 +593,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `scripts/guard-rail-baseline.json` (see Guard rails), which only shrinks as each moves into a
   `<module>-store.ts` beside it.
 - `src/engines/` — engines. `adapters.js` holds the validated manifests (`claude`, `codex`
-  and their account variants, `qwen`); `registry.js` derives ids, the fallback graph (claude ↔ codex only) and the
+  and their account variants, `qwen`). The Claude manifest supplies versioned fallback model
+  choices to the settings layer. Keep the offline admin fallback in `public/app.js` aligned.
+  `registry.js` derives ids, the fallback graph (claude ↔ codex only) and the
   optional `credentialState()` fingerprint the orchestrator only ever COMPARES; `contract.js`
   enforces the required facts (cli, session identity, MCP transport, settings/meta keys,
   instruction file + skills dir, models/efforts, context window, resume command) and methods

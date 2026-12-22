@@ -192,6 +192,14 @@
        {
         "text": {
          "type": "plain_text",
+         "text": "Opus 5.6",
+         "emoji": true
+        },
+        "value": "claude-opus-5-6"
+       },
+       {
+        "text": {
+         "type": "plain_text",
          "text": "Opus 5.5",
          "emoji": true
         },
@@ -204,6 +212,14 @@
          "emoji": true
         },
         "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.6",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-6"
        },
        {
         "text": {
@@ -876,6 +892,14 @@
        {
         "text": {
          "type": "plain_text",
+         "text": "Opus 5.6",
+         "emoji": true
+        },
+        "value": "claude-opus-5-6"
+       },
+       {
+        "text": {
+         "type": "plain_text",
          "text": "Opus 5.5",
          "emoji": true
         },
@@ -888,6 +912,14 @@
          "emoji": true
         },
         "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.6",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-6"
        },
        {
         "text": {
@@ -1343,6 +1375,14 @@
        {
         "text": {
          "type": "plain_text",
+         "text": "Opus 5.6",
+         "emoji": true
+        },
+        "value": "claude-opus-5-6"
+       },
+       {
+        "text": {
+         "type": "plain_text",
          "text": "Opus 5.5",
          "emoji": true
         },
@@ -1355,6 +1395,14 @@
          "emoji": true
         },
         "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.6",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-6"
        },
        {
         "text": {
@@ -5779,6 +5827,14 @@
        {
         "text": {
          "type": "plain_text",
+         "text": "Opus 5.6",
+         "emoji": true
+        },
+        "value": "claude-opus-5-6"
+       },
+       {
+        "text": {
+         "type": "plain_text",
          "text": "Opus 5.5",
          "emoji": true
         },
@@ -5791,6 +5847,14 @@
          "emoji": true
         },
         "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.6",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-6"
        },
        {
         "text": {
@@ -5955,6 +6019,14 @@
        {
         "text": {
          "type": "plain_text",
+         "text": "Opus 5.6",
+         "emoji": true
+        },
+        "value": "claude-opus-5-6"
+       },
+       {
+        "text": {
+         "type": "plain_text",
          "text": "Opus 5.5",
          "emoji": true
         },
@@ -5967,6 +6039,14 @@
          "emoji": true
         },
         "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.6",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-6"
        },
        {
         "text": {
@@ -6443,6 +6523,14 @@
        {
         "text": {
          "type": "plain_text",
+         "text": "Opus 5.6",
+         "emoji": true
+        },
+        "value": "claude-opus-5-6"
+       },
+       {
+        "text": {
+         "type": "plain_text",
          "text": "Opus 5.5",
          "emoji": true
         },
@@ -6455,6 +6543,14 @@
          "emoji": true
         },
         "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.6",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-6"
        },
        {
         "text": {
@@ -6627,6 +6723,14 @@
        {
         "text": {
          "type": "plain_text",
+         "text": "Opus 5.6",
+         "emoji": true
+        },
+        "value": "claude-opus-5-6"
+       },
+       {
+        "text": {
+         "type": "plain_text",
          "text": "Opus 5.5",
          "emoji": true
         },
@@ -6639,6 +6743,14 @@
          "emoji": true
         },
         "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.6",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-6"
        },
        {
         "text": {

@@ -23,6 +23,19 @@
   new unpinned threads on Codex. In the admin dashboard, open a disposable conversation's
   Claude Runtime model list and verify the Opus 5.6 option.
 
+## Claude Sonnet 5.6 (2026-12-22)
+
+- [ ] `MODEL-SONNET56-01` (Claude and Codex starting harnesses). In the candidate's disposable
+  Claude-default and Codex-default Slack QA conversations, verify the channel image runs Claude
+  Code 2.1.354 or later and both conversations can select an entitled first-party Claude license.
+  In a fresh thread in each, use `/model` → Just this thread → Claude → Sonnet 5.6 → Low.
+  Confirm Sonnet 5.5 is also listed. Ask “Reply with exactly CG_SONNET56_OK”, then
+  “Reply with exactly CG_SONNET56_RESUME_OK” in the same thread. Pass when both exact replies
+  come from `claude-sonnet-5-6` in the same Claude session, the admin Runtime picker lists
+  Sonnet 5.6, and a fresh unpinned thread in the Codex-default conversation still runs Codex.
+- Automated: verify the exact picker ID and standard input, output and both cache-write rates
+  alongside historical Sonnet rates (`test/model-options.test.js`, `test/external-usage.test.js`).
+
 ## The gateway is configured from a file, a terminal command or a conversation (0.7.3, 2026-12-22)
 
 Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3). The gateway's own settings get three more
