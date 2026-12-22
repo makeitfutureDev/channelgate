@@ -1,5 +1,20 @@
 # ChannelGate — Features
 
+## Inspect an HTTP API job from chat (2026-12-22)
+
+Ask the agent for the status of a specific `jobId` on this gateway. The read-only
+`get_run_status` tool uses the same live job and restart checkpoint as the run API.
+It separates engine status, task outcome and delivery. A request for the result adds
+the answer, summary and error. A request for the conversation also includes the
+original request, even for headless jobs. The tool bounds text and marks cuts.
+
+A verified person can inspect their own token's jobs here. Organization admins can
+also look up a job across conversations on the same gateway, subject to the target
+access policy. A direct message is available only to its owner in that DM. The tool
+accepts one job ID in a foreground chat turn. It takes all destination coordinates
+from that job. Reading the attached chat thread requires separate chat access.
+This version attaches live threads to Slack runs. The requester must be a current member of the destination channel.
+
 ## Retired models (0.7.0 hotfix, 2026-12-20)
 
 The gateway no longer offers older models that a current model of the same family replaces at

@@ -167,6 +167,8 @@ export const GATEWAY_TOOL_NAMES = [
   "slack_compose_reply",
   "slack_channel_history",
   "slack_thread_replies",
+  // Read-only API job lookup by a verified person, with live source visibility checks.
+  "get_run_status",
   "conversation_history",
   "conversation_download_file",
   "slack_download_file",

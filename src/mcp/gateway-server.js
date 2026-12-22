@@ -26,6 +26,7 @@ import { API_PRINCIPAL, canManage, isApiPrincipal, isAgentPrincipal, isAuthorize
 import { getEngine as getDefaultEngine } from "../config/settings.js";
 import { gatewayRoot } from "../config/paths.js";
 import { verifyGatewayCapability } from "../gateway/mcp-capability.js";
+import { registerRunStatus } from "./tools/run-status.ts";
 import { register as registerSchedules } from "./tools/schedules.js";
 import { register as registerBackground, registerPermissionPrompt } from "./tools/background.js";
 import { register as registerChannelAdmin, registerMemoryTool, registerMemoryReadTools } from "./tools/channel-admin.js";
@@ -647,6 +648,7 @@ export function createGatewayMcpServer(ctx) {
   if (ctx.toolset === "full" || ctx.toolset === SSH_TOOLSET) {
     registerWorkspaceRead(server, ctx);
     registerSchedules(server, ctx);
+    if (ctx.toolset === "full") registerRunStatus(server, ctx);
     if (ctx.toolset === "full") { registerBackground(server, ctx); registerIncomingCallTool(server, ctx); }
     registerChannelAdmin(server, ctx);
     registerEgressHosts(server, ctx);

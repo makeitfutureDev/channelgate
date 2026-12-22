@@ -182,6 +182,7 @@ invite the bot. See `references/messages.md`.
 | Send a file into this thread because they asked for it ("share it here", "attach it", "send the PDF") | `references/writing-replies.md` | `gateway` → `slack_share_file` (any file type in the working folder, ≤ 25 MB, posted by the bot) |
 | @-mention / ping someone                       | `references/mentions.md`          | (write `@Name`) |
 | Post to another channel / DM, schedule a send, react | `references/messages.md`    | chosen Composio account (`mcp__composio-agent__*` / `mcp__composio-user__*`) |
+| Check an HTTP API job by ID, its result or attached thread | `references/administration.md` | `gateway` → `get_run_status` (same gateway, read-only) |
 | Set a reminder or schedule a task (once/recurring) | `references/reminders.md`     | `gateway` → `create_schedule`, `list_schedules`, `delete_schedule` |
 | Show a trend / comparison / composition as a chart | `references/charts.md`        | `gateway` → `slack_post_chart` (native line/bar/area/pie) |
 | Put a chart, table, cards, link buttons or a collapsible details panel INSIDE the final answer | `references/composed-replies.md` | `gateway` → `slack_compose_reply` (Block Kit under the answer text, above the footer) |
