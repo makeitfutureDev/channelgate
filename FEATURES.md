@@ -18948,7 +18948,18 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   on subsequent cards immediately. Native buttons and existing link expiry remain unchanged;
   membership grants no additional permissions. Surfaces without native buttons retain their links.
   Every link decision logs `approval_resolved_by_link` (ids, decision, scope — never a value).
-  → TEST-PLAN: Modes & approvals.
+  A queued message's link (Steer, Merge, Cancel) the shared queue decision does not take is not a
+  decision: while the message still waits (Steer behind another person's run, a session being
+  cleared, a run that changed, Merge with nothing to merge into) the page says "Not applied" with
+  the decision's own sentence, that the message is still queued and that its other links and the
+  thread's buttons still work; no other link is retired, the attempt logs
+  `approval_not_applied_by_link` (`outcome`, `stillQueued: true`), and the spent link is replaced
+  on the page by a fresh single-use one for the same choice that expires when it would have. When
+  the message was no longer waiting (started, cancelled or merged meanwhile) the page says
+  "Nothing changed", its links are retired and the row says `stillQueued: false`. The admin
+  approvals API answers such a choice `accepted: false` with `outcome`, `stillQueued` and
+  `reason`, and logs `approval_not_applied_by_admin`.
+  → TEST-PLAN: Modes & approvals; A queued message's link that was not applied says so.
 - Admin-only dangerous permissions (admin author **and** adminMode channel); non-admins run the
   folder allowlist. → TEST-PLAN: Security (dangerous perms).
 - **Retired 2026-09-03 (Linux + containers only):** the deny lists and the allowlisted domain set,
