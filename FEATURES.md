@@ -65,6 +65,11 @@ admin dashboard's alone.
   and Codex alike on every chat system. Listed for organization admins only.
   - `list` (optional `section`, `query`): every setting with its value, what a value looks like
     and when a change applies. A secret is only set or not set.
+    A listing that shows a setting the tool does not change ends with what to tell the person:
+    that the agent cannot change it, an organization admin included, and the two ways it is
+    changed (an agent that reads the mark never calls `change` with such a key, so it never
+    meets the refusal's own sentence; first live run, 2026-12-22). A `query` that finds nothing
+    says that it matches text inside a key.
   - `change` takes `settings`, an object of key → value, up to 40 keys: **many settings in one
     call, behind ONE durable approval card** that an organization admin approves. The card
     lists every setting the call names: a change as from → to, and one that already has the
