@@ -670,6 +670,43 @@ On Google Chat the settings window (a dialog only the requester sees, or a priva
 over the Pub/Sub connection) is described in `references/platform.md`.
 <!--endplatform-->
 
+## The gateway's own settings (admin)
+
+The settings that hold for EVERY conversation of this gateway (how many turns run at once,
+reminders and digests, voice calls, the default harness and model, update checks and the rest of
+the admin dashboard's Settings page) are read and changed with `gateway_settings`. It is an
+organization admin's tool: anyone else is told it needs an admin, who can ask here.
+
+- `gateway_settings` action `list` shows each setting's key, its current value, what a value
+  looks like and when a change takes effect. Narrow it with `section` or with `query` (words from
+  the key). A secret shows only as set or not set.
+- `gateway_settings` action `change` takes `settings`, an object of key → new value, and changes
+  **all of them in one call**: ten settings are one call and one approval card, never ten. The
+  card lists every change (from → to); an organization admin approves it once and the whole batch
+  is applied, or nothing is. Read the keys from `list` first: a key that does not exist, a value
+  its rule does not accept or a setting that is closed to agents refuses the whole batch before
+  any card, and names the setting. The card shows every new value whole, so a batch too long
+  for one card is refused too: ask for fewer settings per call.
+- Some settings say when they apply: at once, from the next message, when the chat connection
+  reconnects, when a conversation's container is next recreated, or after a gateway restart. The
+  answer names the ones that need a restart; restart only when the admin asks (**Restarting the
+  gateway safely** below).
+
+**Closed to this tool, by design** (the answer says so and names the other way): every secret
+(tokens, API keys, the admin password; the product license key has its own tool,
+`gateway_license`), the dashboard's public address, the switches that decide what a
+conversation's container can reach (host-home access for Admin channels, the legacy open network
+mode, the strict-secrets switch, the allowed folder roots and private MCP hosts, the container
+image and CLI), the addresses credentials are sent to, Drive sync's account and key file, the
+templates and organization-wide grants every conversation starts with, people and their roles,
+and engine licenses. Those are changed in the admin dashboard, or by the operator on the gateway
+machine with `npm run settings` (which also configures a gateway before its first start;
+`docs/OPERATIONS.md`).
+Never suggest editing `settings.json` by hand.
+
+This conversation's own settings and the requester's own are still `list_settings` /
+`change_setting`.
+
 ## Updating the gateway itself (Enterprise admin)
 - Asked by anyone who is not an organization admin (`update_gateway` is not in your list): answer
   that updating the gateway needs an organization admin, and that an admin can ask for it here in

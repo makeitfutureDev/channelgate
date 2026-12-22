@@ -996,8 +996,8 @@ export const LISTED_FOR_REQUESTER = "Only tools this requester may use are liste
  * test/gateway-tool-audience.test.ts. Added only after the requester's rank is read, at `initialize`
  * (createGatewayMcpServer), and never to an admin.
  */
-export const ADMIN_ONLY_FOR_REQUESTER = "For this requester, restarting or updating the gateway, setting or clearing the product license key "
-  + "and changing the gateway-usage manual are organization-admin actions: asked for one, answer that it needs an organization admin "
+export const ADMIN_ONLY_FOR_REQUESTER = "For this requester, restarting or updating the gateway, setting or clearing the product license key, "
+  + "changing the gateway's own settings and changing the gateway-usage manual are organization-admin actions: asked for one, answer that it needs an organization admin "
   + "and that an admin can ask for it here in this conversation; call nothing, and suggest no shell, systemctl or host command.";
 
 /** The closing sentence of the server instructions while the retired-name table holds a name (./tool-names.ts). */

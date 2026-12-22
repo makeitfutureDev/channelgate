@@ -1,5 +1,105 @@
 # ChannelGate — Features
 
+## The gateway is configured from a file, a terminal command or a conversation (0.7.3, 2026-12-22)
+
+Until now the gateway's own settings had one door, the admin dashboard's Settings page: a person
+signed in and clicked. An install could not be configured before its first start except by
+hand-editing `settings.json` (no validation, no audit, no after-save steps), and an agent
+deploying an instance for someone could not set it up at all. Owner decision 2026-12-22: the
+settings are reachable from a file, from a terminal and from a conversation, and a conversation
+changes many settings at once. This replaces the earlier rule that gateway-wide settings are the
+admin dashboard's alone.
+
+- **One reading of a save.** The body of `PUT /api/settings` became two functions every door
+  calls, `planSettingsSave` (reads and validates, stores nothing) and `commitSettingsSave`
+  (stores, audits, runs the after-save steps), in `src/web/routes/settings.js`. Every save now
+  writes a `gateway_settings_changed` event naming the keys that moved, who and through which
+  door (`source`: `admin-ui`, `terminal`, `terminal-offline`, `agent-tool`), never a value. The
+  dashboard's save was not audited as one event before.
+- **The setup document** (`src/gateway/gateway-setup.ts`): JSON with four optional sections.
+  `settings` holds any key the Settings page writes plus the three no screen writes (`bindHost`,
+  `fsRoot`, `updateChecks`); `admins` and `users` are chat account ids to make organization
+  admins or approved users (the Users page's own write and events; a document only adds people);
+  `engineLicenses` are provider licenses matched by kind and name, created or updated and checked
+  against the provider as on the Engine licenses page, with `"default": true` making one the
+  gateway's first license. Subscription sign-ins are not in it (a person completes those).
+  - It is stricter than the dashboard: a key that does not exist (answered with the nearest real
+    key), a key the gateway keeps for itself, and a value the setting's rule does not accept are
+    refused by name, and then nothing of the document is applied.
+  - `planSetup` says what would change and stores nothing; `applySetup` applies. A plain setting
+    is shown from → to; a secret only as set, replaced or removed. `null` removes a stored
+    secret. Applying the same document again changes nothing (the admin password is compared
+    with the stored hash, so re-applying signs nobody out).
+  - One `gateway_setup_applied` event per apply: keys, account ids and license ids, the door,
+    whether a gateway was running, and for the agent door who asked. No value.
+  - A step that fails after an earlier one was stored is reported as applied in part, with what
+    was applied.
+- **Secrets by reference** (`src/gateway/gateway-setup-secrets.ts`): a secret's value in a
+  document is `{ "fromEnv": "NAME" }` or `{ "fromFile": "path" }`, resolved by the command on the
+  gateway machine, so the document itself holds no credential. `--secrets-stdin` reads
+  `NAME=value` lines, for values piped over SSH. A literal secret in a document is accepted with
+  a warning that names where it is; a literal secret on the command line is refused. `export`
+  writes references. No command, plan, result or event carries a secret.
+- **`npm run settings`** (`scripts/settings.ts`): `status`, `schema`, `get`, `export`, `plan`,
+  `apply`, `set key=value…`, `unset <secret>…`, with `--json`. Exit codes 0 done, 1 refused,
+  2 usage, 3 applied in part. It reaches the gateway in one of two ways:
+  - **Running:** over the daemon's settings socket
+    (`<runtime root>/config/settings/control.sock`, directory 0700, socket 0600;
+    `src/gateway/settings-socket.ts`, started at boot beside the terminal-attach socket). One
+    JSON request line, one reply; applies are run one at a time; the after-save steps run
+    (Slack reconnects with new tokens). Authority is the file system: whoever can open the
+    socket is the service account. The actor recorded is `operator:terminal`.
+  - **Not running:** the command writes the runtime root itself (root 0700, `settings.json`
+    0600) while holding the gateway's own start lock, with the same validation and events; the
+    after-save steps are left to the next start. A gateway that runs without the socket (an
+    older build) is refused and nothing is written.
+  - `status` lists what a gateway still lacks before people can use it: a chat connection, an
+    organization admin, a dashboard password. It does not check that an engine is signed in.
+- **The agent's `gateway_settings` tool** (`src/mcp/tools/gateway-settings.ts`), for Claude Code
+  and Codex alike on every chat system. Listed for organization admins only.
+  - `list` (optional `section`, `query`): every setting with its value, what a value looks like
+    and when a change applies. A secret is only set or not set.
+  - `change` takes `settings`, an object of key → value, up to 40 keys: **many settings in one
+    call, behind ONE durable approval card** that lists every change (from → to) and that an
+    organization admin approves. Each new value is on the card whole (a line break inside a
+    value stays an escape, so a value cannot forge a line), and a batch whose card would pass
+    2,600 characters is refused before a card is posted, so nothing an admin cannot read is ever
+    approved. Nothing changes before the click; the click applies the whole
+    batch through the same reading as the dashboard. A batch that would be refused (unknown key,
+    wrong value, closed key, nothing to change) posts no card and names the setting. Only a turn
+    a person started and is watching may ask; a schedule or background run is refused. The saved
+    call is judged again at the click: a requester who is no longer an admin, or a key closed
+    since, refuses it whole. Audited with the approving admin as actor and the requester named.
+  - **Closed to this door** (`TOOL_DOOR_CLOSED` and the rules beside it in `gateway-setup.ts`):
+    every secret; the settings that ask for a sign-in verified just now (`publicUrl`,
+    `adminPassword`); the three operator keys; what decides a
+    container's reach or what runs in it (`containerFullAccessHome`, `containerEgressMode`,
+    `containerEgressSecretsStrict`, `fsRoots`, `privateMcpHosts`, `containerCli`,
+    `containerImage`); who is trusted or where credentials are sent (`trustedBotApps`,
+    `platformUrl`, `composioMcpUrl`, `trustProxy`, `skillsPublishRepo`, a provider's base URL);
+    Drive sync's program, key file and impersonated account (`driveSyncRclonePath`,
+    `driveSyncKeyFile`, `driveSyncSubject`); what every conversation starts with or is granted
+    (`channelTemplate`, `dmTemplates`, `accessGrants`); people and engine licenses. Each refusal says why and names the dashboard and `npm run settings`. A test fails
+    when a secret, a recent-sign-in key or an operator key is open to the door.
+  - A requester who is not an admin is told, with the other admin-only gateway actions, that
+    changing the gateway's settings needs an organization admin who can ask here
+    (`ADMIN_ONLY_FOR_REQUESTER`).
+- **Not changed:** the dashboard's Settings page and its save behave as before (unknown keys in a
+  dashboard save are still ignored, as the page sends its whole form). Conversation, thread and
+  personal settings stay `list_settings` / `change_setting`. `src/ee/` is untouched: `licenseKey`
+  is stored through the settings save it always was.
+- **Limits.** A document cannot sign in a subscription or create the Slack app. After an offline
+  apply that sets no `adminPassword`, first boot generates none (the install is no longer
+  untouched), so the dashboard has no password login until one is set; `status` says so. The
+  document adds people and licenses and never removes them. For an agent in a ChannelGate
+  conversation to pipe a customer's tokens over SSH, those conversation secrets must be readable
+  to its process (a web-API-looking secret is a placeholder there by default), which is an
+  admin's choice per secret.
+- Operator guide: `docs/OPERATIONS.md` → *Configuring the gateway from a terminal or a file*;
+  agents: `gateway-usage` → `references/administration.md` → *The gateway's own settings*.
+
+→ TEST-PLAN: The gateway is configured from a file, a terminal command or a conversation (0.7.3, 2026-12-22).
+
 ## Browser sessions do not outlive a container restart (0.7.3, 2026-12-21)
 
 The image's `agent-browser` records each browser session's daemon (`<session>.pid`, `.sock`,
@@ -6802,8 +6902,9 @@ is the list its requester can use. No tool was renamed, merged or removed.
   a family it names stops being admin-only. The manual says the same in the overview's
   administration row and first in "Restarting the gateway safely" and "Updating the gateway
   itself" (`references/administration.md`), so a harness that sees only the first 247 characters
-  of the server instructions (Codex) finds it where it reads. Gateway-wide settings have no
-  gateway tool (they are the admin dashboard's), so they are not named.
+  of the server instructions (Codex) finds it where it reads. Gateway-wide settings had no
+  gateway tool then; since `gateway_settings` (2026-12-22) the sentence names them too (387
+  characters).
 - **The settings allow list is unchanged.** `GATEWAY_TOOL_NAMES` and the generated
   `.claude/settings.json` still name every tool: the file is per channel, not per person, and
   naming a tool a caller is not offered admits nothing.

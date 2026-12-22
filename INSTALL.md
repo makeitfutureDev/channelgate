@@ -240,6 +240,20 @@ Open <http://localhost:4747> → **Settings** tab → paste the three Slack toke
 (Alternatively, put `SLACK_BOT_TOKEN` / `SLACK_APP_TOKEN` / `SLACK_SIGNING_SECRET` in `.env` and
 restart — but the UI is easier, and UI settings override `.env`.)
 
+**Without opening the dashboard.** Every setting, the first organization admins and API-key
+engine licenses can be written from a terminal on this machine, before the first start or while
+the gateway runs, from one JSON document whose secrets are references to environment variables:
+
+```sh
+npm run settings -- plan setup.json                       # what it would change
+npm run settings -- apply setup.json --secrets-stdin      # NAME=value lines on standard input
+npm run settings -- status                                # what is still missing
+```
+
+This is how a script or an agent sets up an instance over SSH. The document's format, the secret
+references and the exit codes are in
+[the operations runbook](./docs/OPERATIONS.md#configuring-the-gateway-from-a-terminal-or-a-file).
+
 ### License key
 
 A fresh install serves **one conversation** (channel, DM, or group) per UTC month, with 500 AI
