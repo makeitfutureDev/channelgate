@@ -547,7 +547,13 @@ test("a busy-thread link confirmed after its message started changes nothing and
     assert.doesNotMatch(html, /Done|handed back|dropped/);
     assert.equal(q.queued.controller?.signal?.aborted ?? false, false, "the started work is untouched");
     assert.equal(runQueue.activeHandle(q.key), q.queued);
-    assert.equal((await fetch(steer, { method: "POST" })).status, 410, "a stale sibling link cannot affect started work");
+    const sibling = await fetch(steer, { method: "POST" });
+    assert.equal(sibling.status, 410, "a stale sibling link cannot affect started work");
+    // The sibling was never pressed: it was retired with the card. Its page must not claim only
+    // that it "was already used" (live, a queued message that starts retires its links the same way).
+    const siblingHtml = await sibling.text();
+    assert.match(siblingHtml, /no longer works/);
+    assert.match(siblingHtml, /already used, or its request has since been decided, started or cancelled/);
     const events = readEvents({ limit: 60 }).filter((e) => e.approvalId === q.choiceId);
     assert.equal(events.some((e) => e.event === "approval_resolved_by_link"), false);
     const notApplied = events.find((e) => e.event === "approval_not_applied_by_link");

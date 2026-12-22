@@ -15,7 +15,9 @@
   had changed. The page now says the choice was not applied and why, that the message is still
   queued and that the Cancel link and the buttons in the thread still work, and offers the same
   choice again; a link confirmed after the message already started says nothing changed. The
-  audit log and the admin approvals API record such a choice as not applied.
+  audit log and the admin approvals API record such a choice as not applied. A link that stopped
+  working without ever being pressed (its message started, or the request was decided another
+  way) no longer claims only that it "was already used".
 
 - Fixed: a message too long for one command-line argument (about 128 KB, for example a whole
   pasted document sent through the run API) failed with "couldn't start" on Claude Code and
