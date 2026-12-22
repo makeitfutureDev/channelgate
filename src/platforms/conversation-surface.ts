@@ -109,7 +109,7 @@ export interface ConversationSurface {
    *  real number. Without it the core refuses a channel-wide search on this chat system. */
   channelThreads?(client: SurfaceClient, userId: string, channelId: string, requested: { filter?: string; search?: string; pageSize?: number; bound?: number; threadKey?: string }): Promise<{ rows?: ConversationRow[]; unavailable?: boolean; total?: number; truncated?: boolean; beyond?: BeyondConversation[]; beyondTotal?: number }>;
   /** The most recent messages of one thread, oldest first. */
-  readThread(client: SurfaceClient, channelId: string, threadKey: string, options?: { limit?: number; botUserId?: string }): Promise<ThreadMessage[]>;
+  readThread(client: SurfaceClient, channelId: string, threadKey: string, options?: { limit?: number; botUserId?: string; requireNativeThread?: boolean }): Promise<ThreadMessage[]>;
   /** Markdown as one message in this chat system's own markup, its mention and broadcast markup
    *  defanged: the text a person or a model wrote never pings anyone. */
   format(markdown: string): string;

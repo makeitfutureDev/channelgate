@@ -124,3 +124,15 @@ Example arguments:
 - [Automation delivery](/docs/features/automation-delivery)
 - [Conditional monitoring](/docs/features/conditional-monitoring)
 - [Reminders and acknowledgments](/docs/features/reminders-and-acknowledgments)
+
+## get_run_status
+
+Give the agent the exact `job_id` returned as `jobId` by `POST /api/runs` on this gateway.
+The default `status` detail reports execution, task outcome and delivery separately.
+Choose `result` for the answer, `conversation` for the stored request and answer, or `thread`
+for up to 12 messages if the gateway can verify chat access and read the attached thread.
+Use `conversation` for headless jobs and direct-host sessions without a live chat connection.
+
+Only a person asking in chat can use this control. Token creators can check their own jobs
+in the current conversation. Organization admins can inspect other conversations subject
+to their access policy. Direct messages are limited to the owner asking within that DM.
