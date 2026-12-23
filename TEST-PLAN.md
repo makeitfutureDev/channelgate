@@ -24,10 +24,11 @@
      thread (no turn ran, clean or not).
   2. The member sends `@agent /clean summarize this channel` in a direct message with the agent.
      Pass: the same single refusal and no turn.
-  3. The admin sends `@agent /clean what tools do you have?`. Pass: the answer lists no gateway,
-     Composio or skill tools and its `run_config` event has `clean: true`.
+  3. The admin sends `@agent /clean what tools do you have?`. Pass: the answer names no gateway
+     or Composio tool as available and its `run_config` event has `clean: true`. Skills the answer
+     lists are not graded here (`TYPED-CMD-XPLAT-05` covers what a clean turn still lists).
   4. In that thread the member sends `@agent what tools do you have?`. Pass: it is answered, still
-     with no gateway, Composio or skill tools, and its `run_config` has `clean: true`. The member
+     with no gateway or Composio tool, and its `run_config` has `clean: true`. The member
      then sends `@agent /clean off`. Pass: "Only admins can use `/clean`." and the member's next
      message's `run_config` still has `clean: true`.
   5. The admin sends `@agent /clean off`, then `@agent what tools do you have?`. Pass: "✅ Clean
