@@ -35,7 +35,7 @@ const quiet = { error() {}, warn() {}, info() {}, log() {} };
 const PLATFORMS = ["msteams", "googlechat"] as const;
 
 /** One conversation of `platform` behind the real shared intake, with a recording connector. */
-function chat(platform: string, label: string) {
+function chat(platform: string, label: string, { isDM = false } = {}) {
   const name = `XPLAT${label}${platform.toUpperCase()}`;
   const rawConversationId = platform === "googlechat" ? `spaces/${name}` : `19:${name.toLowerCase()}@thread.tacv2`;
   const conversationId = platform === "googlechat" ? `gchat:${rawConversationId}` : `teams:${rawConversationId}`;
@@ -52,7 +52,7 @@ function chat(platform: string, label: string) {
   const ingest = createIngest({ connector, log: quiet, diagnoseRunError: () => null, queueMemoryReview: () => null,
     run: async (args: Row) => { runs.push(args); return { content: "an answer", engine: "claude" }; } });
   let count = 0;
-  const send = (text: string, { user = MEMBER, attachments = [] as Row[] } = {}) => ingest({ platform, rawConversationId, conversationId, threadKey, isDM: false, kind: "channel",
+  const send = (text: string, { user = MEMBER, attachments = [] as Row[] } = {}) => ingest({ platform, rawConversationId, conversationId, threadKey, isDM, kind: isDM ? "dm" : "channel",
     conversationName: name, userId: user, userName: user === ADMIN ? "Admin" : "Member", mentionsBot: true, trigger: "message", messageId: `${name}-${++count}`,
     text, attachments, mentions: [] });
   const slug = async () => String((await getChannelEntry(conversationId))?.slug || "");
@@ -66,11 +66,11 @@ const lane = (busy = false) => ({
   isClearing: () => false, beginClear: () => true, endClear() {},
 }) as unknown as SessionLane;
 /** One typed command through the registry, as `intake` hands it over. */
-async function viaMessage(intake: CommandIntake, at: { channelId: string; slug: string; sessionKey: string }, text: string, { withAttachments = false } = {}) {
+async function viaMessage(intake: CommandIntake, at: { channelId: string; slug: string; sessionKey: string }, text: string, { withAttachments = false, isAdmin = false } = {}) {
   const invocation = COMMANDS.readMessage(text, intake);
   assert.ok(invocation, `${text} starts a message-stage command on ${intake}`);
   const replies: CommandReply[] = [];
-  const context: CommandContext = { intake, channelId: at.channelId, slug: at.slug, sessionKey: at.sessionKey, actor: MEMBER, isAdmin: false,
+  const context: CommandContext = { intake, channelId: at.channelId, slug: at.slug, sessionKey: at.sessionKey, actor: isAdmin ? ADMIN : MEMBER, isAdmin,
     meta: (await getChannelMeta(at.slug)) as Row, withAttachments };
   const answered = await COMMANDS.dispatchMessage(invocation, context, async (reply) => { replies.push(reply); });
   return { answered, replies, rest: invocation.arg };
@@ -160,7 +160,7 @@ test("Teams and Google Chat: a member's /resume <id> searches only the conversat
 test("/clean is read from the request on both intakes, never by name at the command stage, and is no control", () => {
   const command = COMMANDS.get("clean");
   assert.ok(command?.message);
-  assert.deepEqual([command!.control, command!.may, command!.intakes], [false, "participant", ["slack-pipeline", "platform-ingest"]]);
+  assert.deepEqual([command!.control, command!.may, command!.intakes], [false, "admin", ["slack-pipeline", "platform-ingest"]]);
   for (const intake of ["slack-pipeline", "platform-ingest"] as const) {
     for (const [text, rest] of [["/clean", ""], ["/CLEAN off", "off"], ["/clean: summarize this", "summarize this"], ["/clean — two\nlines", "two\nlines"], ["  /clean   x  ", "x"]]) {
       assert.deepEqual(COMMANDS.readMessage(text, intake), { name: "clean", arg: rest }, text);
@@ -171,20 +171,20 @@ test("/clean is read from the request on both intakes, never by name at the comm
   for (const text of ["/clean", "/clean off"]) assert.equal(CONTROL_COMMAND.test(text), false, `${text} waits for the session like a request`);
 });
 
-test("/clean decides the same on both intakes: on, a request, files, off, and a session rotated only across the boundary", async () => {
+test("an admin's /clean decides the same on both intakes: on, a request, files, off, and a session rotated only across the boundary", async () => {
   for (const intake of ["slack-pipeline", "platform-ingest"] as const) {
     const at = await registryConversation(`CLEAN${intake === "slack-pipeline" ? "S" : "I"}`);
     await saveSession(at.slug, at.sessionKey, "11111111-aaaa-4bbb-8ccc-000000000001", "claude");
-    assert.deepEqual(await viaMessage(intake, at, "/clean"), { answered: true, replies: [{ kind: "clean-on" }], rest: "" });
+    assert.deepEqual(await viaMessage(intake, at, "/clean", { isAdmin: true }), { answered: true, replies: [{ kind: "clean-on" }], rest: "" });
     assert.equal(await getThreadClean(at.slug, at.sessionKey), true);
     assert.ok(!(await getSession(at.slug, at.sessionKey)), "entering clean rotates the session");
     // Already clean: the session it has now is a clean one and stays.
     await saveSession(at.slug, at.sessionKey, "11111111-aaaa-4bbb-8ccc-000000000002", "claude");
-    assert.deepEqual(await viaMessage(intake, at, "/clean what is 2+2"), { answered: false, replies: [], rest: "what is 2+2" });
+    assert.deepEqual(await viaMessage(intake, at, "/clean what is 2+2", { isAdmin: true }), { answered: false, replies: [], rest: "what is 2+2" });
     assert.equal(await getSession(at.slug, at.sessionKey), "11111111-aaaa-4bbb-8ccc-000000000002");
     // Files with nothing typed after it: the files are the request.
-    assert.deepEqual(await viaMessage(intake, at, "/clean", { withAttachments: true }), { answered: false, replies: [], rest: "" });
-    assert.deepEqual(await viaMessage(intake, at, "/clean off"), { answered: true, replies: [{ kind: "clean-off" }], rest: "off" });
+    assert.deepEqual(await viaMessage(intake, at, "/clean", { withAttachments: true, isAdmin: true }), { answered: false, replies: [], rest: "" });
+    assert.deepEqual(await viaMessage(intake, at, "/clean off", { isAdmin: true }), { answered: true, replies: [{ kind: "clean-off" }], rest: "off" });
     assert.equal(await getThreadClean(at.slug, at.sessionKey), false);
     assert.ok(!(await getSession(at.slug, at.sessionKey)), "leaving clean rotates the session");
   }
@@ -192,19 +192,44 @@ test("/clean decides the same on both intakes: on, a request, files, off, and a 
   assert.equal(slackCommandReplyText({ kind: "clean-off" }), "✅ Clean mode is *off* for this thread — the next message starts a fresh session with the channel's normal tools again.");
 });
 
+// Clean mode is an organization admin's switch, in every form, on both intakes: a non-admin's
+// `/clean`, `/clean off` and `/clean <message>` are each refused with the registry's one
+// not-allowed reply, the session's flag and its session stay as they were, and `answered` is true,
+// so neither intake runs the rest of the message.
+test("a non-admin's /clean, /clean off and /clean <message> are refused on both intakes and change nothing", async () => {
+  for (const intake of ["slack-pipeline", "platform-ingest"] as const) {
+    const at = await registryConversation(`CLEANDENY${intake === "slack-pipeline" ? "S" : "I"}`);
+    const sessionId = "11111111-aaaa-4bbb-8ccc-0000000000d1";
+    await saveSession(at.slug, at.sessionKey, sessionId, "claude");
+    for (const flag of [false, true]) {
+      await setThreadClean(at.slug, at.sessionKey, flag);
+      for (const [text, rest] of [["/clean", ""], ["/clean off", "off"], ["/clean hello", "hello"]]) {
+        for (const withAttachments of [false, true]) {
+          assert.deepEqual(await viaMessage(intake, at, text, { withAttachments }),
+            { answered: true, replies: [{ kind: "not-allowed", command: "clean", needs: "admin" }], rest }, `${intake} ${text} (clean ${flag})`);
+          assert.equal(await getThreadClean(at.slug, at.sessionKey), flag, `${text} leaves the flag`);
+          assert.equal(await getSession(at.slug, at.sessionKey), sessionId, `${text} leaves the session`);
+        }
+      }
+    }
+  }
+  assert.equal(slackCommandReplyText({ kind: "not-allowed", command: "clean", needs: "admin" }), "Only admins can use `/clean`.");
+  assert.equal(sessionCommandReplyText({ kind: "not-allowed", command: "clean", needs: "admin" }), "Only organization admins can use `/clean`.");
+});
+
 for (const platform of PLATFORMS) {
   test(`${platform}: /clean runs the session bare and /clean off restores it, through the shared intake`, async () => {
     const c = chat(platform, "CLEAN");
-    await c.send("/clean");
+    await c.send("/clean", { user: ADMIN });
     assert.equal(c.last(), "🧼 This session is now **clean** — a fresh session with no connections, skills or gateway context; just the base model and your message. Send the message (or `/clean off` to revert).");
     assert.equal(c.runs.length, 0);
     assert.equal(await getThreadClean(await c.slug(), c.threadKey), true);
-    await c.send("/clean summarize the release notes");
+    await c.send("/clean summarize the release notes", { user: ADMIN });
     assert.equal(c.runs.length, 1);
     assert.equal(c.runs[0].text, "summarize the release notes", "only the request reaches the harness");
     assert.equal(c.runs[0].getFallbackContext, null, "a clean session is never handed the thread's earlier messages");
     assert.equal(c.historyReads.length, 0, "nor are they read for it");
-    await c.send("/clean off");
+    await c.send("/clean off", { user: ADMIN });
     assert.equal(c.last(), "✅ Clean mode is **off** for this session — the next message starts a fresh session with the conversation’s normal tools again.");
     assert.equal(await getThreadClean(await c.slug(), c.threadKey), false);
     await c.send("hello again");
@@ -215,10 +240,40 @@ for (const platform of PLATFORMS) {
 
   test(`${platform}: a harness directive before /clean is read first, as on Slack`, async () => {
     const c = chat(platform, "CLEANDIRECTIVE");
-    await c.send("codex /clean list the files");
+    await c.send("codex /clean list the files", { user: ADMIN });
     assert.equal(c.runs.length, 1);
     assert.equal(c.runs[0].text, "list the files");
     assert.equal(await getThreadClean(await c.slug(), c.threadKey), true);
+  });
+
+  for (const isDM of [false, true]) {
+    test(`${platform}: a non-admin's /clean, /clean off and /clean <message> are refused once and run nothing${isDM ? ", in a direct message too" : ""}`, async () => {
+      const c = chat(platform, isDM ? "CLEANDENYDM" : "CLEANDENY", { isDM });
+      for (const text of ["/clean", "/clean off", "/clean summarize the release notes", "codex /clean list the files"]) {
+        const before = c.said.length;
+        await c.send(text);
+        assert.equal(c.said.length, before + 1, `${text}: one reply`);
+        assert.equal(c.last(), "Only organization admins can use `/clean`.", text);
+        assert.equal(c.runs.length, 0, `${text}: no turn runs, clean or not`);
+        assert.equal(await getThreadClean(await c.slug(), c.threadKey), false, `${text}: the session is not made clean`);
+      }
+    });
+  }
+
+  test(`${platform}: a session an admin made clean stays clean for a non-admin, who cannot switch it off`, async () => {
+    const c = chat(platform, "CLEANSTICKY");
+    await c.send("/clean", { user: ADMIN });
+    assert.equal(await getThreadClean(await c.slug(), c.threadKey), true);
+    await c.send("what does this function do");
+    assert.equal(c.runs.length, 1, "the member's ordinary message runs");
+    assert.equal(c.runs[0].getFallbackContext, null, "and runs clean: no thread replay");
+    await c.send("/clean off");
+    assert.equal(c.last(), "Only organization admins can use `/clean`.");
+    assert.equal(c.runs.length, 1);
+    assert.equal(await getThreadClean(await c.slug(), c.threadKey), true, "the session stays clean");
+    await c.send("and this one");
+    assert.equal(c.runs.length, 2);
+    assert.equal(c.runs[1].getFallbackContext, null, "still clean");
   });
 }
 

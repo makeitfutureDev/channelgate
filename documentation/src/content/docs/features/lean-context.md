@@ -3,7 +3,7 @@ title: Lean mode and thread Clean
 description: Run with a reduced prompt by omitting optional connectors, skills, and injected context.
 ---
 
-Lean is a conversation option independent of Read-only, Worker, Admin, Auto, and network access. It reduces injected context for tasks that do not need the normal integrations or optional skills. The thread command `/clean` applies a related choice to one thread.
+Lean is a conversation option independent of Read-only, Worker, Admin, Auto, and network access. It reduces injected context for tasks that do not need the normal integrations or optional skills. The thread command `/clean`, also an organization admin's, applies a related choice to one thread.
 
 ## Enable Lean for a conversation
 
@@ -15,11 +15,13 @@ Missing tools in this mode are deliberate omissions. Turning Lean off restores n
 
 ## Make one thread Clean
 
+Only an organization admin can switch a thread to Clean or back, on every chat system and in a direct message too. Anyone else's `/clean`, `/clean off` or `/clean <request>` is refused with "Only admins can use `/clean`." and runs nothing; the request is not run in the normal context either, so send it again without `/clean` if you want it answered.
+
 ```text
 @ChannelGate /clean Explain this pasted function using only the request.
 ```
 
-The thread stays Clean on subsequent requests until:
+The thread stays Clean on subsequent requests, everyone's in the thread, until an admin sends:
 
 ```text
 @ChannelGate /clean off

@@ -49,7 +49,7 @@ const ALL_TOPICS = [
     '`/stop` or `/cancel` — Stop this session’s active and queued work and its loop. Send `stop active` to keep queued requests.',
     '`/clear` — Stop and clear this session. Your next request starts fresh.',
     '`/resume [command or id]` — This session’s terminal command, or continue a local session from this folder.',
-    '`/clean [off] [message]` — Run this session bare: no connections, skills or gateway context.',
+    '`/clean [off] [message]` — Admins: run this session bare, with no connections, skills or gateway context.',
     '`/delete` — Admins: remove my messages in this session (other people’s stay) and reset it.',
     '`/fork <new message>` — In a threaded space, start a new thread from a copy of this thread’s session and send it that message. It waits for this thread’s current work first. Ask me to “split these topics into forks” to get one approval card for several at once.',
     '`/fork :shortcut [:effort] <new message>` — Fork onto the runtime an admin model shortcut names. Another license or harness starts fresh from this thread’s recent messages, which needs the Workspace administrator’s approval of the app’s message-history scope; without it the fork is refused and says why.',

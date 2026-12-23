@@ -57,7 +57,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/stop` or `/cancel` — Stop this session’s work and its loop; `stop active` keeps queued requests.',
         '`/clear` — Stop and clear this session. Your next request starts fresh.',
         '`/resume [command or id]` — This session’s terminal command, or continue a local session from this folder.',
-        '`/clean [off] [message]` — Run this session bare: no connections, skills or gateway context.',
+        '`/clean [off] [message]` — Admins: run this session bare, with no connections, skills or gateway context.',
         '`/delete` — Admins: remove my messages here (others’ stay) and reset this session.',
         'Anyone who may talk here can stop a session’s work, whoever asked for it. New requests for the same session queue while I work, with Steer and Cancel buttons.',
       ] },

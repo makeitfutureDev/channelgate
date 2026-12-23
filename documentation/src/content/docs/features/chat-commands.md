@@ -20,7 +20,7 @@ Chat controls let you manage an agent conversation without describing every chan
 | `/context` | Inspect the latest context usage recorded for the thread. |
 | `/clear` | Clear the thread's session and start fresh on its next turn. |
 | `/resume` | Show a terminal resume command, or adopt an eligible local session with an argument. |
-| `/clean [off]` | Run this thread bare (no connections, skills or gateway context): `/clean <request>` starts a fresh bare session; `/clean off` returns to the conversation's normal tools. |
+| `/clean [off]` | Organization admins: run this thread bare (no connections, skills or gateway context): `/clean <request>` starts a fresh bare session; `/clean off` returns to the conversation's normal tools. The thread stays bare for everyone's later messages. |
 | `/fork <task>` | Create a new thread from an eligible completed Claude or Codex container session (Slack threads, Teams channel reply chains, Google Chat threaded spaces). |
 | `/compact` | Compact a supported Claude session; Codex does not support this control. |
 | `/pending` | List your conversations that are waiting for a response. |

@@ -776,7 +776,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   data each surface words, `src/slack/command-replies.ts` and `src/platforms/command-replies.ts`;
   today `/help`, `/status`, `/tasks`, `/context`, `/compact`,
   `/loop [status|stop]`, `/stop`, `/clear`, `/model`, `/license`, `/effort`, `/harnesses`,
-  `/resume`, `/menu`, `/clean`, the admin-only `/delete` (`delete-command.ts`; the deletion is the
+  `/resume`, `/menu`, the admin-only `/clean` (a non-admin's `/clean <message>` is refused whole and
+  runs nothing) and `/delete` (`delete-command.ts`; the deletion is the
   chat system's `deleteThreadMessages` service behind the `threadDelete` capability: Slack's
   whole thread, Teams' and Google Chat's own messages recorded in `platform_own_messages`) and
   every settings-layer command (`setting-commands.ts`),

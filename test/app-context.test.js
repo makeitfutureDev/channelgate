@@ -299,12 +299,15 @@ test("channel runs and clean Agent DM threads never receive active-view provenan
   assert.ok(channelReply);
   assert.doesNotMatch(channelReply.text, /Active Slack view provenance/);
 
+  // `/clean` is an organization admin's (gateway/commands.ts).
+  const ADMIN = "U_CONTEXT_ADMIN";
+  await setUser(ADMIN, { name: "Context Admin", approved: true, isAdmin: true });
   const cleanClient = fakeSlack();
   await processMessageEvent({
     type: "message",
     channel: "D222222222",
     channel_type: "im",
-    user: USER,
+    user: ADMIN,
     text: "/clean summarize this channel",
     ts: "1782919934.000002",
   }, cleanClient, {

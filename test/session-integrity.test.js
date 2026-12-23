@@ -247,12 +247,14 @@ test("a turn aborted before it starts never mints a session over the tombstone",
 // ── M6a: the /clean toggle rotates the thread's session ───────────────────────────────────────
 
 test("/clean rotates the thread session on the way in and on the way out, but not on a no-op", async () => {
-  await setUser(USER, { name: "Integrity User", approved: true });
+  // `/clean` is an organization admin's (gateway/commands.ts).
+  const ADMIN = "U_INTEGRITY_ADMIN";
+  await setUser(ADMIN, { name: "Integrity Admin", approved: true, isAdmin: true });
   const entry = await upsertChannelEntry("D_INTEGRITY_CLEAN", { name: "integrity-clean", type: "im", isDM: true });
   const thread = nextTs();
   const client = fakeSlack();
   const send = (text) => processMessageEvent(
-    { type: "message", channel: "D_INTEGRITY_CLEAN", channel_type: "im", user: USER, text, thread_ts: thread, ts: nextTs() },
+    { type: "message", channel: "D_INTEGRITY_CLEAN", channel_type: "im", user: ADMIN, text, thread_ts: thread, ts: nextTs() },
     client,
     { botUserId: "U_BOT", teamId: "T_INTEGRITY" },
   );

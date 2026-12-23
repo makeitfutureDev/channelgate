@@ -39,7 +39,10 @@ saveSettings({
 });
 const BOT = "BRTSEL";
 const USER = "U_RTSEL";
+// `/clean` is an organization admin's (gateway/commands.ts): the rows that switch it are sent by one.
+const ADMIN = "U_RTSEL_ADMIN";
 await setUser(USER, { name: "Runtime Selector", approved: true });
+await setUser(ADMIN, { name: "Runtime Admin", approved: true, isAdmin: true });
 test.after(() => shutdownPool());
 
 type Message = { channel?: string; thread_ts?: string; text?: string; blocks?: unknown[] };
@@ -65,11 +68,14 @@ type Row = {
   /** The earlier thread was replayed into the prompt. */
   replay?: boolean;
   pins: Partial<Pins>;
+  /** Sent by an organization admin instead of the approved member. */
+  admin?: boolean;
 };
 
 const EARLIER = "earlier-thread-sentinel";
 let seq = 0;
 async function send(row: Row) {
+  const author = row.admin ? ADMIN : USER;
   const channel = `D_RTSEL_${++seq}`;
   const entry = await upsertChannelEntry(channel, { name: `rtsel-${seq}`, type: "im", isDM: true });
   await saveChannelMeta(entry.slug, {
@@ -94,14 +100,14 @@ async function send(row: Row) {
     conversations: {
       info: async () => ({ channel: { id: channel, is_im: true } }),
       history: async () => ({ messages: [] }),
-      replies: async () => ({ messages: [{ ts: root, user: USER, text: EARLIER }, { ts, user: USER, text: `<@${BOT}> ${row.text}` }], response_metadata: {} }),
+      replies: async () => ({ messages: [{ ts: root, user: author, text: EARLIER }, { ts, user: author, text: `<@${BOT}> ${row.text}` }], response_metadata: {} }),
     },
     chatStream: () => ({ ts: "stream.1", append: ok, stop: ok }),
   };
   const before = runtime.calls.spawn.length;
   try {
     await processMessageEvent({
-      type: "message", channel, channel_type: "im", user: USER, text: `<@${BOT}> ${row.text}`, ts,
+      type: "message", channel, channel_type: "im", user: author, text: `<@${BOT}> ${row.text}`, ts,
       ...(row.session ? { thread_ts: root } : {}),
     }, client, { botUserId: BOT, ...(row.options || {}) });
   } finally {
@@ -118,6 +124,7 @@ async function send(row: Row) {
 const runsOn = (spawn: Spawn) => (spawn.cmd.endsWith("codex") ? "codex" : "claude");
 const promptOf = (spawn: Spawn) => spawn.args.find((arg) => arg.includes("sentinel-task")) || "";
 const NO_PINS: Pins = { engine: "", model: "", effort: "", clean: false };
+const NOT_ADMIN = "Only admins can use `/clean`.";
 const REFUSED_CODEX = "Codex is not approved for this conversation. Approved here: Claude Code (any license). Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings.";
 
 const TABLE: Row[] = [
@@ -142,7 +149,7 @@ const TABLE: Row[] = [
     expect: "`:high` is an effort. Put a model shortcut first (`:opus :high`) or use one effort alone.", pins: {} },
   { name: "a shortcut outside the approved harnesses is answered and pins nothing", text: ":sol sentinel-task", approved: ["harness:claude"],
     lane: "thread", expect: REFUSED_CODEX, pins: {} },
-  { name: "a shortcut then /clean: both apply", text: ":sol /clean sentinel-task three", lane: "engine",
+  { name: "a shortcut then /clean: both apply", text: ":sol /clean sentinel-task three", lane: "engine", admin: true,
     ran: "codex", expect: /sentinel-task three$/, pins: { engine: "codex", model: "gpt-6.1-terra", clean: true } },
   // ── The explicit claude / codex directive ──
   { name: "a bare directive pins the harness and asks for the task", text: "codex", lane: "thread",
@@ -151,7 +158,7 @@ const TABLE: Row[] = [
     ran: "codex", expect: /sentinel-task four$/, pins: { engine: "codex" } },
   { name: "a directive outside the approved harnesses is answered and pins nothing", text: "codex: sentinel-task", approved: ["harness:claude"],
     lane: "thread", expect: REFUSED_CODEX, pins: {} },
-  { name: "a directive then /clean: both apply", text: "codex /clean sentinel-task five", lane: "engine",
+  { name: "a directive then /clean: both apply", text: "codex /clean sentinel-task five", lane: "engine", admin: true,
     ran: "codex", expect: /sentinel-task five$/, pins: { engine: "codex", clean: true } },
   // ── A harness-switch card's choice ──
   { name: "Switch on the card pins the chosen harness", text: "sentinel-task six", options: { engineChoice: "codex", engineChoiceSwitch: true },
@@ -166,15 +173,27 @@ const TABLE: Row[] = [
   { name: "Switch to a harness outside the approved list is answered and pins nothing", text: "sentinel-task", approved: ["harness:claude"],
     options: { engineChoice: "codex", engineChoiceSwitch: true }, lane: "thread", expect: REFUSED_CODEX, pins: {} },
   // ── /clean on and off ──
-  { name: "/clean alone turns the thread clean and answers", text: "/clean", lane: "thread",
+  { name: "/clean alone turns the thread clean and answers", text: "/clean", lane: "thread", admin: true,
     expect: "🧼 This thread is now *clean* — a fresh session with no MCP servers, skills, or gateway context; just the base model + your message. Send the message (or `/clean off` to revert).", pins: { clean: true } },
-  { name: "/clean with a task runs it clean", text: "/clean sentinel-task ten", lane: "engine",
+  { name: "/clean with a task runs it clean", text: "/clean sentinel-task ten", lane: "engine", admin: true,
     ran: "claude", expect: /\n\nsentinel-task ten$/, pins: { clean: true } },
-  { name: "/clean off reverts", text: "/clean off", setup: async ({ slug, root }) => { await setThreadClean(slug, root, true); }, lane: "thread",
+  { name: "/clean off reverts", text: "/clean off", admin: true, setup: async ({ slug, root }) => { await setThreadClean(slug, root, true); }, lane: "thread",
     expect: "✅ Clean mode is *off* for this thread — the next message starts a fresh session with the channel's normal tools again.", pins: { clean: false } },
   // /clean takes the separator after it with it, so the shortcut arrives as a plain word.
-  { name: "/clean before a shortcut leaves the shortcut as text", text: "/clean :sol sentinel-task eleven", lane: "engine",
+  { name: "/clean before a shortcut leaves the shortcut as text", text: "/clean :sol sentinel-task eleven", lane: "engine", admin: true,
     ran: "claude", expect: /\n\nsol sentinel-task eleven$/, pins: { clean: true } },
+  // ── /clean is an organization admin's: a member is refused once, nothing runs and the flag stays ──
+  { name: "a member's /clean is refused and changes nothing", text: "/clean", lane: "thread", expect: NOT_ADMIN, pins: {} },
+  { name: "a member's /clean with a task is refused and the task does not run", text: "/clean sentinel-task", lane: "thread", expect: NOT_ADMIN, pins: {} },
+  { name: "a member's /clean off in a clean thread is refused and the thread stays clean", text: "/clean off",
+    setup: async ({ slug, root }) => { await setThreadClean(slug, root, true); }, lane: "thread", expect: NOT_ADMIN, pins: { clean: true } },
+  // The directive before it is the member's own to give (it pins as it always did); the /clean is not.
+  { name: "a member's directive then /clean: the directive applies, /clean is refused and nothing runs", text: "codex /clean sentinel-task",
+    lane: "thread", expect: NOT_ADMIN, pins: { engine: "codex" } },
+  // Sticky by design: a thread an admin made clean runs clean for everyone's later messages.
+  { name: "a member's message in a thread an admin made clean runs clean, without the replay", text: "sentinel-task twenty-one", session: "claude",
+    setup: async ({ slug, root }) => { await setThreadEngine(slug, root, "codex"); await setThreadClean(slug, root, true); },
+    lane: "engine", ran: "codex", replay: false, expect: /sentinel-task twenty-one$/, pins: { engine: "codex", clean: true } },
   // ── Replaying the earlier thread to a harness that did not mint its session ──
   { name: "a reply on the session's own harness resumes without a replay", text: "sentinel-task twelve", session: "claude",
     lane: "engine", ran: "claude", replay: false, expect: /sentinel-task twelve$/, pins: {} },
@@ -193,7 +212,7 @@ const TABLE: Row[] = [
     lane: "engine", ran: "codex", replay: true, expect: /sentinel-task sixteen$/, pins: { engine: "codex", model: "gpt-6.1-terra" } },
   { name: "a card Switch replays the thread", text: "sentinel-task seventeen", session: "claude", options: { engineChoice: "codex", engineChoiceSwitch: true },
     lane: "engine", ran: "codex", replay: true, expect: /sentinel-task seventeen$/, pins: { engine: "codex" } },
-  { name: "a clean thread never replays", text: "/clean sentinel-task eighteen", session: "claude",
+  { name: "a clean thread never replays", text: "/clean sentinel-task eighteen", session: "claude", admin: true,
     setup: async ({ slug, root }) => { await setThreadEngine(slug, root, "codex"); },
     lane: "engine", ran: "codex", replay: false, expect: /\n\nsentinel-task eighteen$/, pins: { engine: "codex", clean: true } },
   // ── A busy thread: a redelivered message never becomes a second turn ──

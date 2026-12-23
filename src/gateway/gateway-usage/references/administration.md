@@ -219,7 +219,10 @@ retry another way.
 - `/mode [read|worker|admin]`, `/auto [on|off]`, `/lean channel [on|off]`, `/network [on|off]` —
   typed by a person on Slack, Microsoft Teams or Google Chat: with no value, show it; with one,
   change it. Lean for one thread is not available through `/lean` (`/lean on` without `channel`
-  changes nothing); on Slack `/clean` does that.
+  changes nothing); `/clean` does that, on every chat system, and like Lean it is an
+  organization admin's alone: anyone else's `/clean`, `/clean off` or `/clean <message>` is
+  refused and runs nothing. A thread an admin made clean stays clean for everyone's later
+  messages until an admin sends `/clean off`.
 - The agent changes the conversation's switches with `change_setting` and reads them with
   `list_settings` ("Settings of this conversation"; each line says whether this requester may
   change it and, for an organization admin, the approved-harness entries there are). Say in your
