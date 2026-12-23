@@ -2308,6 +2308,29 @@ carries the thread's history); only the offered id was wrong.
   `test/resume-unsaved-session.test.ts`.
   → TEST-PLAN: `/resume` offers no session a stopped request never saved.
 
+## `/clean` is an organization admin's (0.7.3, 2026-12-23)
+
+- **Who.** `/clean`, `/clean <message>` and `/clean off` are one registry command
+  (`src/gateway/commands.ts`) declared `may: "admin"`: only the author's CURRENT organization-admin
+  rank (`isAdmin` in the user store, read for each message by `authorStanding`,
+  `src/gateway/stored-author.ts`) may switch a thread's clean flag, on Slack's message pipeline and
+  on the intake Microsoft Teams and Google Chat share, in a channel and in a direct message alike.
+  Managing a channel is not enough. It matches the conversation-level Lean switch, already an
+  organization admin's.
+- **A refusal is the whole answer.** Anyone else gets the registry's one not-allowed reply (Slack
+  "Only admins can use `/clean`.", Teams and Google Chat "Only organization admins can use
+  `/clean`.") and nothing else: the flag and the session stay as they were, and the rest of a
+  `/clean <message>` (or its attached files) is not run, neither clean nor as an ordinary turn. A
+  `claude` / `codex` directive before it is the author's own and still applies.
+- **Sticky, as before.** A thread an admin made clean runs clean for every participant's later
+  messages (`run-stages/settings.ts` reads the flag); only an admin's `/clean off` reverts it. A
+  fork of a clean thread inherits clean (`fork-settings.ts`), which never turns clean on for a
+  thread that was not. No other door writes the flag (`setThreadClean` has the one caller,
+  `runCleanCommand`). Help on every chat system says the command is for admins.
+- Engine-independent (decided before any engine runs). Tests `test/typed-commands-xplat.test.ts`,
+  `test/slack-runtime-selection.test.ts`, `test/command-registry.test.ts`.
+  → TEST-PLAN: `CLEAN-ADMIN-ONLY-01`.
+
 ## `/resume`, `/menu` and `/clean` on every chat system; the typed `/update` is gone (0.7.3, 2026-12-07)
 
 Three typed commands that were Slack's own are declared once in the command registry
@@ -2326,7 +2349,8 @@ unchanged; each chat system words the same decisions (`src/slack/command-replies
   license that holds it through the settings layer (one `thread_setting_changed` row, source
   `slack-resume` on Slack and `chat-resume` elsewhere, then `session_adopted`), so a harness the
   conversation does not approve is refused and the session is left as it was.
-- **`/clean [off|message]`** (a MESSAGE-stage command: read from the request after the message's
+- **`/clean [off|message]`** (organization admins only since 2026-12-23, see "`/clean` is an
+  organization admin's"; a MESSAGE-stage command: read from the request after the message's
   own directives — a `claude` / `codex` directive, `ask #channel` — never by its name at the
   command stage, and never a control, so on Teams and Google Chat it waits for the session like a
   request). `/clean` rotates the session into a bare one (no MCP servers, skills, provenance or
@@ -20386,7 +20410,7 @@ are retired, bullet by bullet; everything else stands.
   omissions, not broken connections. When Clean is off, the note does not imply that any account
   is configured or connected. → TEST-PLAN: Resolved Clean and gateway-store facts.
   → TEST-PLAN: Performance (clean mode).
-- **`/clean` thread directive**: "@bot /clean <message>" applies clean-mode semantics to THIS thread
+- **`/clean` thread directive** (organization admins only since 0.7.3): "@bot /clean <message>" applies clean-mode semantics to THIS thread
   only — plus no provenance line and no thread-context replay. The user's message and safe
   per-attempt runtime facts supplement the harness baseline and operating guide.
   Sticky per thread (a session built bare must resume bare, mirroring the engine

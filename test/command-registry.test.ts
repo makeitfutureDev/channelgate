@@ -48,7 +48,7 @@ test("the registry declares each migrated command once, with where it is served"
     ["resume", [], true, "participant", both],
     ["menu", [], true, "participant", both],
     ["delete", [], true, "admin", both],
-    ["clean", [], false, "participant", both],
+    ["clean", [], false, "admin", both],
     // The settings definitions' own commands (src/gateway/settings/setting-commands.ts).
     ["mode", [], true, "participant", both],
     ["auto", [], true, "participant", both],

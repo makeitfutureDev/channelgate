@@ -2,6 +2,12 @@
 
 ## 0.7.3 — in development
 
+- Changed: only an organization admin can switch a thread's clean mode, with `/clean`,
+  `/clean <message>` or `/clean off`, on Slack, Microsoft Teams and Google Chat and in a direct
+  message too. Anyone else is told "Only admins can use `/clean`." and nothing runs: the message
+  after `/clean` is not run, clean or otherwise. A thread an admin made clean stays clean for
+  everyone's later messages until an admin turns it off.
+
 - Added: Claude Opus 5.6 is selectable in ChannelGate's Claude model pickers, with Anthropic's
   standard rates for usage estimates.
 

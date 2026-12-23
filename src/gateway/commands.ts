@@ -659,16 +659,19 @@ const deleteThread = defineCommand({
 
 // `/clean [off|message]`: read from the request itself, after the message's own directives, so
 // `@agent codex /clean …` and `/clean` with files attached work as they always did on Slack.
+// Organization admins only, in every form and on every intake, DMs included: a non-admin's
+// `/clean <message>` is refused whole (the registry's not-allowed reply) and runs no turn. A
+// session an admin made clean stays clean for everyone's later messages (session-commands.ts).
 const clean = defineCommand({
   name: "clean",
-  summary: "Run this session bare: no connections, skills or gateway context; `/clean off` reverts.",
+  summary: "Run this session bare: no connections, skills or gateway context; `/clean off` reverts (admins).",
   control: false,
-  may: "participant",
+  may: "admin",
   intakes: BOTH,
   message: { match: cleanArgument },
   help: {
-    "slack-pipeline": "• `/clean <message>` — run this thread bare: no MCP servers, skills or gateway context, just the base model and your message; `/clean off` reverts",
-    "platform-ingest": "/clean [off] [message]",
+    "slack-pipeline": "• `/clean <message>` — run this thread bare (admin): no MCP servers, skills or gateway context, just the base model and your message; `/clean off` reverts",
+    "platform-ingest": "/clean [off] [message] (admins: run this session bare)",
   },
   parse: rest,
   run: (ctx, arg, emit) => runCleanCommand(ctx, arg, emit),

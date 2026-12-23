@@ -12,6 +12,36 @@
 > with a QA registry case. A new section's heading carries its date or release.
 
 
+## `/clean` is an organization admin's (0.7.3, 2026-12-23)
+
+- [ ] `CLEAN-ADMIN-ONLY-01` (Claude and Codex; the refusal is engine-independent, the sticky clean
+  turn is run on each). Fixtures: a private Slack QA channel in Auto mode with ChannelGate in it,
+  one organization admin and one approved non-admin member; run once with the channel on Claude
+  Code and once on Codex. Steps, each in a fresh thread unless said:
+  1. The member sends `@agent /clean`, then `@agent /clean what tools do you have?`, then
+     `@agent /clean off`. Pass: each gets exactly one reply, "Only admins can use `/clean`.", no
+     answer to the question follows, and the admin console's events show no `run_config` for that
+     thread (no turn ran, clean or not).
+  2. The member sends `@agent /clean summarize this channel` in a direct message with the agent.
+     Pass: the same single refusal and no turn.
+  3. The admin sends `@agent /clean what tools do you have?`. Pass: the answer lists no gateway,
+     Composio or skill tools and its `run_config` event has `clean: true`.
+  4. In that thread the member sends `@agent what tools do you have?`. Pass: it is answered, still
+     with no gateway, Composio or skill tools, and its `run_config` has `clean: true`. The member
+     then sends `@agent /clean off`. Pass: "Only admins can use `/clean`." and the member's next
+     message's `run_config` still has `clean: true`.
+  5. The admin sends `@agent /clean off`, then `@agent what tools do you have?`. Pass: "✅ Clean
+     mode is *off* for this thread …", then an answer with the gateway tools back and
+     `clean: false` in its `run_config`.
+  Repeat steps 1 and 3 on Microsoft Teams and Google Chat where a QA conversation exists (refusal
+  "Only organization admins can use `/clean`."). Pass rule: every step on both harnesses.
+- [x] Automated: `test/typed-commands-xplat.test.ts` (a non-admin's three forms, with and without
+  files, refused through the registry on both intakes with the flag and session unchanged; through
+  the real Teams and Google Chat intake one reply and no run, in a channel and a direct message,
+  after a `codex` directive too; a member in a thread an admin made clean runs clean and cannot
+  switch it off), `test/slack-runtime-selection.test.ts` (the same on Slack's pipeline in a direct
+  message), `test/command-registry.test.ts`.
+
 ## Claude Opus 5.6 (2026-12-22)
 
 - [ ] `MODEL-OPUS56-01` (Claude and Codex starting harnesses). In each release candidate's
