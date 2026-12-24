@@ -29,6 +29,10 @@
 - Added (hotfix): default model shortcuts `:sonnet` (beside the original `:sonet`), `:haiku` and
   `:luna`, and Haiku 5.5 usage rates.
 
+- Fixed: after a gateway switches to Composio SDK mode, `stage_file_for_composio` uploads to the
+  configured SDK project for the authorized identity. Stage files again to replace references
+  created in the previous project.
+
 - Composio calls the gateway refuses now say why (for example a batch's `tools` sent as text
   instead of a list, or a disabled executor and what to use instead), so the agent can correct the
   call. Previously every refusal claimed a channel membership change needed approval. A batch sent
