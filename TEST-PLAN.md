@@ -10,6 +10,14 @@
   `claude-opus-5-6` in the turn evidence. Verify the Codex-default conversation still starts
   new unpinned threads on Codex. In the admin dashboard, open a disposable conversation's
   Claude Runtime model list and verify the Opus 5.6 option.
+- [ ] `MODEL-OPUS56-02` (Claude and Codex). In a disposable gateway on the release candidate,
+  update from the previous branch image and record the old and new image IDs. In the Claude
+  and Codex QA channel containers, check that the new image is in use and the image binary
+  `/usr/local/bin/claude --version` reports `2.1.355 (Claude Code)`. In the Claude channel,
+  select Opus 5.6 and ask “Reply with exactly CG_OPUS56_IMAGE_OK”. Follow up with
+  “Reply with exactly CG_OPUS56_IMAGE_RESUME_OK” in the same thread. Verify both exact
+  replies and the provider model `claude-opus-5-6` on the same Claude session. In the Codex
+  channel send “Reply with exactly CG_CODEX_IMAGE_OK” and verify the exact reply on Codex.
 
 ## Read an HTTP API job from chat (2026-12-22)
 

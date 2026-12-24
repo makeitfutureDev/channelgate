@@ -2,6 +2,11 @@
 
 ## Claude Opus 5.6 (2026-12-22)
 
+The channel image pins Claude Code 2.1.355, which includes native Opus 5.6 support.
+For the managed runtime image, the updater rebuilds the image and channels adopt it when
+their containers are recreated. Claude Code resolves aliases according to the active
+account or provider.
+
 Choose **Opus 5.6** in the Claude model picker in chat or in the admin dashboard. ChannelGate
 passes `claude-opus-5-6` to Claude Code. The explicit Opus 5.5 choice remains available.
 For model usage estimated from token counts, the Opus 5.6 rates cover input, output and
