@@ -11599,6 +11599,12 @@ structural invariants are automated; rendered navigation and feature claims also
 - [ ] Live: an unmentioned channel voice clip causes no download, transcription, or reply; the same
       clip runs after an `@mention` or 🤖 reaction, while a DM follows current no-mention behavior.
 - [ ] Live: an unauthorized author cannot cause an audio download/transcription in a channel or DM.
+- [x] Unit: local Whisper receives `-l auto` and translation stays off
+      (`test/whisper-transcribe.test.js`).
+- [ ] Live (engine-independent, before the agent starts): in an approved Slack attachment
+      fixture with local Whisper active, mention the bot on a 5–10 second clip spoken in
+      Romanian ("Bună ziua, cât este ceasul acum?"). The posted transcript stays in Romanian.
+      Repeat in English and verify the transcript stays in English.
 - [ ] Live: English and Romanian clips transcribe accurately enough to execute the spoken request;
       typed text acts as instructions, and two clips appear in their original order. A successful
       local transcript removes its downloaded source from `uploads/`; local failure plus successful

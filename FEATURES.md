@@ -5423,7 +5423,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   private Slack URLs. → TEST-PLAN: Slack gateway.
 - Optional local voice prompts with Slack fallback: after the normal trigger/auth gates accept a
   DM, `@mention`, or 🤖 reaction, enabled local Whisper (`whisper.cpp` v1.9.1 + multilingual
-  `large-v3-turbo`) is tried first. Disabled/unavailable local transcription falls back per clip to
+  `large-v3-turbo`) is tried first and detects the spoken language for each clip (`-l auto`).
+  Disabled/unavailable local transcription falls back per clip to
   Slack's completed full VTT transcript; absent transcripts prompt the user to click **Generate
   transcript** and re-trigger. Fresh installers ask whether to provision Whisper, updates honor the
   stored setting, and disabled mode never downloads raw audio. Typed text remains instructions and
