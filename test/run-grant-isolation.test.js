@@ -54,9 +54,10 @@ test("clean run artifacts expose no optional MCP or user skill tier", async (t) 
   });
   t.after(() => artifacts.cleanup());
 
-  assert.equal(artifacts.claudePluginDirs.length, 1);
-  assert.ok(!(await absent(path.join(artifacts.claudePluginDirs[0], "skills", "gateway-usage", "SKILL.md"))));
-  assert.ok(await absent(path.join(artifacts.claudePluginDirs[0], "skills", "private")));
+  // The clean folder holds no skill, the operating manual included, so there is nothing to put
+  // in a plugin: a clean run gets no plugin folder at all.
+  assert.equal(artifacts.claudePluginDirs.length, 0);
+  assert.ok(await absent(path.join(cleanWorkspace.cwd, ".claude", "skills", "gateway-usage")));
   // Codex uses a prompt catalog rather than a native HOME discovery overlay. Clean has none.
   assert.equal(artifacts.codexSkillSupportDir, "");
   assert.deepEqual(artifacts.personalSkillCatalog, []);

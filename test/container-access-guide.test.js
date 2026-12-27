@@ -47,12 +47,19 @@ test("the guide states the resolved home grant for every platform and refreshes 
   } finally { await rm(cwd, { recursive: true, force: true }); }
 });
 
-test("folder provisioning carries the resolved grant into ordinary and clean engine discovery", async () => {
+test("folder provisioning carries the resolved grant into ordinary engine discovery; a clean folder holds no manual", async () => {
   for (const cleanMode of [false, true]) {
     const slug = "provision-home-guide-" + cleanMode;
     const meta = { platform: "slack", adminMode: true, cleanMode, allowedMcps: [], skills: [] };
     const target = resolveRuntime(slug, meta, { isAdminAuthor: true, settings: { fullAccessHome: true } });
     const { cwd } = await ensureChannelFolder(slug, meta, { target });
+    if (cleanMode) {
+      // A clean run's folder holds no skill, the operating manual included: neither harness
+      // discovers one there. The mount facts still reach a clean turn in its per-attempt note.
+      await assert.rejects(readGuide(cwd), { code: "ENOENT" });
+      await assert.rejects(readFile(path.join(cwd, ".agents/skills/gateway-usage/SKILL.md"), "utf8"), { code: "ENOENT" });
+      continue;
+    }
     const claude = await readGuide(cwd);
     const codex = await readFile(path.join(cwd, ".agents/skills/gateway-usage/SKILL.md"), "utf8");
     assert.equal(codex, claude);
