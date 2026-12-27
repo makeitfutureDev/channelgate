@@ -1,5 +1,18 @@
 # ChannelGate — Test Plan
 
+## Claude Sonnet 5.6 (2026-12-23)
+
+- [ ] `MODEL-SONNET56-01` (Claude and Codex starting harnesses). In the candidate's disposable
+  Claude-default and Codex-default Slack QA conversations, record the Claude Code version of
+  the channel image and verify both conversations can select an entitled first-party Claude
+  license. In a fresh thread in each, use `/model` → Just this thread → Claude → Sonnet 5.6 →
+  Low. Confirm Sonnet 5.5 is also listed. Ask “Reply with exactly CG_SONNET56_OK”, then
+  “Reply with exactly CG_SONNET56_RESUME_OK” in the same thread. Pass when both exact replies
+  come from `claude-sonnet-5-6` in the same Claude session, the admin Runtime picker lists
+  Sonnet 5.6, and a fresh unpinned thread in the Codex-default conversation still runs Codex.
+- Automated: verify the exact picker ID and standard input, output and both cache-write rates
+  alongside historical Sonnet rates (`test/model-options.test.js`, `test/external-usage.test.js`).
+
 ## Claude Opus 5.6 (2026-12-22)
 
 - [ ] `MODEL-OPUS56-01` (Claude and Codex starting harnesses). In each release candidate's
@@ -8453,6 +8466,27 @@ HTTP MCP server reached through an https URL plus a rewriting `fetch`. Token fix
       leaves the table unfiltered until Enter, then it filters. Re-run green.
 
 ## Composio file staging
+
+- [x] SDK regression: `test/composio-staging.test.js` checks signed user/channel identities,
+      expired/missing/withheld grants, untrusted personal scope, personal-owner pauses, entitlement,
+      missing SDK keys without legacy fallback, actual toolkit metadata and allowed apps (including
+      multiword toolkit names), sanitized metadata errors and descriptor-based uploads with confinement.
+      These handler checks are engine-independent.
+- [ ] Live SDK acceptance, separately in Claude Code and Codex: an approved member in an ordinary
+      Slack channel (no `/sudo`, no personal Composio token or API-key environment variable) attaches
+      a workspace `sample.txt` containing `SDK attachment fixture`. Prompt: "Create a draft in my
+      connected Outlook account to my own address with subject SDK attachment fixture and attach
+      sample.txt. Do not send it." Pass: staging returns a file object without a credential, and
+      reading the created draft confirms one attachment with the exact fixture bytes. Repeat using
+      the channel identity with a connected channel account. In a DM or a run with no signed shared
+      identity, requesting the channel identity must fail before any upload. An ordinary member
+      must not gain access to another person's connected account through staging.
+- [ ] SDK migration retest, separately in Claude Code and Codex: repeat both draft actions in a
+      disposable fixture that retains the user and channel's Personal-mode credentials for a
+      different QA project. Ask the agent to stage a fresh copy of the fixture and pass the new
+      reference unchanged to the draft tool. Both drafts must contain the exact file bytes without
+      a cross-project 403. Delete the drafts and restore the fixture after the check.
+      QA registry: CO-SDK-STAGING-01.
 
 - [x] `test/composio-files.test.js` drives the three-step flow against an injected fetch: the
       upload request carries `x-api-key`, the derived toolkit slug, the filename, the detected MIME

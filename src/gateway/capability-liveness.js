@@ -20,7 +20,7 @@
 // release is honoured. 30 s is what covers that race; nothing longer is needed because every
 // other legitimate caller (a background job, a review, an SSH session) is registered for its own
 // whole life.
-import { isChannelLive, lastReleasedAt } from "./egress/liveness.js";
+import { isChannelLive, lastReleasedAt, otherOwnerActive } from "./egress/liveness.js";
 import { logEvent } from "../util/logger.js";
 
 export const CAPABILITY_IDLE_REASON = "This run's gateway capability is no longer active: its conversation has no live work.";
@@ -45,7 +45,11 @@ export function withCapabilityLiveness(verify, { now = Date.now, log = logEvent 
     const checked = verify();
     if (!checked.ok) return checked;
     const claims = checked.claims || {};
-    if (capabilityChannelLive(claims.channelId, { now: now() })) return checked;
+    if (capabilityChannelLive(claims.channelId, { now: now() })) {
+      return tool === "stage_file_for_composio"
+        ? { ...checked, personalComposioPaused: otherOwnerActive(claims.channelId, claims.authorId) }
+        : checked;
+    }
     const key = `${claims.jti || ""}:${tool}`;
     const at = now();
     if (!recentlyLogged.has(key) || at - recentlyLogged.get(key) > LOG_EVERY_MS) {

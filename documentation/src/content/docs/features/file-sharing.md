@@ -32,7 +32,12 @@ For Drive, email attachments, or another supported service, specify the destinat
 
 > Upload the report to the shared team's Drive folder using the shared connection.
 
-The agent stages the file for the selected connected identity, then passes the returned file object to the service's tool. Staging and upload must use the same identity. A path in a container is not a file attachment that an external service can read.
+The agent stages the file for the selected connected identity, then passes the returned file object to the service's tool. In Personal mode, staging and upload must use the same identity. A path in a container is not a file attachment that an external service can read.
+
+In Enterprise SDK mode, ordinary conversations can stage files with the gateway's configured SDK
+project key; users do not need a personal token, an environment API key or `/sudo`. The gateway
+checks the run's signed identity and allowed apps before uploading. SDK storage belongs to the
+project; the destination tool still checks access to the selected connected account independently.
 
 If staging is refused or fails, the agent should report that outcome. It cannot bypass the export boundary by sending the file's bytes through a different tool.
 

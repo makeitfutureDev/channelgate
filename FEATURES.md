@@ -1,5 +1,14 @@
 # ChannelGate — Features
 
+## Claude Sonnet 5.6 (2026-12-23)
+
+Choose **Sonnet 5.6** in the Claude model picker in chat or in the admin dashboard. ChannelGate
+passes `claude-sonnet-5-6` to Claude Code. Sonnet 5.5 remains an explicit choice. The Claude
+account or provider must offer the model. Claude Code knows Sonnet 5.6 natively from 2.1.354;
+an older Claude Code passes the exact model ID through and logs an unrecognized-model warning
+(checked on 2.1.353). Token-based usage estimates use the model's standard input, output and
+prompt-cache rates.
+
 ## Claude Opus 5.6 (2026-12-22)
 
 The channel image pins Claude Code 2.1.355, which includes native Opus 5.6 support.
@@ -94,6 +103,19 @@ change is needed.
   keep up to ten consecutive exchanges by the same author in memory, up to 3,000 characters per
   side. Restart, eviction, clearing or switching speakers can make them unavailable. Files, chat
   messages and external actions stay unchanged.
+
+## Composio SDK file attachments work in ordinary conversations (0.7.0 stable backport)
+
+`stage_file_for_composio` now supports SDK mode without a personal Composio token, an environment
+API key or `/sudo`. The daemon checks the live signed user/channel identity, Enterprise entitlement,
+personal-account pause and allowed-app policy, then uploads with its configured SDK project key.
+The destination toolkit comes from tool metadata, including toolkit names containing underscores.
+Files still pass workspace confinement and are uploaded from the proven descriptor. SDK storage
+is project-scoped; staging does not authorize another person's connected account. The subsequent
+tool call must independently authorize its identity and account. Personal mode retains its own-key
+behavior, and SDK mode never falls back to stale personal/channel tokens. After a project switch,
+stage the workspace file again to obtain a reference in the SDK project.
+→ TEST-PLAN: Composio file staging.
 
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 

@@ -4,6 +4,9 @@
 
 - Updated: channel containers ship Claude Code 2.1.355 with native Claude Opus 5.6 support.
 
+- Added: Claude Sonnet 5.6 is selectable in ChannelGate's Claude model pickers, with Anthropic's
+  standard rates for usage estimates.
+
 - Added: Claude Opus 5.6 is selectable in ChannelGate's Claude model pickers, with Anthropic's
   standard rates for usage estimates.
 
@@ -27,6 +30,10 @@
   their administrator entered. Every chat system and harness.
 - Added (hotfix): default model shortcuts `:sonnet` (beside the original `:sonet`), `:haiku` and
   `:luna`, and Haiku 5.5 usage rates.
+
+- Fixed: after a gateway switches to Composio SDK mode, `stage_file_for_composio` uploads to the
+  configured SDK project for the authorized identity. Stage files again to replace references
+  created in the previous project.
 
 - Composio calls the gateway refuses now say why (for example a batch's `tools` sent as text
   instead of a list, or a disabled executor and what to use instead), so the agent can correct the
