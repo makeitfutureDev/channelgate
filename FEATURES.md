@@ -1,5 +1,14 @@
 # ChannelGate — Features
 
+## Claude Sonnet 5.6 (2026-12-23)
+
+Choose **Sonnet 5.6** in the Claude model picker in chat or in the admin dashboard. ChannelGate
+passes `claude-sonnet-5-6` to Claude Code. Sonnet 5.5 remains an explicit choice. The Claude
+account or provider must offer the model. Claude Code knows Sonnet 5.6 natively from 2.1.354;
+an older Claude Code passes the exact model ID through and logs an unrecognized-model warning
+(checked on 2.1.353). Token-based usage estimates use the model's standard input, output and
+prompt-cache rates.
+
 ## Claude Opus 5.6 (2026-12-22)
 
 Choose **Opus 5.6** in the Claude model picker in chat or in the admin dashboard. ChannelGate

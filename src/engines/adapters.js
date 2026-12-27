@@ -69,7 +69,8 @@ const claude = validateEngineAdapter({
     { label: "Opus 5.6", value: "claude-opus-5-6", description: "Current Opus model for coding and knowledge work." },
     { label: "Opus 5.5", value: "claude-opus-5-5", description: "Previous Opus model." },
     { label: "Fable 5.2", value: "claude-fable-5-2", description: "Current Fable model for demanding long-running work." },
-    { label: "Sonnet 5.5", value: "claude-sonnet-5-5", description: "Current Sonnet model for everyday work." },
+    { label: "Sonnet 5.6", value: "claude-sonnet-5-6", description: "Current Sonnet model for everyday work." },
+    { label: "Sonnet 5.5", value: "claude-sonnet-5-5", description: "Previous Sonnet model." },
     { label: "Haiku 5.5", value: "claude-haiku-5-5", description: "Current Haiku model for fast, low-cost work." },
   ], mintsOwnSessionId: false,
   // Provider-failure kinds (stream.js claudeProviderError) the orchestrator may replay IN PLACE on

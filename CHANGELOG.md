@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added: Claude Sonnet 5.6 is selectable in ChannelGate's Claude model pickers, with Anthropic's
+  standard rates for usage estimates.
+
 - Added: Claude Opus 5.6 is selectable in ChannelGate's Claude model pickers, with Anthropic's
   standard rates for usage estimates.
 

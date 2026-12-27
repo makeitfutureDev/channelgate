@@ -1,5 +1,18 @@
 # ChannelGate — Test Plan
 
+## Claude Sonnet 5.6 (2026-12-23)
+
+- [ ] `MODEL-SONNET56-01` (Claude and Codex starting harnesses). In the candidate's disposable
+  Claude-default and Codex-default Slack QA conversations, record the Claude Code version of
+  the channel image and verify both conversations can select an entitled first-party Claude
+  license. In a fresh thread in each, use `/model` → Just this thread → Claude → Sonnet 5.6 →
+  Low. Confirm Sonnet 5.5 is also listed. Ask “Reply with exactly CG_SONNET56_OK”, then
+  “Reply with exactly CG_SONNET56_RESUME_OK” in the same thread. Pass when both exact replies
+  come from `claude-sonnet-5-6` in the same Claude session, the admin Runtime picker lists
+  Sonnet 5.6, and a fresh unpinned thread in the Codex-default conversation still runs Codex.
+- Automated: verify the exact picker ID and standard input, output and both cache-write rates
+  alongside historical Sonnet rates (`test/model-options.test.js`, `test/external-usage.test.js`).
+
 ## Claude Opus 5.6 (2026-12-22)
 
 - [ ] `MODEL-OPUS56-01` (Claude and Codex starting harnesses). In each release candidate's
