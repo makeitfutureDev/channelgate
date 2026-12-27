@@ -16,7 +16,7 @@
 
 Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3).
 
-- [ ] `TYPED-CMD-XPLAT-05` (Claude and Codex; the QA registry holds the full case). Fixtures: a
+- [x] `TYPED-CMD-XPLAT-05` (Claude and Codex; the QA registry holds the full case). Fixtures: a
   private Slack QA channel on Claude Code and one on Codex, an organization admin, a thread with
   earlier answered messages. The admin sends `@agent /clean what tools and skills do you have?`,
   then `@agent /clean off`, then `@agent what tools and skills do you have?`. Pass: 1) the clean
@@ -27,7 +27,10 @@ Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3).
   session with `clean: false`. Pass rule: all three on both harnesses.
   Live on 2026-12-28, first build (`2114e66e`): FAILED on both harnesses. A Claude Code license
   left the flag out, and Codex found the operating manual in the clean folder. Both are fixed in
-  the follow-up; rerun on a gateway that serves it.
+  the follow-up. PASSED on both harnesses on `bc96b9a9` the same day: each clean answer named no
+  skill and quoted no earlier message, the Claude Code process carried `--disable-slash-commands`,
+  neither clean folder held `gateway-usage`, and the restored turn listed the gateway tools and
+  skills again in a fresh session.
 - [x] Automated: `test/claude-args.test.js` ("a clean run switches the CLI's skills off in both
   builders, and no other run does"; "a Claude Code license passes a clean turn's flag to the
   runner"); `test/workspace-skill-sync.test.js` ("a clean run's folder holds no skill at all …");
