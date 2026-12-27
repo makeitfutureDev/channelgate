@@ -181,7 +181,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
 - `src/gateway/modes.js` — the three base modes `read` (Read-only), `worker` (shell + file
   writes) and `admin` (Worker for members; `--dangerously-skip-permissions` only for a trusted
   admin author), the two independent options **Auto** (`autoMode`: tool requests auto-approved)
-  and **Lean** (`cleanMode`: no optional skills or connectors; an admin author in an Admin channel
+  and **Lean** (`cleanMode`: no skills or connectors, the harness's own built-in skills included; an admin author in an Admin channel
   keeps full context), the orthogonal network switch (enforced by the egress proxy), plus `isAuthorized()` (who may
   talk) and `canManage()` (who may change a channel's access settings). A mode is a TOOL preset;
   what the container mounts is decided by the runtime backend alone.

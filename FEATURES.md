@@ -2313,6 +2313,26 @@ carries the thread's history); only the offered id was wrong.
   `test/resume-unsaved-session.test.ts`.
   → TEST-PLAN: `/resume` offers no session a stopped request never saved.
 
+## A clean turn offers no skills on either harness (0.7.3, 2026-12-28)
+
+- **What changed.** A clean turn (a thread an admin switched with `/clean`, or a Lean
+  conversation for the people Lean applies to) already ran with no connectors, no granted skills,
+  no provenance and no thread replay. On Claude Code it still listed two kinds of skill: Claude
+  Code's own built-in ones (code review, simplify, loop and the like) and the gateway's operating
+  skills (`gateway-usage`, `channel-memory`). Both are now switched off: a clean Claude Code turn
+  has no Skill tool and is told of no skill.
+- **How.** `clean` is passed to the Claude Code runner, which adds `--disable-slash-commands` in
+  both argument builders (`buildClaudeArgs`, `buildPersistentArgs` in `src/engines/claude.js`). The
+  plugin folder still rides along, because it also carries the conversation's custom agents; its
+  skills are off with the rest. A warm process is fingerprinted on the flag, so a clean turn is
+  never answered by a process started with skills, or the reverse.
+- **Harnesses.** Codex was already there: `codex-args.ts` drops the personal and plugin skill
+  prefixes for a clean run. Antigravity (Beta) is unchanged and not covered by this change.
+- **Chat systems.** The same on Slack, Microsoft Teams and Google Chat: the flag is read from the
+  turn, not from the chat system.
+- **Limit.** A clean Claude Code turn no longer loads the chat operating manual skill, so its
+  answer may use formatting the chat system degrades on the way out (`degrade.js` still applies).
+
 ## `/clean` is an organization admin's (0.7.3, 2026-12-23)
 
 - **Who.** `/clean`, `/clean <message>` and `/clean off` are one registry command
@@ -2359,7 +2379,8 @@ unchanged; each chat system words the same decisions (`src/slack/command-replies
   own directives — a `claude` / `codex` directive, `ask #channel` — never by its name at the
   command stage, and never a control, so on Teams and Google Chat it waits for the session like a
   request). `/clean` rotates the session into a bare one (no MCP servers, skills, provenance or
-  thread replay; the run reads the flag in `run-stages/settings.ts`); anything after it, or the
+  thread replay; the run reads the flag in `run-stages/settings.ts`; no skill at all on either
+  harness, see "A clean turn offers no skills on either harness"); anything after it, or the
   attached files, is the request run in that bare session; `/clean off` rotates back, and the
   next message runs as the conversation normally does. Crossing the boundary either way drops the
   session, its stopped-request context and any warm process. On Teams and Google Chat a clean
@@ -19041,7 +19062,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   container. Admin grants Worker to non-admin members and the permission bypass only to trusted
   admin authors. The shared settings file always disables bypass, even when it grants Worker tools.
   **Auto** and **Lean** are independent side toggles: Auto approves tool requests for every admitted
-  member; Lean removes optional skills and connectors. In Admin mode, Lean applies to non-admins,
+  member; Lean removes skills and connectors. In Admin mode, Lean applies to non-admins,
   while admins retain their configured tools and context. Changing Worker ↔ Admin preserves both
   toggles. Choosing Read-only clears Auto, even when a whole-form save (Slack Access, the admin API)
   resubmits the stored Auto value beside it; turning Auto on — in the same save or later — selects

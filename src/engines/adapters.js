@@ -123,7 +123,7 @@ const claude = validateEngineAdapter({
     const claudeOauthToken = ctx.claudeOauthToken ?? r.claudeOauthToken ?? "";
     const idleMs = canUseClaudeWarmPool(r) ? r.keepAliveMs : 0;
     if (idleMs > 0) {
-      const args = buildPersistentArgs({ sessionId: ctx.session.id, isNewSession: ctx.session.fresh, mcpConfig: r.mcpConfigFile, strictMcp: r.strictMcp, dangerouslySkip: r.dangerouslySkip, settingsFile: r.settingsFile, model: r.model, effort: r.effort, permissionPromptTool: r.permissionPromptTool, pluginDirs: r.claudePluginDirs, instructionFile: r.instructionFile });
+      const args = buildPersistentArgs({ sessionId: ctx.session.id, isNewSession: ctx.session.fresh, mcpConfig: r.mcpConfigFile, strictMcp: r.strictMcp, dangerouslySkip: r.dangerouslySkip, settingsFile: r.settingsFile, model: r.model, effort: r.effort, permissionPromptTool: r.permissionPromptTool, pluginDirs: r.claudePluginDirs, instructionFile: r.instructionFile, clean: r.clean === true });
       const isolationFingerprint = JSON.stringify({
         settingsFile: r.settingsFile,
         // The channel's environment secrets, as a DIGEST (gateway/run.js). A warm process holds
@@ -137,6 +137,9 @@ const claude = validateEngineAdapter({
         // backend's own create-time digest.
         instructionFile: r.instructionFile,
         pluginDirs: r.claudePluginDirs || [],
+        // A clean run starts the CLI with its skills switched off; never answer one from a
+        // process started with them, or the reverse.
+        clean: r.clean === true,
         // The relayed login, as its SOURCE + the expiry of the token this turn was handed (never
         // the token text — see gateway/claude-token-relay.claudeTokenFingerprint). A warm process
         // holds the environment it launched with and an env token has no refresh half, so a
@@ -152,7 +155,7 @@ const claude = validateEngineAdapter({
     }
     await retirePooled(r.poolKey);
     if (r.signal?.aborted) throw Object.assign(new Error("Run aborted while queued"), { name: "AbortError" });
-    return runClaude({ cwd: ctx.cwd, prompt: ctx.prompt, sessionId: ctx.session.id, isNewSession: ctx.session.fresh, forkSourceSessionId: r.forkSourceSessionId, mcpConfig: r.mcpConfigFile, strictMcp: r.strictMcp, dangerouslySkip: r.dangerouslySkip, settingsFile: r.settingsFile, model: r.model, effort: r.effort, timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, signal: r.signal, onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, permissionPromptTool: r.permissionPromptTool, pluginDirs: r.claudePluginDirs, instructionFile: r.instructionFile, home: r.claudeHome, configDir: r.claudeConfigDir, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, target, claudeOauthToken, sideQuestion: r.sideQuestion === true, reviewOnly: r.reviewOnly === true });
+    return runClaude({ cwd: ctx.cwd, prompt: ctx.prompt, sessionId: ctx.session.id, isNewSession: ctx.session.fresh, forkSourceSessionId: r.forkSourceSessionId, mcpConfig: r.mcpConfigFile, strictMcp: r.strictMcp, dangerouslySkip: r.dangerouslySkip, settingsFile: r.settingsFile, model: r.model, effort: r.effort, timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, signal: r.signal, onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, permissionPromptTool: r.permissionPromptTool, pluginDirs: r.claudePluginDirs, instructionFile: r.instructionFile, home: r.claudeHome, configDir: r.claudeConfigDir, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, target, claudeOauthToken, sideQuestion: r.sideQuestion === true, reviewOnly: r.reviewOnly === true, clean: r.clean === true });
   },
   interrupt: ({ poolKey }) => abortPooled(poolKey),
   discoverMcps: () => listEngineMcps("claude"),
@@ -289,7 +292,7 @@ const makeQwenAdapter = (entry) => validateEngineAdapter({
       mcpConfig: r.mcpConfigFile, strictMcp: r.strictMcp, dangerouslySkip: r.dangerouslySkip,
       settingsFile: r.settingsFile, model: r.model || entry.models[0].value, effort: r.effort, timeoutMs: r.timeoutMs,
       maxSilenceMs: r.maxSilenceMs, signal: r.signal, onDelta: r.onDelta, onEvent: r.onEvent,
-      permissionPromptTool: r.permissionPromptTool, pluginDirs: r.claudePluginDirs,
+      permissionPromptTool: r.permissionPromptTool, pluginDirs: r.claudePluginDirs, clean: r.clean === true,
       instructionFile: r.instructionFile, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace,
       target, engineId: this.id,
       // No Anthropic login of any kind reaches this child — buildClaudeEnv strips the family.

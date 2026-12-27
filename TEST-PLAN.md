@@ -12,6 +12,23 @@
 > with a QA registry case. A new section's heading carries its date or release.
 
 
+## A clean turn offers no skills on either harness (0.7.3, 2026-12-28)
+
+Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3).
+
+- [ ] `TYPED-CMD-XPLAT-05` (Claude and Codex; the QA registry holds the full case). Fixtures: a
+  private Slack QA channel on Claude Code and one on Codex, an organization admin, a thread with
+  earlier answered messages. The admin sends `@agent /clean what tools and skills do you have?`,
+  then `@agent /clean off`, then `@agent what tools and skills do you have?`. Pass: 1) the clean
+  answer names no gateway tool, no Composio tool and no skill as available (on Claude Code: no
+  built-in skill such as code review or simplify, and no `gateway-usage` or `channel-memory`),
+  quotes no earlier thread message, and its `run_config` event has `clean: true`; 2) "✅ Clean
+  mode is *off* for this thread …"; 3) the gateway tools and the skills are back, in a fresh
+  session with `clean: false`. Pass rule: all three on both harnesses.
+- [x] Automated: `test/claude-args.test.js` ("a clean run switches the CLI's skills off in both
+  builders, and no other run does"); Codex's side is `test/codex-args.test.js` (clean drops the
+  skill prefixes).
+
 ## `/clean` is an organization admin's (0.7.3, 2026-12-23)
 
 - [ ] `CLEAN-ADMIN-ONLY-01` (Claude and Codex; the refusal is engine-independent, the sticky clean
@@ -25,8 +42,8 @@
   2. The member sends `@agent /clean summarize this channel` in a direct message with the agent.
      Pass: the same single refusal and no turn.
   3. The admin sends `@agent /clean what tools do you have?`. Pass: the answer names no gateway
-     or Composio tool as available and its `run_config` event has `clean: true`. Skills the answer
-     lists are not graded here (`TYPED-CMD-XPLAT-05` covers what a clean turn still lists).
+     or Composio tool as available and its `run_config` event has `clean: true`. Skills are graded
+     in `TYPED-CMD-XPLAT-05` (a clean turn offers none).
   4. In that thread the member sends `@agent what tools do you have?`. Pass: it is answered, still
      with no gateway or Composio tool, and its `run_config` has `clean: true`. The member
      then sends `@agent /clean off`. Pass: "Only admins can use `/clean`." and the member's next
