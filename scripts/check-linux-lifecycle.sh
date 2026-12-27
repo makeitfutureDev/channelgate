@@ -94,6 +94,15 @@ as_service podman run --rm --userns=keep-id --cap-drop=all --security-opt=no-new
   --network=bridge channelgate/runtime:latest node --input-type=module -e \
   'import assert from "node:assert/strict"; import {readFileSync} from "node:fs"; assert.notEqual(process.getuid(),0); const s=readFileSync("/proc/self/status","utf8"); assert.match(s,/CapEff:\s+0+\n/); assert.match(s,/NoNewPrivs:\s+1\n/); console.log("container uid="+process.getuid()+" zero capabilities, no-new-privileges");'
 pass 'production image runs with rootless identity and dropped capabilities (no engine prompt)'
+
+expected_claude="$(node -p 'require(process.argv[1]).npm["@anthropic-ai/claude-code"]' "$SOURCE_DIR/containers/versions.json")"
+image_claude="$(as_service podman run --rm --network none --read-only --cap-drop=ALL \
+  --entrypoint /usr/local/bin/claude channelgate/runtime:latest --version)"
+if [ "$image_claude" != "$expected_claude (Claude Code)" ]; then
+  printf 'Expected Claude Code %s in the built image, got %s\n' "$expected_claude" "$image_claude" >&2
+  exit 1
+fi
+pass "production image runs the pinned Claude Code $expected_claude"
 sudo systemctl restart channelgate.service
 SECOND_INSTANCE="$(health "$FIRST_INSTANCE")"
 pass 'real systemd restart produces a new healthy daemon instance'
