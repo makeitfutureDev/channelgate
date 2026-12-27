@@ -1426,6 +1426,14 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
     if (!syntheticFork) {
       const cm = /^\/clean\b[\s:,.;–—-]*([\s\S]*)$/i.exec(prompt.trim());
       if (cm) {
+        // Organization admins only, in every form (`/clean`, `/clean <message>`, `/clean off`) and
+        // in a DM too, decided on the author's CURRENT rank. A refusal is the whole answer: the
+        // flag and the session stay as they were and the rest of the message runs no turn, clean
+        // or otherwise. A thread an admin made clean stays clean for everyone's later messages.
+        if (!authorIsAdmin) {
+          await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: "Only admins can use `/clean`." });
+          return;
+        }
         const rest = cm[1].trim();
         // Crossing the clean boundary in EITHER direction rotates the thread's session. The old
         // session was built on the other side's context (bare vs. fully provisioned) — resuming

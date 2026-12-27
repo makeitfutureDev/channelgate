@@ -1,5 +1,24 @@
 # ChannelGate — Features
 
+## `/clean` is an organization admin's (stable hotfix, 2026-12-28)
+
+- **Who.** `/clean`, `/clean <message>` and `/clean off` are read in Slack's message pipeline
+  (`src/slack/message-pipeline.js`, the "Clean directive" block), the only place this line reads
+  them. Only the author's CURRENT organization-admin rank (`isAdmin` in the user store, read for
+  each message as `authorIsAdmin`, the same check `/delete` uses) may switch a thread's clean
+  flag, in a channel and in a direct message alike. Managing a channel is not enough.
+- **A refusal is the whole answer.** Anyone else gets "Only admins can use `/clean`." and nothing
+  else: the flag and the session stay as they were, and the rest of a `/clean <message>` (or its
+  attached files) is not run, neither clean nor as an ordinary turn. A `claude` / `codex`
+  directive before it is the author's own and still applies.
+- **Sticky, as before.** A thread an admin made clean runs clean for every participant's later
+  messages; only an admin's `/clean off` reverts it. A fork of a clean thread inherits clean,
+  which never turns clean on for a thread that was not.
+- Microsoft Teams and Google Chat have no typed `/clean` on this line, so nothing changes there.
+- Engine-independent (decided before any engine runs). Tests `test/clean-admin-only.test.ts`,
+  `test/session-integrity.test.js`, `test/app-context.test.js`.
+  → TEST-PLAN: `CLEAN-ADMIN-ONLY-01`.
+
 ## Claude Sonnet 5.6 (2026-12-23)
 
 Choose **Sonnet 5.6** in the Claude model picker in chat or in the admin dashboard. ChannelGate
@@ -8039,7 +8058,7 @@ are retired, bullet by bullet; everything else stands.
   omissions, not broken connections. When Clean is off, the note does not imply that any account
   is configured or connected. → TEST-PLAN: Resolved Clean and gateway-store facts.
   → TEST-PLAN: Performance (clean mode).
-- **`/clean` thread directive**: "@bot /clean <message>" applies clean-mode semantics to THIS thread
+- **`/clean` thread directive** (organization admins only since 2026-12-28): "@bot /clean <message>" applies clean-mode semantics to THIS thread
   only — plus no provenance line and no thread-context replay. The user's message and safe
   per-attempt runtime facts supplement the harness baseline and operating guide.
   Sticky per thread (a session built bare must resume bare, mirroring the engine
