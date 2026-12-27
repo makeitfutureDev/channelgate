@@ -35,9 +35,11 @@ export async function prepareGrantArtifacts(ctx: AfterPosture): Promise<GrantsFa
     // content-addressed, so their Claude turns stay warm (skill-grant-lists.ts).
     stableUserSkills: stableUserSkillPlugin(runGrants, userSkills as string[]),
     sharedSkills: skillGrantLists(runGrants, { clean }).sharedSkills,
-    // Gateway-generated operating skills remain part of every Slack turn, including clean mode;
-    // clean only removes org/channel/user/library grants and MCPs. The artifact copier imports
+    // Gateway-generated operating skills are copied for every turn; the artifact copier imports
     // fixed gateway-usage/channel-memory names from this directory, never arbitrary project skills.
+    // A clean turn removes org/channel/user/library grants and MCPs here, and its harness then
+    // offers no skill at all, these included: Claude Code starts with its skills switched off
+    // (claude.js), Codex gets no skill prefix (codex-args.ts).
     workspaceSkillsDir: path.join(cwd, ".claude", "skills"),
     // Channel-owned custom agents. `--setting-sources ""` hides `.claude/agents` from the CLI, so
     // the plugin is the only delivery path that keeps them working (see materializePlugin).

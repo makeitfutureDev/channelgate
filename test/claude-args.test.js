@@ -66,6 +66,18 @@ test("new session uses --session-id; resume uses -r — never both", () => {
   assert.ok(!resumed.includes("--session-id"));
 });
 
+test("a clean run switches the CLI's skills off in both builders, and no other run does", () => {
+  const persistent = (overrides = {}) => buildPersistentArgs({ sessionId: "11111111-2222-3333-4444-555555555555", isNewSession: true, ...overrides });
+  for (const build of [argsFor, persistent]) {
+    assert.equal(build().includes("--disable-slash-commands"), false);
+    assert.equal(build({ clean: false, pluginDirs: ["/artifacts/plugin"] }).includes("--disable-slash-commands"), false);
+    const clean = build({ clean: true, pluginDirs: ["/artifacts/plugin"] });
+    assert.equal(clean.filter((arg) => arg === "--disable-slash-commands").length, 1);
+    // The plugin folder still rides along: it also carries the conversation's custom agents.
+    assert.equal(clean[clean.indexOf("--plugin-dir") + 1], "/artifacts/plugin");
+  }
+});
+
 test("--dangerously-skip-permissions is appended ONLY when explicitly requested", () => {
   assert.ok(!argsFor().includes("--dangerously-skip-permissions"), "default must be confined");
   assert.ok(!argsFor({ dangerouslySkip: false }).includes("--dangerously-skip-permissions"));

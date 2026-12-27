@@ -3,6 +3,9 @@
 ## 0.7.3 — in development
 
 - Updated: channel containers ship Claude Code 2.1.355 with native Claude Opus 5.6 support.
+- Changed: a clean turn (a `/clean` thread, or a Lean conversation) offers no skills on Claude
+  Code either. Claude Code's own built-in skills and the gateway's operating skills are switched
+  off for it, as they already were on Codex.
 - Changed: only an organization admin can switch a thread's clean mode, with `/clean`,
   `/clean <message>` or `/clean off`, on Slack, Microsoft Teams and Google Chat and in a direct
   message too. Anyone else is told "Only admins can use `/clean`." and nothing runs: the message

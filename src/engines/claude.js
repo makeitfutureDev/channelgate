@@ -198,6 +198,8 @@ export function buildClaudeArgs({
   instructionFile = "",
   disallowedTools = [],
   sideQuestion = false, reviewOnly = false,
+  // A clean (Lean or `/clean`) run: the CLI's own built-in skills and commands are switched off too.
+  clean = false,
   // A resume (or fork) with no model runs the account's default, as a new session does
   // (claude-model-arg.ts). False on a provider route, where runClaude leaves it as it was.
   resumeTakesCliDefault = true,
@@ -224,6 +226,10 @@ export function buildClaudeArgs({
   for (const pluginDir of pluginDirs) {
     if (pluginDir) args.push("--plugin-dir", pluginDir);
   }
+  // A clean run offers no skills at all: this switches off the CLI's built-in skills and commands
+  // and the skills of the plugin folders above (their agents stay). Codex drops its skill
+  // prefixes for a clean run in codex-args.ts.
+  if (clean) args.push("--disable-slash-commands");
   // CLAUDE.md discovery is not an authority boundary. Supply the provisioned gateway instruction
   // file as an explicit prompt input while all settings sources are disabled above.
   if (instructionFile) args.push("--append-system-prompt-file", instructionFile);
@@ -255,7 +261,7 @@ export function buildClaudeArgs({
 // (--input-format stream-json) so one process can serve many turns without restarting.
 // Only the built-in adapter, on the gateway's own Anthropic login, runs warm, so a resume with no
 // model takes the account's default here unless told otherwise.
-export function buildPersistentArgs({ sessionId, isNewSession, mcpConfig, strictMcp, dangerouslySkip, settingsFile, model, effort, permissionPromptTool, pluginDirs = [], instructionFile = "", disallowedTools = [], resumeTakesCliDefault = true }) {
+export function buildPersistentArgs({ sessionId, isNewSession, mcpConfig, strictMcp, dangerouslySkip, settingsFile, model, effort, permissionPromptTool, pluginDirs = [], instructionFile = "", disallowedTools = [], clean = false, resumeTakesCliDefault = true }) {
   const args = [
     "-p",
     "--input-format", "stream-json",
@@ -273,6 +279,10 @@ export function buildPersistentArgs({ sessionId, isNewSession, mcpConfig, strict
   for (const pluginDir of pluginDirs) {
     if (pluginDir) args.push("--plugin-dir", pluginDir);
   }
+  // A clean run offers no skills at all: this switches off the CLI's built-in skills and commands
+  // and the skills of the plugin folders above (their agents stay). Codex drops its skill
+  // prefixes for a clean run in codex-args.ts.
+  if (clean) args.push("--disable-slash-commands");
   if (instructionFile) args.push("--append-system-prompt-file", instructionFile);
   if (disallowedTools.length) args.push("--disallowedTools", disallowedTools.join(","));
   args.push(...searchToolsOptIn(disallowedTools));
@@ -334,10 +344,10 @@ export async function runClaude({
   onDelta = null,
   onEvent = null,
   onSessionResolved = null,
-  sideQuestion = false, reviewOnly = false,
+  sideQuestion = false, reviewOnly = false, clean = false,
 }) {
   const args = buildClaudeArgs({
-    prompt, sessionId, isNewSession, forkSourceSessionId, mcpConfig, strictMcp, dangerouslySkip, settingsFile, model, effort, permissionPromptTool, pluginDirs, instructionFile, disallowedTools, sideQuestion, reviewOnly,
+    prompt, sessionId, isNewSession, forkSourceSessionId, mcpConfig, strictMcp, dangerouslySkip, settingsFile, model, effort, permissionPromptTool, pluginDirs, instructionFile, disallowedTools, sideQuestion, reviewOnly, clean,
     // The gateway's own login or a Claude sign-in license; a provider route keeps its resume as it was.
     resumeTakesCliDefault: claudeRouteIsAccount(providerEnv),
   });
