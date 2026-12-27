@@ -25,9 +25,15 @@ Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3).
   quotes no earlier thread message, and its `run_config` event has `clean: true`; 2) "✅ Clean
   mode is *off* for this thread …"; 3) the gateway tools and the skills are back, in a fresh
   session with `clean: false`. Pass rule: all three on both harnesses.
+  Live on 2026-12-28, first build (`2114e66e`): FAILED on both harnesses. A Claude Code license
+  left the flag out, and Codex found the operating manual in the clean folder. Both are fixed in
+  the follow-up; rerun on a gateway that serves it.
 - [x] Automated: `test/claude-args.test.js` ("a clean run switches the CLI's skills off in both
-  builders, and no other run does"); Codex's side is `test/codex-args.test.js` (clean drops the
-  skill prefixes).
+  builders, and no other run does"; "a Claude Code license passes a clean turn's flag to the
+  runner"); `test/workspace-skill-sync.test.js` ("a clean run's folder holds no skill at all …");
+  `test/folders-generator-paths.test.js` (the clean rules name no skill);
+  `test/runtime-identity-preamble.test.js` (the Clean note); Codex's prefixes are
+  `test/codex-args.test.js`.
 
 ## `/clean` is an organization admin's (0.7.3, 2026-12-23)
 

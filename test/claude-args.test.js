@@ -78,6 +78,13 @@ test("a clean run switches the CLI's skills off in both builders, and no other r
   }
 });
 
+test("a Claude Code license passes a clean turn's flag to the runner", async () => {
+  // The live case TYPED-CMD-XPLAT-05 failed on 2026-12-28 because this path left the flag out.
+  const source = await (await import("node:fs/promises")).readFile(new URL("../src/engines/license-adapters.js", import.meta.url), "utf8");
+  const body = source.slice(source.indexOf("const claudeRunArgs = "), source.indexOf("providerEnv: access.providerEnv"));
+  assert.match(body, /clean: r\.clean === true/);
+});
+
 test("--dangerously-skip-permissions is appended ONLY when explicitly requested", () => {
   assert.ok(!argsFor().includes("--dangerously-skip-permissions"), "default must be confined");
   assert.ok(!argsFor({ dangerouslySkip: false }).includes("--dangerously-skip-permissions"));

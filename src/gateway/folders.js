@@ -112,7 +112,7 @@ function warnWorkDirOnce(slug, workDir, message) {
   console.warn(message);
 }
 import { allowMatchesFor, gatewayToolRefs, namespacesFor } from "./mcp-catalog.js";
-import { applyGatewayGuide } from "./guide.js";
+import { applyGatewayGuide, removeGatewayGuide } from "./guide.js";
 import { DEFAULT_PLATFORM, PLATFORM_IDS, platformOr } from "../platforms/registry.js";
 import { MODE_NOTES, autoNote, channelMode, networkState } from "./modes.js";
 import { NETWORK_ADVISORY_NOTE, networkEnforcedFor } from "../engines/network-policy.js";
@@ -247,6 +247,7 @@ export function channelSwitchesNote(meta = {}) {
 // while the Codex run, which read administration.md, warned against exactly those. On this host
 // those commands can delete channel HOME volumes (sessions, CLI logins, memory) or the runtime image
 // every channel needs, so the one-line core belongs here.
+const HARD_RULES_SKILL_POINTER = "; details are in the\n`gateway-usage` skill:";
 const HARD_RULES = `**Hard rules (not optional)** — they apply wherever the named tools exist; details are in the
 \`gateway-usage\` skill:
 - Use \`ask_questions\` for clarification.
@@ -298,7 +299,9 @@ const HARD_RULES = `**Hard rules (not optional)** — they apply wherever the na
 // channel can still hold Composio identities and can still promise a follow-up it cannot keep.
 export function gatewayInstructionsBlock(meta = {}) {
   const g = meta.cleanMode ? "" : getAgentsInstructions().trim();
-  const parts = [GW_NOTE, channelSwitchesNote(meta), HARD_RULES];
+  // A clean turn offers no skill, so its copy of the rules does not point at one.
+  const hardRules = meta.cleanMode ? HARD_RULES.replace(HARD_RULES_SKILL_POINTER, ":") : HARD_RULES;
+  const parts = [GW_NOTE, channelSwitchesNote(meta), hardRules];
   if (g) parts.push(g);
   return `${GW_START}\n${parts.join("\n\n")}\n${GW_END}`;
 }
@@ -1228,11 +1231,13 @@ async function ensureChannelFolderInner(slug, meta, { runMeta = meta, target = n
       await pruneLegacyLibraryStubs(skillsDir);
       await renameLegacyManagedSkills(skillsDir);
       const skillSync = await enableSkills(skillsDir, skills, { authoritative: true, backupDir, workspaceRoot: cwd });
-      // The gateway-usage skill (the chat operating manual) is injected in EVERY mode — including
-      // clean mode — since the bot always replies into a conversation. Resolved for the channel's
-      // PLATFORM, so a Teams channel is never told to post a Slack List. Marker-guarded +
-      // write-on-change, so a channel that changes surface re-materializes on its next message.
-      await applyGatewayGuide(cwd, { platform: workspaceMeta?.platform || DEFAULT_PLATFORM, target });
+      // The gateway-usage skill (the chat operating manual) is injected in every mode but clean:
+      // a clean workspace offers no skill at all, so the gateway's copy is removed from it.
+      // Resolved for the channel's PLATFORM, so a Teams channel is never told to post a Slack
+      // List. Marker-guarded + write-on-change, so a channel that changes surface re-materializes
+      // on its next message.
+      if (workspaceMeta?.cleanMode) await removeGatewayGuide(cwd);
+      else await applyGatewayGuide(cwd, { platform: workspaceMeta?.platform || DEFAULT_PLATFORM, target });
       await ensureInstructionFiles(cwd, workspaceSlug, workspaceMeta, seedRenamedFrom);
       await applyChannelMemory(cwd, { ...workspaceMeta, _slug: slug });
       if (skillSync.missing.length) console.warn(`[skills] ${slug}: unavailable selected skills: ${skillSync.missing.join(", ")}`);

@@ -2323,11 +2323,21 @@ carries the thread's history); only the offered id was wrong.
   has no Skill tool and is told of no skill.
 - **How.** `clean` is passed to the Claude Code runner, which adds `--disable-slash-commands` in
   both argument builders (`buildClaudeArgs`, `buildPersistentArgs` in `src/engines/claude.js`). The
-  plugin folder still rides along, because it also carries the conversation's custom agents; its
-  skills are off with the rest. A warm process is fingerprinted on the flag, so a clean turn is
+  flag also switches off the skills of any plugin folder the run is given; a clean run's folder
+  holds no skill, so it normally gets no plugin folder at all. A warm process is fingerprinted on the flag, so a clean turn is
   never answered by a process started with skills, or the reverse.
-- **Harnesses.** Codex was already there: `codex-args.ts` drops the personal and plugin skill
-  prefixes for a clean run. Antigravity (Beta) is unchanged and not covered by this change.
+  Every Claude Code license takes the same flag (`claudeRunArgs` in
+  `src/engines/license-adapters.js`; the first live run on 2026-12-28 failed because that path
+  had left it out).
+- **The clean folder holds no skill.** A harness that discovers skills from the work folder
+  (Codex) listed the operating manual there. A clean run's folder no longer receives
+  `gateway-usage`, and the gateway's own copy from an older build is removed on the next turn
+  (`removeGatewayGuide` in `src/gateway/guide.js`, called from `configureWorkspace` in
+  `folders.js`; a foreign skill of the same name is left alone). The conversation's own folder
+  keeps its manual. The clean copy of the hard rules no longer points at the skill, and the
+  per-attempt Clean note (`runtime-access.js`) says every skill is left out.
+- **Harnesses.** Codex already dropped the personal and plugin skill prefixes for a clean run
+  (`codex-args.ts`). Antigravity (Beta) is unchanged and not covered by this change.
 - **Chat systems.** The same on Slack, Microsoft Teams and Google Chat: the flag is read from the
   turn, not from the chat system.
 - **Limit.** A clean Claude Code turn no longer loads the chat operating manual skill, so its

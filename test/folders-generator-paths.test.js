@@ -442,6 +442,9 @@ test("the managed block carries the hard rules a run must never get wrong", () =
   // Clean mode keeps the rules even though Composio may be absent there — the block says the rules
   // apply where the tools exist rather than pretending to know which ones this channel has.
   assert.match(gatewayInstructionsBlock({ cleanMode: true }), /wherever the named tools exist/);
+  // A clean turn offers no skill, so its rules do not point at the operating manual skill.
+  assert.doesNotMatch(gatewayInstructionsBlock({ cleanMode: true }), /gateway-usage/);
+  assert.match(gatewayInstructionsBlock({}), /details are in the\n`gateway-usage` skill:/);
 
   // Prompt weight is the price of always-on context: the gateway-owned part of the block (clean
   // mode = no admin global instructions) stays small enough to be READ rather than skimmed. If a
