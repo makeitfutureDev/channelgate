@@ -57,6 +57,24 @@ test("clean mode keeps the real project current and excludes optional skills onl
   assert.equal(await exists(path.join(workspaceFolder(slug), ".agents", "skills", "clean-project", "SKILL.md")), true);
 });
 
+test("a clean run's folder holds no skill at all: the operating manual is left out and removed, a foreign one stays", async () => {
+  const slug = "mirror-clean-bare";
+  const meta = { memory: false };
+  const durable = (await ensureChannelFolder(slug, meta)).cwd;
+  const clean = await ensureChannelFolder(slug, meta, { runMeta: { ...meta, cleanMode: true } });
+  assert.notEqual(clean.cwd, durable);
+  // The conversation's own folder keeps the manual; the clean one never gets it.
+  assert.equal(await exists(path.join(durable, ".claude", "skills", "gateway-usage", "SKILL.md")), true);
+  assert.equal(await exists(path.join(clean.cwd, ".claude", "skills", "gateway-usage")), false);
+  // A copy an older build wrote there (it carries the gateway's marker) is removed on the next turn.
+  const stale = path.join(clean.cwd, ".claude", "skills", "gateway-usage");
+  await mkdir(stale, { recursive: true });
+  await writeFile(path.join(stale, ".gateway-usage-skill"), "");
+  await writeFile(path.join(stale, "SKILL.md"), "old manual");
+  await ensureChannelFolder(slug, meta, { runMeta: { ...meta, cleanMode: true } });
+  assert.equal(await exists(stale), false);
+});
+
 test("authoritative Codex alias archives conflicting directories and symlink parents without following them", async () => {
   for (const parentLink of [false, true]) {
     const root = path.join(scratch, `alias-${parentLink}`);

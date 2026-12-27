@@ -176,6 +176,8 @@ const claudeRunArgs = (ctx, target, id, label) => {
     permissionPromptTool: r.permissionPromptTool, pluginDirs: r.claudePluginDirs, instructionFile: r.instructionFile,
     disallowedTools: r.disallowedTools, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, target,
     engineId: id, harnessLabel: label, sideQuestion: r.sideQuestion === true, reviewOnly: r.reviewOnly === true,
+    // A clean turn starts the CLI with its skills switched off, on every Claude Code license.
+    clean: r.clean === true,
     // No login of the gateway's own reaches this child: buildClaudeEnv strips the family before the
     // license's provider environment is applied.
     claudeOauthToken: "",

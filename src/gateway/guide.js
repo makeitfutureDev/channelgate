@@ -354,6 +354,15 @@ export async function applyGatewayGuide(cwd, { platform = DEFAULT_PLATFORM, targ
   }
 }
 
+// A clean workspace offers no skill, the operating manual included (FEATURES.md "A clean turn
+// offers no skills on either harness"): a harness that discovers skills from the folder would
+// otherwise list it. Only the gateway's own copy is removed, read and removed contained in the
+// work folder; a foreign skill of the same name is left alone, as applyGatewayGuide leaves it.
+export async function removeGatewayGuide(cwd) {
+  const skillRel = path.join(".claude", "skills", SKILL);
+  if ((await readNoFollowWithin(cwd, path.join(skillRel, MARKER))) !== null) await removeWithin(cwd, skillRel);
+}
+
 // ── Admin operations behind the gateway MCP tools ─────────────────────────────
 
 // Overwrite one guide file's content in the override overlay. Propagates on the next message.

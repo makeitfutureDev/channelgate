@@ -198,6 +198,7 @@ for (const engine of ["claude", "codex"]) {
         assert.match(prompt, /explain that Clean mode makes these capabilities unavailable/);
         assert.match(prompt, /not a broken connection, missing login, or configuration fault/);
         assert.match(prompt, /engine-bundled baseline tools may remain/);
+        assert.match(prompt, /every skill \(organization, channel and personal skills, the gateway-usage operating guide/);
         assert.doesNotMatch(prompt, /\[Channel memory|\[Composio identities/);
       } else {
         assert.match(prompt, /does not prove that any optional account is configured or connected/);
