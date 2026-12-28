@@ -36,13 +36,6 @@ function harness({ state = { exists: false }, kind = "podman", rootless = true, 
     kind, rootless,
     routes: [
       ...extraRoutes,
-      { match: a => a[1] === "run" && a.some(arg => arg.endsWith(":/shared")), result: a => {
-        const root = a.find(arg => arg.endsWith(":/shared")).slice(0, -":/shared".length);
-        mkdirSync(path.join(root, "claude-projects"), { recursive: true });
-        mkdirSync(path.join(root, "codex-sessions/.cg-archive"), { recursive: true });
-        mkdirSync(path.join(root, ".archive-ready-v2"));
-        return { code: 0 };
-      } },
       { match: (a) => a[1] === "image" && a[2] === "inspect", result: { code: 0, stdout: "sha256:img|1.0.0" } },
       {
         match: (a) => a[1] === "inspect",

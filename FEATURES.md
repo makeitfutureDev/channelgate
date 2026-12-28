@@ -19592,6 +19592,7 @@ are retired, bullet by bullet; everything else stands.
   A built-in Codex session can be archived from either role's native picker. Its archived
   pathname resolves inside the existing sessions bind. On upgrade the gateway relocates the
   shared archive in place and preserves each lane’s previously hidden archive in its own HOME.
+  After migration, either role can start a turn while the other role is still attached.
   → TEST-PLAN: SSH runtime scope and history parity.
 - **Developers SSH into a channel container, not into the host** (`docs/SSH-ACCESS.md`). A person
   registers ONE public key once from chat (`add_credential` with type

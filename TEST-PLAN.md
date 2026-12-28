@@ -30414,6 +30414,14 @@ Documentation-only, engine-independent: no gateway runtime or Microsoft grants c
 
 The automated archive regression in `test/container-history-archive.test.ts` exercises both native paths, existing files, separate private HOMEs, retry and refusal. Its Linux namespace case uses actual bind mounts when unprivileged user namespaces are available.
 
+For the startup regression, repeat on each pinned engine in the disposable channels above.
+After migration, keep the admin SSH shell open and send a fresh member turn asking
+`Reply with LEASE-READY.` Require the reply while the shell is still open. Keep a member SSH
+shell open and repeat as the admin. Record the reply and the times the turn finished and the
+shell closed. In each trial the reply must arrive first, with no shared-history migration wait.
+`test/container-process-limit.test.js` covers the first migration with the caller’s lease held
+and the second lane starting while that first lease is still active.
+
 - Automated: `test/container-history.test.js` checks canonical per-channel mounts, channel/platform
   separation, bounded additive project migration, unchanged originals and timestamps, marker-last
   completion, conflict/size/depth limits and refusal of symlinks/hardlinks. The helper has no
