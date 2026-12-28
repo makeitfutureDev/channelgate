@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, stat, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { ensureTestEnv } from "./helpers.js";
@@ -37,6 +37,8 @@ test("v1 active and archived files survive migration, repeat preparation and nat
   await migrateSharedArchive(shared);
   await migrateSharedArchive(shared);
   for (const home of [project, admin]) {
+    // The old mountpoint directory is not writable by the lane user on a real volume.
+    await chmod(path.join(home, ".codex/archived_sessions"), 0o555);
     await prepareLaneArchive(home);
     await prepareLaneArchive(home);
     const codex = path.join(home, ".codex");
@@ -45,7 +47,8 @@ test("v1 active and archived files survive migration, repeat preparation and nat
     await symlink(active, path.join(codex, "sessions"));
     assert.equal((await stat(path.join(codex, "archived_sessions/private.jsonl"))).ino, inode);
     const [backup] = (await readdir(codex)).filter(name => name.startsWith(".cg-legacy-archive-"));
-    assert.equal(await readFile(path.join(codex, backup, "archived_sessions/private.jsonl"), "utf8"), home);
+    assert.equal(await readFile(path.join(codex, backup, "private.jsonl"), "utf8"), home);
+    await chmod(path.join(codex, backup), 0o700);
     for (const file of ["auth.json", "config.toml", "state_5.sqlite"]) assert.equal(await readFile(path.join(codex, file), "utf8"), home);
   }
   const inProject = path.join(project, ".codex");
