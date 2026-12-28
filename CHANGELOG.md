@@ -2,6 +2,8 @@
 
 ## 0.7.3 — in development
 
+- Fixed archiving shared Codex sessions from the native picker over SSH or remote attach. Existing rollouts migrate on first use, and each role keeps its own settings and login files.
+
 - Updated: channel containers ship Claude Code 2.1.355 with native Claude Opus 5.6 support.
 - Changed: a clean turn (a `/clean` thread, or a Lean conversation) offers no skills on Claude
   Code either. Claude Code's own built-in skills and the gateway's operating skills are switched

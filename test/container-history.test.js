@@ -34,11 +34,11 @@ test("history mounts and identity are channel-wide, with separate channel/platfo
   assert.equal(channelHistoryIdentity(member), channelHistoryIdentity(admin));
   assert.deepEqual(historyMounts(member), historyMounts(admin));
   assert.equal(channelHistoryRoot(member), path.join(`${runtimeArtifactsRoot()}-history`, currentInstallId(), "slack", "shared-example"));
-  assert.equal(historySeedMarker(member), path.join(channelHistoryRoot(member), ".project-history-seeded-v1.json"));
+  assert.equal(historySeedMarker(member), path.join(channelHistoryRoot(member), ".archive-ready-v2"));
   assert.notEqual(channelHistoryIdentity(member), channelHistoryIdentity(target("project", "msteams")));
   assert.notEqual(channelHistoryIdentity(member), channelHistoryIdentity(target("project", "slack", "other")));
   assert.deepEqual(historyMounts(member).map((m) => m.target), [
-    "/home/agent/.claude/projects", "/home/agent/.codex/sessions", "/home/agent/.codex/archived_sessions",
+    "/home/agent/.claude/projects", "/home/agent/.codex/sessions",
   ]);
   assert.ok(historyMounts(member).every((m) => m.type === "bind" && m.mode === "rw"));
   assert.throws(() => channelHistoryRoot(target("project", "slack", "../../../other")), /Invalid channel history path/);
@@ -138,7 +138,7 @@ test("helper CLI seeds only a read-only project HOME with no network or admin mo
   assert.equal(args[args.indexOf("--network") + 1], "none");
   assert.ok(args.includes("--read-only"));
   const volumes = args.flatMap((arg, i) => arg === "-v" ? [args[i + 1]] : []);
-  assert.deepEqual(volumes, [`${homeVolumeName({ ...t, runtimeScope: "project" })}:/legacy:ro`, `${channelHistoryRoot(t)}:/shared`]);
+  assert.deepEqual(volumes, [`${homeVolumeName({ ...t, runtimeScope: "project" })}:/home/agent:ro`, `${channelHistoryRoot(t)}:/shared`]);
   assert.ok(!volumes.some((v) => v.startsWith(`${homeVolumeName(t)}:`)));
   const mapped = buildHistorySeedArgs(t, { uidStrategy: "user" });
   assert.equal(mapped[mapped.indexOf("--user") + 1], "1000:1000");

@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { acquireKeyedLock } from "../../util/keyed-lock.js";
 import { containerLabels, containerName, installFilterArgs, isOurContainer, labelArgs, LABEL_CHANNEL, LABEL_FINGERPRINT, LABEL_IMAGE, LABEL_INSTALL, LABEL_MOUNTS, LABEL_PLATFORM, runtimeArtifactDir, runtimeArtifactRoots } from "./names.js";
-import { buildHistorySeedArgs, historyMounts, historySeedMarker } from "./history.js";
+import { buildHistorySeedArgs, buildLaneArchiveArgs, historyMounts, historySeedMarker } from "./history.js";
 import { CODEX_CONTAINER_AUTH_FILE, containerEnvDefaults, settleCredentialModes } from "./credentials.js";
 import { CONTAINER_AGENT_SSH_DIR, CONTAINER_EGRESS_CA, CONTAINER_EGRESS_DIR, CONTAINER_SOCKET_DIR } from "./image-paths.js";
 import { ensureEgressFor, releaseEgressFor } from "./egress-hook.js";
@@ -551,7 +551,10 @@ export function createContainerLifecycle({
       if (mount.kind === "mask-passthrough") continue;
       if (mount.type !== "bind" || !mount.source) continue;
       assertSafeBindSource(mount.source);
-      mkdirSync(mount.source, { recursive: true, mode: 0o700 });
+      // Only the migration may create individual history trees. Inventing an empty
+      // bind source before checking an existing store would hide a missing transcript tree.
+      const dir = mount.kind.startsWith("history-") ? path.dirname(mount.source) : mount.source;
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
       assertSafeBindSource(mount.source);
     }
   }
@@ -576,6 +579,10 @@ export function createContainerLifecycle({
 
   async function createContainer(caps, target, fingerprint, mountFingerprint) {
     ensureBindSources(target);
+    if (target.container.sharedHistory) {
+      const prepared = await cli.runWith(caps, buildLaneArchiveArgs(target, caps), { timeoutMs: 120_000 });
+      if (prepared.code !== 0) throw new Error("Could not prepare the private HOME archive link. Inspect this lane’s .codex/archived_sessions before retrying.");
+    }
     const args = buildCreateArgs(target, caps, { fingerprint, mountFingerprint });
     const result = await cli.runWith(caps, args, { timeoutMs: 120_000 });
     if (result.code === 0) return;
@@ -591,27 +598,37 @@ export function createContainerLifecycle({
 
   // The old project HOME is the only automatically publishable legacy source. An admin HOME
   // may contain host-carried /sudo sessions and remains intact for an explicit reviewed import.
-  // Serialize both role lanes, and wait for old project writers before taking the one-time copy.
-  async function prepareSharedHistory(caps, target, { ownLeaseId, signal, announce }) {
+  // Drain both lanes before relocating their shared archive. Old binds pin the same inode.
+  async function prepareSharedHistory(caps, target, { signal, announce }) {
     if (!target.container?.sharedHistory) return;
     const marker = historySeedMarker(target);
     const releaseHistory = await acquireKeyedLock("cg-channel-history", target.container.historyRoot, { signal });
     try {
-      if (existsSync(marker)) return;
-      const projectName = containerName({ ...target, runtimeScope: "project" });
+      const ready = lstatSync(marker, { throwIfNoEntry: false });
+      if (ready) {
+        const root = path.dirname(marker);
+        const archive = lstatSync(path.join(root, "codex-sessions/.cg-archive"), { throwIfNoEntry: false });
+        const projects = lstatSync(path.join(root, "claude-projects"), { throwIfNoEntry: false });
+        if (!ready.isDirectory() || !archive?.isDirectory() || !projects?.isDirectory() || lstatSync(path.join(root, "codex-archived-sessions"), { throwIfNoEntry: false })) {
+          throw new Error("Shared archive layout changed. Inspect the channel history store before retrying.");
+        }
+        return;
+      }
+      const lanes = ["project", "admin"].map(runtimeScope => containerName({ ...target, runtimeScope }));
       const occupants = () => {
-        const excluded = new Set([ownLeaseId]);
-        for (const waiter of preparing.get(projectName) || []) excluded.add(waiter.leaseId);
-        return reaper.leaseCount(projectName, { exclude: [...excluded] });
+        return lanes.reduce((count, name) => {
+          const excluded = new Set(Array.from(preparing.get(name) || [], waiter => waiter.leaseId));
+          return count + reaper.leaseCount(name, { exclude: [...excluded] });
+        }, 0);
       };
       while (occupants() > 0) {
-        announceOnce(announce, "Preparing shared channel history — waiting for existing project sessions to finish. Stop cancels this wait.");
+        announceOnce(announce, "Preparing shared channel history — waiting for existing channel sessions to finish. Stop cancels this wait.");
         await waitPoll(signal);
       }
       checkAbort(signal);
       const result = await cli.runWith(caps, buildHistorySeedArgs(target, caps), { timeoutMs: 120_000 });
       checkAbort(signal);
-      if (result.code !== 0) throw new Error("Could not prepare shared channel history. Original HOME volumes are unchanged; inspect the channel history migration before retrying.");
+      if (result.code !== 0) throw new Error("Could not prepare shared channel history. Inspect the transcript migration before retrying.");
       log(`[container] prepared shared conversation history for ${target.slug}`);
     } finally {
       releaseHistory();
@@ -696,7 +713,7 @@ export function createContainerLifecycle({
       await ensureEgressFor(target);
       settleTarget(target, { caps, img });
       ensureBindSources(target);
-      await prepareSharedHistory(caps, target, { ownLeaseId, signal, announce });
+      await prepareSharedHistory(caps, target, { signal, announce });
       const fingerprint = containerFingerprint(target);
       const mountFingerprint = containerMountFingerprint(target);
       target.container.fingerprint = fingerprint;

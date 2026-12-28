@@ -188,25 +188,25 @@ before preparing more credentials, and reconnecting selects the current scope. T
 Admin-mode + `containerFullAccessHome` refusal still applies to everyone.
 
 The shared transcript directories live under `~/ChannelGate/.runtime-history/<installId>/<platform>/<slug>/`
-(or beside the configured runtime artifact root). Both containers mount them into
-`/home/agent/.claude/projects`, `.codex/sessions` and
-`.codex/archived_sessions`. They contain no login files, file-backup snapshots or native SQLite job state.
-The first use copies legacy project history additively, after project writers finish, without
-changing the original HOME. Divergent files or unsafe links stop migration without overwriting.
+(or beside the configured runtime artifact root). Both containers bind the Claude projects
+directory at `~/.claude/projects` and the Codex rollout directory at `~/.codex/sessions`.
+Each private HOME links `.codex/archived_sessions` to `sessions/.cg-archive`, so the native
+picker can archive a rollout by rename. After active leases drain, the first preparation moves
+the existing shared archive directory in place. Each lane is recreated on its next use and
+retains its named volumes. An archive directory previously hidden under a lane's bind survives
+in that HOME at `.codex/.cg-legacy-archive-*/archived_sessions`. New installations still seed
+only the project HOME's transcript trees. Conflicting paths or unsafe links stop preparation.
 Legacy admin history remains in its original HOME for a reviewed import: older versions could
 copy host `/sudo` transcripts there, so it cannot safely be published wholesale.
 
-**Two Codex limits (Codex 0.174, found 2026-12-12).** Codex lists sessions from an index in each
+**Codex picker discovery.** Codex lists sessions from an index in each
 HOME (`~/.codex/state_5.sqlite`), not from the session files, and that index stays separate per
 role because it holds account, remote-control and tool records. A conversation the other role
 started is therefore missing from `codex resume`'s picker until it has been opened once by id:
 `codex resume <id>` (the command on the thread's Settings → Diagnostics page) opens it with its
 content, and from then on that role's picker lists it. Claude Code reads the shared files
-directly and is not affected. Second, archiving a Codex session inside a channel container fails
-with `Cross-device link (os error 18)`: the session and archive directories are two separate
-mounts, and Codex archives by moving the file between them. The session stays where it was and
-nothing is lost. Merging the two mounts fixes it and needs every channel container recreated;
-that change is not made yet.
+directly.
+
 `codex` in a session is the channel's **selected Codex license**, in that license's own directory
 in the channel's HOME — the same account a chat turn of that channel runs on:
 
