@@ -81,3 +81,16 @@ test("every caller kind on every chat system is listed the same names, descripti
     }
   }
 });
+
+test("the first tool listing maps shell access off to Read-only and distinguishes a one-task instruction", async () => {
+  const [place] = await seedToolListing();
+  for (const engine of ["claude", "codex"]) {
+    await withGatewayClient({ ...place.channel, authorId: LISTING_ADMIN, engine }, async (client) => {
+      const { tools } = await client.listTools();
+      const change = tools.find((tool: { name: string }) => tool.name === "change_setting");
+      assert.ok(change?.description.includes("turn shell access off"), engine + " is missing the shell-access example");
+      assert.match(change.description, /turn shell access off[^.]*posture\.mode[^.]*\bread\b/i);
+      assert.match(change.description, /don't use the shell for this[^.]*task[^.]*without changing/i);
+    });
+  }
+});

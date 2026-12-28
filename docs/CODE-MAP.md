@@ -207,7 +207,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   switch and entering Admin mode always an admin's; one coherent mode function writes them), `access.ts` (who may use and manage a
   conversation, its named members and managers: a manager's, checked against the current human
   members) and `policy.ts` (the approved-harness lock: an admin's) declare the rest of a
-  conversation's switches with their writers. Where a conversation's agent works and how it is
+  conversation's switches with their writers. The mode definition and the model-facing
+  `change_setting` description share the guidance mapping “turn shell access off” to Read-only
+  and keeping a one-task shell restriction local to the task. Where a conversation's agent works and how it is
   described are settings too, never written by voice: `workspace.ts` (the work folder, the
   additional folders and the Google Drive folder, every value through the containment checks the
   doors already shared), `directory.ts` (the agent directory profile; no profile in a direct

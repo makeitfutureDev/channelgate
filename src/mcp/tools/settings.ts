@@ -53,7 +53,7 @@ import { authorityRefusal, toolDoorRefusal } from "../../gateway/settings/author
 import { DIRECTORY_DESCRIPTION, DIRECTORY_EXAMPLES, DIRECTORY_HIDDEN } from "../../gateway/settings/directory.ts";
 import { PERSONAL_COMPOSIO_LABEL, PERSONAL_COMPOSIO_TOKEN, PERSONAL_REPLY_MENTIONS, PERSONAL_VOICE_AUTO_START } from "../../gateway/settings/personal.ts";
 import { POLICY_APPROVED_HARNESSES } from "../../gateway/settings/policy.ts";
-import { POSTURE_AUTO, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP, parseSwitch } from "../../gateway/settings/posture.ts";
+import { POSTURE_AUTO, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP, READ_MODE_GUIDANCE, parseSwitch } from "../../gateway/settings/posture.ts";
 import { SETTINGS } from "../../gateway/settings/registry.ts";
 import { RUNTIME_HARNESS, harnessListText, offeredHarnesses } from "../../gateway/settings/runtime.ts";
 import * as settings from "../../gateway/settings/service.ts";
@@ -514,6 +514,7 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
       + "the gateway's egress proxy enforces it. Legacy open-bridge egress or rawNetwork makes it advisory, and in /sudo direct-host threads it is advisory, with no OS-level egress cutoff. "
       + "Raw protocols tunnelled through the proxy remain subject to this policy. Private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel; "
       + "cloud-metadata addresses are always refused. It grants no host credential files or mounts. "
+      + `${READ_MODE_GUIDANCE} `
       + "Mode and Auto: admin lets admin authors bypass engine tool permission prompts inside this conversation's container while non-admins keep restricted tools; "
       + "Auto auto-approves engine tool prompts and enables workspace writes. Neither adds a mount: the container stays the filesystem and process boundary, "
       + "and while the operator's separate gateway-wide Full-access home switch is on, qualifying Admin-mode channels also mount the operator's home (masked credential stores; use the current resolved mount facts). "

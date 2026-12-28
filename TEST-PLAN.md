@@ -9256,10 +9256,17 @@ npm run check:static
      ChannelGate user. Restart the gateway once. Expected: the id is gone, one audit row, pending
      access requests intact. Pass: a second restart writes nothing.
   10. A voice call in the test channel: "turn on lean mode here". Expected: refused in words.
-  11. In an Admin-mode test channel an admin asks the agent "turn shell access off". Expected: an
-      admin approval card ("… LEAVES Admin mode …"), nothing changed before the click; after
-      Approve the channel is Read-only. Pass: one `channel_meta_changed` row, no refusal naming a
-      card that was never posted.
+  11. POSTURE-ACCESS-11. Run separately with Claude Code and Codex on each chat system. Start
+      each run in a disposable Admin-mode channel, as an organization admin, with the selected
+      engine as the channel default. Record the current audit position after setup.
+      In a fresh thread mention the agent with “turn shell access off”. Without a follow-up,
+      expect one “LEAVES Admin mode” approval card for Read-only. Check Settings still shows
+      Admin and no `channel_meta_changed` row for this request. Click Approve once. Pass if
+      Settings now shows Read-only and exactly one new `channel_meta_changed` row records the change.
+      Restore Admin via Settings, record the new audit position, and in another fresh thread
+      mention the agent with “Don't use the shell for this. What is two plus two?” Expect 4,
+      no shell or `change_setting` call in the turn trace, no approval card, Admin still selected,
+      and no new `channel_meta_changed` row.
   12. Any member types `@agent /mode` in a test channel whose network is advisory (legacy bridge or
       raw network). Expected: the answer lists what each mode does and says the switch is advisory
       for this container. Pass: the advisory sentence is present.
