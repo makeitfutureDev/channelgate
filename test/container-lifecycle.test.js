@@ -69,7 +69,7 @@ test("mounts: only the shared SSH identity subtree is mounted from config, read-
   const t = target("mounts-chan");
   const allowedUnderRoot = new Set([cleanWorkspaceFolder("mounts-chan", "slack"), runtimeSocketDir(), agentSshDir()]);
   const kinds = t.container.mounts.map((m) => m.kind);
-  assert.deepEqual(kinds, ["workdir", "clean", "artifacts", "tmp", "var-tmp", "codex-socket", "home", "agent-ssh", "history-claude-projects", "history-codex-sessions", "history-codex-archived-sessions", "socket", "codex-auth"]);
+  assert.deepEqual(kinds, ["workdir", "clean", "artifacts", "tmp", "var-tmp", "codex-socket", "home", "agent-ssh", "history-claude-projects", "history-codex-sessions", "socket", "codex-auth"]);
 
   for (const mount of t.container.mounts) {
     if (mount.type === "volume" || mount.type === "tmpfs") continue;
@@ -142,7 +142,7 @@ test("operator home: granted only to adminMode channels while the gateway switch
   // The credential-store masks after the storage one depend on what exists inside the real home
   // (test/operator-home-credential-masks.test.js pins them); everything after the grant is a mask.
   const grantAt = kinds.indexOf("operator-home");
-  assert.deepEqual(kinds.slice(0, grantAt + 2), ["workdir", "clean", "artifacts", "tmp", "var-tmp", "codex-socket", "home", "agent-ssh", "history-claude-projects", "history-codex-sessions", "history-codex-archived-sessions", "socket", "codex-auth", "operator-home", "mask"]);
+  assert.deepEqual(kinds.slice(0, grantAt + 2), ["workdir", "clean", "artifacts", "tmp", "var-tmp", "codex-socket", "home", "agent-ssh", "history-claude-projects", "history-codex-sessions", "socket", "codex-auth", "operator-home", "mask"]);
   assert.ok(kinds.slice(grantAt + 1).every((kind) => kind === "mask"));
   const grant = admin.container.mounts.find((m) => m.kind === "operator-home");
   assert.equal(grant.type, "bind");
@@ -540,7 +540,7 @@ test("shared history migration drains an active project writer without double-ex
   try {
     await h.lifecycle.ensureUp(t, { lease: own });
     assert.equal(polls, 2, "one writer must remain after excluding the preparatory lease once");
-    assert.equal(h.fake.find("run").filter((argv) => argv.includes("--entrypoint")).length, 1);
+    assert.equal(h.fake.find("run").filter((argv) => argv.some(arg => arg.endsWith(":/home/agent:ro"))).length, 1);
   } finally { writer.release(); own.release(); }
 });
 
@@ -1115,4 +1115,34 @@ test("operator home: a start that fails on a missing bind source is rebuilt once
   plain.fake.addRoute({ match: (a) => a[1] === "start", result: { code: 125, stderr } });
   await assert.rejects(plain.lifecycle.ensureUp(pt), (error) => error.message.endsWith(stderr));
   assert.equal(plain.fake.find("rm").length, 0);
+});
+
+test("upgrading the two-bind history fingerprint recreates the lane with its private HOME", async () => {
+  const h = harness({ state: { exists: true, status: "running" } });
+  const t = await warmed(h, target("archive-old-layout"));
+  const old = { ...t, container: { ...t.container, mounts: [...t.container.mounts, {
+    kind: "history-codex-archived-sessions", type: "bind", mode: "rw",
+    source: path.join(t.container.historyRoot, "codex-archived-sessions"),
+    target: "/home/agent/.codex/archived_sessions",
+  }] } };
+  h.state.fingerprint = containerFingerprint(old);
+  h.state.mountFingerprint = containerMountFingerprint(old);
+  assert.notEqual(h.state.mountFingerprint, t.container.mountFingerprint);
+  const result = await h.lifecycle.ensureUp(t);
+  assert.equal(result.created, true);
+  const steps = h.fake.calls.map(call => call.argv);
+  const removed = steps.findIndex(args => args[1] === "rm");
+  const linked = steps.findIndex(args => args.includes(`${t.container.homeVolume}:/home/agent`) && args.includes("--entrypoint"));
+  const created = steps.findIndex(args => args[1] === "run" && args[2] === "-d");
+  assert.ok(removed >= 0 && removed < linked && linked < created);
+  assert.ok(steps[created].includes(`${t.container.homeVolume}:/home/agent`));
+  assert.equal(steps.some(args => args.includes("volume") && args.includes("rm")), false);
+});
+
+test("a missing migrated tree fails closed before container reuse", async () => {
+  const h = harness();
+  const t = await warmed(h, target("archive-missing-tree"));
+  rmSync(path.join(t.container.historyRoot, "codex-sessions/.cg-archive"), { recursive: true });
+  await assert.rejects(h.lifecycle.ensureUp(t), /archive layout changed/);
+  assert.equal(h.fake.find("run").length, 0);
 });

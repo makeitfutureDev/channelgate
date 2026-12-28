@@ -6,6 +6,7 @@
   Leaving Admin mode requires the existing approval card. A one-task instruction to avoid
   the shell applies only to that task.
 - Fixed: voice calls report why a thread could not be marked Done, including when the starter must wait for live work to finish. Repeating the request on a completed thread reports that it was already Done.
+- Fixed archiving shared Codex sessions from the native picker over SSH or remote attach. Existing rollouts migrate on first use, and each role keeps its own settings and login files. Regression coverage checks that a second turn can start with the other role still active.
 
 - Updated: channel containers ship Claude Code 2.1.355 with native Claude Opus 5.6 support.
 - Changed: a clean turn (a `/clean` thread, or a Lean conversation) offers no skills on Claude

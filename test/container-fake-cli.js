@@ -2,6 +2,9 @@
 // process execution in src/runtimes/container/ goes through one injectable `exec(argv, opts)`, so
 // this records the exact command lines and returns canned results — no test ever touches a real
 // container binary.
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+
 export function podmanInfo({ rootless = true, version = "5.7.0" } = {}) {
   return JSON.stringify({
     host: { buildahVersion: "1.42.1", cgroupManager: "systemd", cgroupVersion: "v2", security: { rootless } },
@@ -49,6 +52,16 @@ export function createFakeCli({
     if (rest[0] === "exec" && rest[1] === "--help") return { code: 0, stdout: EXEC_HELP, stderr: "" };
     if (rest[0] === "run" && rest.includes("--rm") && rest.includes("--cpus")) {
       return cgroupLimits ? { code: 0, stdout: "CG_LIMITS_VERIFIED\n", stderr: "" } : { code: 125, stdout: "", stderr: "cgroup controllers not delegated" };
+    }
+    if (rest[0] === "run" && rest.includes("--rm")) {
+      const shared = rest.find((arg, i) => rest[i - 1] === "-v" && arg.endsWith(":/shared"));
+      if (shared) {
+        // A successful history helper publishes the layout before the next ensureUp.
+        const root = shared.slice(0, -":/shared".length);
+        mkdirSync(path.join(root, "claude-projects"), { recursive: true });
+        mkdirSync(path.join(root, "codex-sessions/.cg-archive"), { recursive: true });
+        mkdirSync(path.join(root, ".archive-ready-v2"), { recursive: true });
+      }
     }
     return { code: 0, stdout: "", stderr: "" };
   }

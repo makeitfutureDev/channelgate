@@ -61,12 +61,13 @@ function safeJson(line) {
   try { return JSON.parse(line); } catch { return null; }
 }
 
-async function walkJsonl(dir, out = []) {
+async function walkJsonl(dir, out = [], root = dir) {
   let entries = [];
   try { entries = await readdir(dir, { withFileTypes: true }); } catch (error) { if (error.code === "ENOENT") return out; throw error; }
   for (const entry of entries) {
+    if (dir === root && entry.name === ".cg-archive") continue;
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) await walkJsonl(full, out);
+    if (entry.isDirectory()) await walkJsonl(full, out, root);
     else if (entry.isFile() && entry.name.endsWith(".jsonl")) out.push(full);
   }
   return out;
@@ -86,7 +87,7 @@ async function indexedRolloutPath(stateDir, sessionId) {
       db = new DatabaseSync(path.join(stateDir, name), { readOnly: true });
       const row = db.prepare("SELECT rollout_path FROM threads WHERE id = ? AND rollout_path IS NOT NULL").get(sessionId);
       const candidate = String(row?.rollout_path || "");
-      if (candidate && within(candidate, path.join(stateDir, "sessions"))) {
+      if (candidate && within(candidate, path.join(stateDir, "sessions")) && !within(candidate, path.join(stateDir, "sessions/.cg-archive"))) {
         // The index outlives the file: a shared history store mounted over `sessions/` (or a
         // Codex cleanup) leaves rows whose rollout is gone. A dangling path is a MISS for the
         // filename scan below, never an open() that aborts the resume it was meant to meter.

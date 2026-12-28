@@ -71,7 +71,7 @@ test("project authors retain separate HOME, tmp and artifacts while channel conv
   assert.equal(contains(admin.artifactDir, member.artifactDir), false);
   assert.equal(contains(member.artifactDir, admin.artifactDir), false);
   const histories = (target) => target.container.mounts.filter((mount) => mount.kind.startsWith("history-"));
-  assert.ok(histories(admin).length >= 3);
+  assert.equal(histories(admin).length, 2);
   assert.deepEqual(histories(member), histories(admin));
   assert.equal(member.container.historyRoot, admin.container.historyRoot);
   assert.equal(member.container.sharedHistory, true);

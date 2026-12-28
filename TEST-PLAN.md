@@ -30435,6 +30435,24 @@ Documentation-only, engine-independent: no gateway runtime or Microsoft grants c
 
 ### Shared channel history across roles
 
+**SSH-HISTORY-SHARED-01-A · native archive after upgrade (live pending)**
+
+1. Use two disposable private Worker/Auto channels with distinct work folders, one pinned to built-in Codex and one to built-in Claude Code. Give an approved member and an organization admin separate SSH keys and grants. Leave operator-home access off. Record the candidate revision, image ID, CLI versions, actor roles and old container IDs.
+2. On the preceding build, create a Codex session with the prompt `Remember ARCHIVE-QA-731. Reply OK.` Record its ID. With the fixture idle, stage a second, known archived rollout in the old shared archive directory. Record both filenames, inodes and SHA-256 digests. Put different harmless canaries in each lane at `~/.codex/qa-private` and `~/.claude/qa-private`. Keep actual login files closed. End both attachments.
+3. Upgrade the QA daemon. Use the member’s `ssh <fixture-alias>` command and the admin’s VS Code Remote-SSH command from “show SSH access.” Open a terminal in the same fixture work folder. Capture the new container IDs, persistent HOME volume names and the history lines from `/proc/self/mountinfo`. Both containers must recreate on demand, retain their own volumes and canaries, and see the original active and archived files with the recorded digests. In each shell, `readlink ~/.codex/archived_sessions` must print `sessions/.cg-archive`. Inspect the active file under its dated directory, since a recursive search under `sessions` also reaches the archive.
+4. As the other role, open `codex resume <id>` once to populate its private picker index. Exit without sending a turn. In `codex resume`, select that ID and choose Archive. In both shells require the dated pathname to be absent and `~/.codex/archived_sessions/<filename>` to have the pre-archive inode and digest taken immediately before the action. The acting picker must omit the active entry. Reconnect and verify both archived rollouts persist. Repeat with the roles reversed and a fresh ID.
+5. In the Claude fixture, start a session with `Remember CLAUDE-QA-731. Reply OK.` Record its ID, then close it. Have the other role select it in `claude --resume` from the same work folder and ask `What marker did I give you?` Require the same ID, the marker, and the transcript under `~/.claude/projects/<project-key>/<id>.jsonl`. Repeat in the reverse direction after reconnect. Verify each role reads its own private canaries and that the unrelated channel sees neither fixture transcript. Remove the disposable fixtures after recording results.
+
+The automated archive regression in `test/container-history-archive.test.ts` exercises both native paths, existing files, separate private HOMEs, retry and refusal. Its Linux namespace case uses actual bind mounts when unprivileged user namespaces are available.
+
+For the startup regression, repeat on each pinned engine in the disposable channels above.
+After migration, keep the admin SSH shell open and send a fresh member turn asking
+`Reply with LEASE-READY.` Require the reply while the shell is still open. Keep a member SSH
+shell open and repeat as the admin. Record the reply and the times the turn finished and the
+shell closed. In each trial the reply must arrive first, with no shared-history migration wait.
+`test/container-process-limit.test.js` covers the first migration with the caller’s lease held
+and the second lane starting while that first lease is still active.
+
 - Automated: `test/container-history.test.js` checks canonical per-channel mounts, channel/platform
   separation, bounded additive project migration, unchanged originals and timestamps, marker-last
   completion, conflict/size/depth limits and refusal of symlinks/hardlinks. The helper has no

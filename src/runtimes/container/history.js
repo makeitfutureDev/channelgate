@@ -3,8 +3,9 @@
 import path from "node:path";
 import { runtimeArtifactsRoot } from "../../config/paths.js";
 import { runtimeArtifactDir, homeVolumeName, currentInstallId } from "./names.js";
+import { migrateSharedArchive, prepareLaneArchive } from "./history-archive.ts";
 
-const MARKER = ".project-history-seeded-v1.json";
+const MARKER = ".archive-ready-v2";
 
 export function channelHistoryRoot(target) {
   const slug = String(target?.slug || "");
@@ -30,7 +31,6 @@ export function historyMounts(target) {
   return [
     ["claude-projects", "/home/agent/.claude/projects"],
     ["codex-sessions", "/home/agent/.codex/sessions"],
-    ["codex-archived-sessions", "/home/agent/.codex/archived_sessions"],
   ].map(([name, destination]) => ({
     kind: `history-${name}`, type: "bind", source: path.join(root, name), target: destination, mode: "rw",
   }));
@@ -41,8 +41,8 @@ export function historyMounts(target) {
 // selects transcript trees, never that HOME's login/configuration files or daemon/admin state.
 // The lifecycle holds the channel-wide history lock and drains project writers before invoking it.
 export async function seedProjectHistory({
-  sourceRoot,
-  sharedRoot,
+  sourceRoot = "",
+  sharedRoot = "",
   maxFiles = 20_000,
   maxEntries = 40_000,
   maxBytes = 512 * 1024 * 1024,
@@ -106,11 +106,15 @@ export async function seedProjectHistory({
 
   await directory(source);
   await directory(destination, true);
-  try {
-    const saved = await readFile(marker, 4096);
+  const saved = await readFile(marker, 4096).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  if (saved) {
     if (JSON.parse(saved.contents.toString("utf8")).version !== 1) throw new Error("Invalid channel history migration marker");
+    await directory(path.join(destination, "claude-projects"));
     return { ...stats, alreadySeeded: true };
-  } catch (error) { if (error.code !== "ENOENT") throw error; }
+  }
 
   async function walk(from, to, depth = 0) {
     if (depth > maxDepth) throw new Error("Channel history migration depth limit exceeded");
@@ -173,14 +177,25 @@ export async function seedProjectHistory({
   return { ...stats, alreadySeeded: false };
 }
 
-export function buildHistorySeedArgs(target, caps) {
+function historyHelperArgs(target, caps) {
   const c = target.container;
   const args = ["run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"];
   if (caps.uidStrategy === "keep-id") args.push("--userns=keep-id");
   else if (c.uid != null && c.gid != null) args.push("--user", `${c.uid}:${c.gid}`);
-  args.push("-v", `${homeVolumeName({ ...target, runtimeScope: "project" })}:/legacy:ro`);
+  return args;
+}
+
+export function buildLaneArchiveArgs(target, caps) {
+  return [...historyHelperArgs(target, caps), "-v", `${target.container.homeVolume}:/home/agent`,
+    "--entrypoint", "/usr/local/bin/node", target.container.image, "--input-type=module", "-e",
+    `await (${prepareLaneArchive.toString()})("/home/agent")`];
+}
+
+export function buildHistorySeedArgs(target, caps) {
+  const args = historyHelperArgs(target, caps);
+  args.push("-v", `${homeVolumeName({ ...target, runtimeScope: "project" })}:/home/agent:ro`);
   args.push("-v", `${channelHistoryRoot(target)}:/shared`);
-  args.push("--entrypoint", "node", c.image, "--input-type=module", "-e",
-    `const result = await (${seedProjectHistory.toString()})({ sourceRoot: "/legacy", sharedRoot: "/shared" }); process.stdout.write(JSON.stringify(result));`);
+  args.push("--entrypoint", "/usr/local/bin/node", target.container.image, "--input-type=module", "-e",
+    `const result = await (${seedProjectHistory.toString()})({ sourceRoot: "/home/agent", sharedRoot: "/shared" }); await (${migrateSharedArchive.toString()})("/shared"); process.stdout.write(JSON.stringify(result));`);
   return args;
 }

@@ -686,7 +686,14 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   the run closed with the `npm run build:image` remedy, a stale one is flagged and rebuilt on update),
   the lifecycle (create/start/stop, recreate by create-time fingerprint and image ID, leases, the
   idle reaper), exec (session-leader helpers so a later exec can signal the whole tree),
-  credentials, the per-channel HOME volume and the mounts, the operator's VS Code lease
+  credentials, the per-channel HOME volume and the mounts. `history.js` seeds project transcripts
+  and mounts `.claude/projects` and `.codex/sessions`. Under the channel lock,
+  `history-archive.ts` moves the shared archive to `codex-sessions/.cg-archive` by inode-preserving
+  rename. During migration, both lanes drain active leases and exclude callers preparing their
+  containers. Later starts validate the completed layout and skip that wait.
+  A separate helper sees only the lane HOME to preserve its old private directory and
+  link `.codex/archived_sessions` there. Active-rollout accounting skips the reserved subtree.
+  The operator's VS Code lease
   (`npm run vscode -- <channel>`). The operator's terminal and VS Code attach are served by the
   daemon, `src/gateway/terminal-attach.ts` (a socket under the runtime root's `config/`: the
   container brought up as for a turn, its lease, the editor lease and the relayed logins held while

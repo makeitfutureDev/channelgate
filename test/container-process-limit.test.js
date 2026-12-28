@@ -136,6 +136,22 @@ async function running(h, t, { pid = 4242 } = {}) {
   h.reads.length = 0;
 }
 
+test("ensureUp prepares shared history once while turns in both lanes hold their leases", async () => {
+  const h = harness();
+  const admin = target("pids-history-leases");
+  const project = resolveRuntime(admin.slug, admin.meta, { isAdminAuthor: false, settings: SETTINGS });
+  const first = h.reaper.acquireLease(admin, { kind: "run", id: "first" });
+  try {
+    await h.lifecycle.ensureUp(admin, { lease: first, signal: AbortSignal.timeout(2000) });
+    const second = h.reaper.acquireLease(project, { kind: "run", id: "second" });
+    try {
+      await h.lifecycle.ensureUp(project, { lease: second, signal: AbortSignal.timeout(2000) });
+    } finally { second.release(); }
+    const migrations = h.fake.find("run").filter(argv => argv.some(arg => arg.endsWith(":/shared")));
+    assert.equal(migrations.length, 1);
+  } finally { first.release(); }
+});
+
 test("ensureUp: a full container with nobody else inside is restarted before the turn is exec'd into it", async () => {
   const h = harness();
   const t = target("pids-reclaim");
