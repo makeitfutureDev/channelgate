@@ -10163,10 +10163,10 @@ modules (`public/admin-teams-doctor.js`, `public/admin-composio-policy.js`,
 `public/admin-licenses.js`) stay in place. Conversation templates stay on the Conversations page
 with the conversation editor, which another change moves.
 
-The sections work as before, with the same requests and messages: Reconnect and Disconnect Slack,
-Connect and Disconnect Google Chat and Teams are requests of their own (no body) that repaint the
-card's banner and its summary badge, and a refused connect shows the reason in the banner; the
-Teams doctor runs the checks, shows the server's text as text, approves an installer only after
+The Slack Reconnect and Disconnect controls and the Google Chat and Teams Connect and Disconnect
+controls each send a separate POST with no settings fields. The dashboard sends an empty JSON
+object. Each control repaints the card’s banner and summary badge, and a refused connection
+shows its reason in the banner. The Teams doctor runs the checks, shows the server's text as text, approves an installer only after
 the confirmation through `PUT /api/users/:id`, and reconciles the Graph subscriptions; "Sync all
 now" refuses while the page holds unsaved edits and then follows the run; one Save sends only what
 moved in any section, nested fields such as the Teams meeting transcripts included. Write-only

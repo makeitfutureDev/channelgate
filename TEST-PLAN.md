@@ -38,6 +38,20 @@
   arriving after completion separately. For a connected control, stop a fresh long turn online
   and record click-to-stop latency. Confirm the fixture ends connected with no active turns.
 
+- [ ] **ADMIN-SETTINGS2-RELEASE-04**. Use an isolated, connected gateway with an admin and a
+  private channel where an approved member can get an “ok” reply. Record the revision,
+  connection identity and settings fingerprint. In Settings → Chat connections → Slack, click
+  **Disconnect**, then send `@agent reply only with ok` in a fresh root. Require HTTP 200,
+  disconnected health, a “Not connected” banner and badge, and zero replies after 120 seconds
+  offline. Click **Reconnect**. Require HTTP 200, connected health, the original bot and
+  workspace in the banner, a “Connected” badge and “✓ reconnected”. For each click require
+  its own POST to `/api/slack/disconnect` or `/api/slack/reconnect` with `X-CG-Request: 1`
+  and no settings fields (an absent body or `{}` is valid), no settings save, and “All changes
+  saved” throughout. Verify the corresponding `platform_disconnect` and `platform_connect`
+  audit events and unchanged settings fingerprint. The controls are engine-independent.
+  Send the same prompt in fresh roots pinned to Claude Code and Codex. Require a matching
+  `run_config` and one “ok” answer in each. Record an engine startup error as a separate outcome.
+
 ## A clean turn offers no skills on either harness (0.7.3, 2026-12-28)
 
 Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3).
