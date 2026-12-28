@@ -23,6 +23,21 @@
   and verify the history is unchanged. Reconnect, confirm **Run now** once, and verify one new
   manual run and one copy of the reminder in Slack. Delete the reminder and verify its absence.
 
+- [ ] **REC-305** (Claude Code and Codex). Use an isolated gateway, an admitted author and two
+  fresh private Slack threads, one pinned to each harness. In each ask “Run `sleep 120` in the
+  shell, then reply only with DONE-<unique marker>.” Record the thread, author, session and
+  `run_config`. With only these two turns active, restart the fixture with Slack held offline.
+  Verify the candidate revision, disconnected health, both surviving rows and zero replays.
+  Reconnect, reconnect twice during replay and once after completion. Require one
+  `run_recover` and one matching final reply per original thread under its original identity.
+  Repeat with fresh markers. While the gateway is offline, press native **Stop** in each thread
+  as its author and record click times. Reconnect and correlate `run_stop_requested`,
+  `agent_session_stopped` and `run_recover` by thread. A processed Stop before replay must
+  prevent it. A Stop received during replay must cancel that run, leave no marker reply and
+  retire the row. Reconnect again to verify neither returns. Record an undelivered event or one
+  arriving after completion separately. For a connected control, stop a fresh long turn online
+  and record click-to-stop latency. Confirm the fixture ends connected with no active turns.
+
 ## A clean turn offers no skills on either harness (0.7.3, 2026-12-28)
 
 Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3).

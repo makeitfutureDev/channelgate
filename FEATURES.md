@@ -16159,6 +16159,10 @@ revisions on failed sync. Details and compatibility limits: `docs/SKILLS.md`.
   not automatically replayed. Restart survivors reserve their thread order before Slack connects,
   receive progress together, and use the normal global run limit. New messages use the existing
   queue/steer controls; reconnecting Slack retries pending recovery without another daemon restart.
+  Native Stop takes effect when the gateway processes the authorized Slack event. While Socket
+  Mode is disconnected, an offline click is invisible to recovery. A Stop processed while the
+  turn is reserved cancels the reservation. If Slack delivers it during replay, it stops the
+  active turn. Work already performed before delivery can have effects that Stop cannot undo.
   A survivor in a Slack channel waits, in its reserved place, until the membership pass has
   verified that channel (`membershipAdmitsRecovery`, `src/slack/run-recovery.ts`): the daemon
   starts the waiting recovery when a verification completes, logs `run_recover_wait` once, and
