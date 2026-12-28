@@ -12708,6 +12708,8 @@ its Slack checkmark, without dispatching an engine task, stopping running work o
 Only an explicit completion request triggers it; an agent reporting that its task finished does
 not imply acceptance. The voice identifies the conversation and reports the tool's actual result.
 
+Gemini and ChatGPT wait for the completion result and repeat its refusal reason. Live work tells the starter to try again after it stops. An unavailable thread gets a lookup or access explanation. Repeating a successful request with a new tool call reports that the thread was already Done.
+
 The caller must be the starter and retain current channel/private/sudo access. The exact target
 must match the call's bound thread; ambiguous references are resolved first and a different
 thread must be opened before completion. Revocation, moving the call or hanging up during the

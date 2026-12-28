@@ -156,6 +156,7 @@ for (const system of SYSTEMS) {
     assert.equal(system.native("g1") ? group : String(group).startsWith("group:") || group === system.native("g1"), true);
     await assert.rejects(f.surface.indexOpenedThread(f.connector, { channelId: system.channel, slug: f.entry.slug, threadKey: "", creatorId: system.me, title: "x", posted: null }), (error: any) => error.status === 502);
 
+    await assert.rejects(f.surface.markDone(f.connector, { channelId: system.channel, threadKey: "unknown-thread", userId: system.me }), /could not find.*thread/i);
     assert.deepEqual(await f.surface.markDone(f.connector, { channelId: system.channel, threadKey: String(key), userId: system.me }), { done: true, alreadyDone: false, title: "Start the audit" });
     assert.equal(threads.getPlatformThread(system.channel, key).status, "done");
     assert.equal((await f.surface.markDone(f.connector, { channelId: system.channel, threadKey: String(key), userId: system.me })).alreadyDone, true);

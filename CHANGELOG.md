@@ -5,6 +5,7 @@
 - Fixed: “turn shell access off” directs the agent to request Read-only on the first turn.
   Leaving Admin mode requires the existing approval card. A one-task instruction to avoid
   the shell applies only to that task.
+- Fixed: voice calls report why a thread could not be marked Done, including when the starter must wait for live work to finish. Repeating the request on a completed thread reports that it was already Done.
 
 - Updated: channel containers ship Claude Code 2.1.355 with native Claude Opus 5.6 support.
 - Changed: a clean turn (a `/clean` thread, or a Lean conversation) offers no skills on Claude

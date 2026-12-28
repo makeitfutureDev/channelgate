@@ -326,7 +326,10 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     const entry = await getChannelEntry(channelId);
     const ctx = await access(client, userId);
     const row = getPlatformThread(channelId, threadKey) as any;
-    if (!entry || !row || row.starter_id !== userId || !(ctx.user.approved || ctx.user.isAdmin) || !await ctx.allows({ ...entry, channelId }, threadKey)) throw DENIED();
+    if (!entry || !(ctx.user.approved || ctx.user.isAdmin) || !await ctx.allows({ ...entry, channelId }, threadKey) || !row) {
+      throw refuse(403, "Could not find this thread among the conversations you can access.");
+    }
+    if (row.starter_id !== userId) throw DENIED();
     // This callback is synchronous: after it, no awaited work separates authorization from the write.
     assertCurrent?.();
     const alreadyDone = row.done_ms > 0;
