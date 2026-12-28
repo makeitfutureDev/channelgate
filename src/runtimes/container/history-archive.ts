@@ -80,11 +80,12 @@ export async function prepareLaneArchive(home: string) {
   if (old) {
     if (!old.isDirectory()) throw new Error("Unsafe lane archive entry");
     // Previously shadowed by the archive bind. Keep even an unimportable admin
-    // archive private, without walking it or overwriting another backup.
-    const backup = await fs.mkdtemp(path.join(codex, ".cg-legacy-archive-"));
-    await syncDir(codex);
-    await fs.rename(archive, path.join(backup, "archived_sessions"));
-    await syncDir(backup);
+    // archive private, without walking it or overwriting another backup. The old
+    // mountpoint directory may belong to another id in the lane's user namespace,
+    // so it can only be renamed inside its own parent: moving a directory under a
+    // new parent needs write access to the directory itself.
+    const { randomUUID } = await import("node:crypto");
+    await fs.rename(archive, path.join(codex, `.cg-legacy-archive-${randomUUID()}`));
     await syncDir(codex);
   }
   await fs.symlink(target, archive);

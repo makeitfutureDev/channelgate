@@ -194,7 +194,7 @@ Each private HOME links `.codex/archived_sessions` to `sessions/.cg-archive`, so
 picker can archive a rollout by rename. After active leases drain, the first preparation moves
 the existing shared archive directory in place. Each lane is recreated on its next use and
 retains its named volumes. An archive directory previously hidden under a lane's bind survives
-in that HOME at `.codex/.cg-legacy-archive-*/archived_sessions`. New installations still seed
+in that HOME at `.codex/.cg-legacy-archive-*`. New installations still seed
 only the project HOME's transcript trees. Conflicting paths or unsafe links stop preparation.
 Legacy admin history remains in its original HOME for a reviewed import: older versions could
 copy host `/sudo` transcripts there, so it cannot safely be published wholesale.
