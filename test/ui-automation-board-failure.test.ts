@@ -14,10 +14,30 @@ import {
   failureWebhookPlaceholder, notificationFacts, ownerField,
 } from "../ui/views/automation-failure.ts";
 import { buildNotifyPatch, FAILURE_DESTINATIONS } from "../src/gateway/automation-notify.ts";
+import { ApiError, createApi } from "../ui/kit/api.ts";
+import { failureText } from "../ui/views/automation-board.ts";
 import type { AutomationItem } from "../ui/contracts/automations.ts";
 
 const release = readFileSync(new URL("../ui/views/automation-board.ts", import.meta.url), "utf8");
 const quoted = (text: string) => JSON.stringify(text);
+
+test("Run now shows the disconnected chat reason from the reminder POST", async t => {
+  const reason = "The chat platform for this conversation is not connected right now.";
+  t.mock.method(globalThis, "fetch", async () => Response.json({ error: reason }, { status: 503 }));
+  const api = createApi({ kind: "admin", ui: "" });
+  await assert.rejects(api.post("/api/automation-board/C_TEST/reminder/run"), error => {
+    assert.equal(failureText(error), reason);
+    return true;
+  });
+});
+
+test("the board keeps its fallback for other 503 responses and network failures", () => {
+  const fallback = "Couldn’t reach the gateway. Try again.";
+  for (const body of [undefined, { error: "unavailable" }, { error: "upstream socket closed" }]) {
+    assert.equal(failureText(new ApiError(503, "", body, "Request failed (503)")), fallback);
+  }
+  assert.equal(failureText(new TypeError("fetch failed")), fallback);
+});
 
 test("the release section offers the server's destinations, the pings and the words", () => {
   assert.deepEqual(FAILURE_DESTINATION_CHOICES.map(([value]) => value), [...FAILURE_DESTINATIONS], "every server destination, in the server's order");

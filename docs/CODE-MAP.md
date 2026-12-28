@@ -851,6 +851,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   shared views (`ui/views/`), the admin pages (`ui/admin-pages/<view>.ts` + `<view>.page.json`),
   the Activity pages and chrome (`ui/activity/`), and the response contracts both sides
   type-check against (`ui/contracts/`, the only `ui/` path `src/` may import, as `import type`).
+  Both dashboards use `ui/views/automation-board.ts` to show the scheduler’s disconnected-chat
+  refusal for Run now. Other HTTP 503 responses use the board’s generic gateway message.
   `npm run build:ui` (`scripts/build-ui.ts`) writes the committed release under `public/ui/`:
   each module, the hand-written stylesheets beside them and `public/ui/release.json` (pages,
   styles, file hashes, the security epoch of `ui/security.json`). The server serves it at

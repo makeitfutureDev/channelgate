@@ -12,6 +12,17 @@
 > with a QA registry case. A new section's heading carries its date or release.
 
 
+## Slack disconnect and reconnect (0.7.3)
+
+- [ ] **ADM-013** (engine-independent reminder delivery). On an isolated gateway, use an
+  approved owner and a private Slack conversation. Create a recurring reminder with a unique
+  message and its next fire well outside the test window. Open its Runs tab in Automations
+  and record the history. Disconnect Slack in Settings, click **Run now** and confirm once.
+  Require the run POST to return 503 and its `error` and the visible failure toast to both say
+  “The chat platform for this conversation is not connected right now.” Reload the Runs tab
+  and verify the history is unchanged. Reconnect, confirm **Run now** once, and verify one new
+  manual run and one copy of the reminder in Slack. Delete the reminder and verify its absence.
+
 ## A clean turn offers no skills on either harness (0.7.3, 2026-12-28)
 
 Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3).

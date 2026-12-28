@@ -10581,8 +10581,9 @@ included".
   normal `runSchedule` path (same author, delivery and one-time attempt budget), recorded with
   `trigger: "manual"` and `triggeredBy`; a paused automation stays paused. Refused for thread loops
   (400), while the automation is running or still delivering (409), at the fan-out ceiling (429) and
-  with no connected chat platform (503). The confirmation says it costs a run and can repeat
-  external actions.
+  with no connected chat platform (503). For that refusal the dashboard shows the connection
+  reason. The run history gains an entry only when a run starts. The confirmation says it costs
+  a run and can repeat external actions.
 - **Acknowledge errors** (`acknowledgeAutomation`, `src/gateway/automations-view.js`): after fixing
   the cause or turning an automation back on, a person marks its errors as handled and it shows
   Healthy again. Three levels: one run (Runs tab → Acknowledge, with Undo), every open error of
