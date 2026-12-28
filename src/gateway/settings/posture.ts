@@ -126,7 +126,7 @@ const mode: SettingDefinition<string> = {
   ...base,
   key: POSTURE_MODE,
   label: "Mode",
-  description: `What the agent may do here: Read-only (reads, asks before anything else), Worker (commands and file edits in the conversation's container) or Admin (every tool without asking, for organization admins; Worker for everyone else). ${READ_MODE_GUIDANCE}`,
+  description: "What the agent may do here: Read-only (reads, asks before anything else), Worker (commands and file edits in the conversation's container) or Admin (every tool without asking, for organization admins; Worker for everyone else).",
   kind: "choice",
   authority: modeAuthority,
   doors: everyDoor({ tool: toolMode }),
