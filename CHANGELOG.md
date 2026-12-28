@@ -2,6 +2,8 @@
 
 ## 0.7.3 — in development
 
+- Fixed: voice calls report why a thread could not be marked Done, including when the starter must wait for live work to finish. Repeating the request on a completed thread reports that it was already Done.
+
 - Updated: channel containers ship Claude Code 2.1.355 with native Claude Opus 5.6 support.
 - Changed: a clean turn (a `/clean` thread, or a Lean conversation) offers no skills on Claude
   Code either. Claude Code's own built-in skills and the gateway's operating skills are switched

@@ -450,6 +450,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   the call manager — admission by the Dashboard rule, one bound conversation at a time (or none),
   the voice's tools (list/search the caller's OWN Activity conversations, switch thread or
   channel with the segment transcript posted to the thread left behind, read, dispatch), a spoken
+  completion request handled by the conversation surface (both voice briefings wait for the result
+  and relay its refusal reason, and an already-Done receipt carries a spoken note), a spoken
   task dispatched as a turn AUTHORED BY THE CALLER with origin `voice_call` (interactive, never
   escalatable), `settings-tools.ts` (what the call's thread runs on, read and changed through
   the settings layer: `change_setting` has no "confirmed" argument, its first call only reads

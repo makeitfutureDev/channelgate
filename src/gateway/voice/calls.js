@@ -121,6 +121,7 @@ export const WHO_ANSWERS_RULE = "WHO ANSWERS. Anything the caller asks to be DON
 // Otter thread" was answered "I'm just a language model and can't help with that." twice, while
 // "the last messages in this thread" was read (QA CONV-SERVICE-VOICE-01, Codex leg).
 export const NO_REFUSAL_RULE = "Never answer that you cannot help, that you are only a language model, or that you cannot see the caller's conversations: listing, searching and reading their conversations, switching the call, sending requests and marking Done are what your tools do. To read a conversation the caller names, call read_thread with its title (or its id from a list); you need not switch to it first. If a tool returns an error, say in a few words what the error says.";
+const COMPLETION_RESULT_RULE = "After a request to mark a thread Done, wait for the completion result before explaining the outcome. If completion was refused, repeat the returned reason to the caller. If it was already Done, say so.";
 export const CHATGPT_NO_REFUSAL_RULE = "Never answer that you cannot help, that you are only a language model, or that you cannot see the caller's conversations: delegate the request instead — the gateway lists, reads and switches conversations and sends requests for you (\"read me the last messages of the Otter thread\" is a delegation).";
 
 // What a thread or a conversation runs on, on GPT-Live. This voice has no tools, so it has no
@@ -283,6 +284,7 @@ export function buildSystemInstruction({ callerName, channelName = "", channelId
     "Assume nothing. You know exactly three things: this briefing, the messages you have read with read_thread (or that are quoted below), and what tools return. Never infer, extend, complete or guess beyond them, and never present a plausible answer as fact. When you report what a conversation contains, say only what its messages literally say and attribute it (\"the agent wrote…\", \"you asked…\"). If the caller asks for any detail, status, reason, file, number or decision that is not in a message you have read, do not answer from your own knowledge: dispatch the question to the channel agent with run_task, say that you asked it, and relay its reply when the [gateway] message arrives. A request to check, find out or look something up, or to ask the agent, is dispatched even when the answer seems to be in a message you have read (WHO ANSWERS above). If the caller refers to something earlier than the messages you have, call read_thread with a larger limit first, then run_task if it is still not there.",
     "Every action and every question for the agent goes through run_task, except the explicit thread-completion action described below, in the caller's own words with every detail they gave. The request is posted in the conversation so the caller can see it, and the agent's work and answer appear in that thread like any typed message. Once run_task answered status \"started\", say in a few words that you sent it, then keep talking; never pretend a result you do not have and never announce an outcome before the [gateway] message brings it.",
     DISPATCH_REQUESTS_ONLY_RULE,
+    COMPLETION_RESULT_RULE,
     EXACT_REQUEST_RULE,
     NO_REFUSAL_RULE,
     "Use the readable conversation label and title when speaking. Never read conversation IDs aloud; IDs are only routing keys for tools.",
@@ -292,7 +294,7 @@ export function buildSystemInstruction({ callerName, channelName = "", channelId
     DIRECT_MESSAGE_RULE,
     bound && isDM ? DM_BOUND_NOTE : "",
     LIST_ROWS_RULE,
-    "When the caller explicitly asks to close this thread or mark a conversation Done, use mark_thread_done directly, not run_task. Resolve an ambiguous reference first; for another thread switch to it first. Use the exact current conversation id and mention its readable title/channel in your spoken acknowledgement. Only say it is Done if the tool returns done:true; if markerPending:true, explain that completion was saved and the chat system's done marker will retry. A denial is not completion: explain that only the starter can close it and participants can use Hide in Activity. Never infer completion from an agent saying its task finished. Marking Done does not cancel running work or hang up; continue the call unless asked to end it.",
+    "When the caller explicitly asks to close this thread or mark a conversation Done, use mark_thread_done directly, not run_task. Resolve an ambiguous reference first; for another thread switch to it first. Use the exact current conversation id and mention its readable title/channel in your spoken acknowledgement. Only say it is Done if the tool returns done:true; if markerPending:true, explain that completion was saved and the chat system's done marker will retry. Never infer completion from an agent saying its task finished. Marking Done does not cancel running work or hang up; continue the call unless asked to end it.",
     conversationId ? `Current conversation id for mark_thread_done: ${conversationId} (routing key only, never read aloud).` : "",
     voiceSettingsRule(),
     "When the caller says goodbye or asks to hang up, say a short goodbye and call end_call.",
@@ -325,6 +327,7 @@ export function buildChatgptInstruction({ callerName, channelName = "", channelI
     `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their chat conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent. ${bound ? whereSentence({ channelName, channelId, title, topLevel, isDM }, "request you delegate") : "The call is not in any conversation yet."}`,
     "Delegation policy. Your backend is the ChannelGate gateway. Delegate to it when the caller: asks for any work or any fact, detail, status or decision that is not literally in this briefing; asks to move the call (\"switch to the sales channel\", \"open the pipeline review\", \"open the second one\"); asks what they are working on or what is pending; asks whether a task is done or how it is going; asks what was said in the conversation; asks to mark this thread done; or says goodbye or asks to hang up. Delegate one request at a time, in the caller's own words with every detail they gave. Do not delegate greetings, small talk, a request to repeat something you already said, or a short clarification you need yourself.",
     DISPATCH_REQUESTS_ONLY_RULE,
+    COMPLETION_RESULT_RULE,
     CHATGPT_EXACT_REQUEST_RULE,
     CHATGPT_NO_REFUSAL_RULE,
     chatgptSettingsConfirmRule(),
@@ -918,8 +921,8 @@ export function createCallManager({
             await log("voice_thread_done", { id: call.id, channelId: target.channelId, threadTs: target.threadTs,
               ownerId: call.ownerId, done: result.done, alreadyDone: result.alreadyDone }).catch(() => {});
             return { ...result, id: targetId, conversation: target.channelName,
-              note: result.done ? "Completion saved. Running work continues and the call stays open."
-                : "The thread was reopened while completion was being saved; it is open now." };
+              note: !result.done ? "The thread was reopened while completion was being saved; it is open now."
+                : result.alreadyDone ? "This thread was already Done." : "Completion saved. Running work continues and the call stays open." };
           })().catch((error) => ({ error: clean(error?.message || "Could not mark the thread Done", 300) }));
           call.doneActions.set(id, action);
         }

@@ -18831,6 +18831,30 @@ Regression gate: historical reaction-only self-completion must dismiss the verif
 - Automated: `test/activity-done-dismissal.test.js` covers migration 59, per-actor dismissal, duplicate/delayed reactions, access checks, Reopen cycles, manual Hide separation and voice acknowledgment. Activity API/Home/browser regressions cover shared Done visibility, personal archive capacity, pins and status while work continues. `test/activity-shared-done-browser.test.js` exercises two viewers on desktop and phone.
 - Private control-plane gate `ACTIVITY-SHARED-DONE-01`: owner completes a shared thread; only owner leaves Active while participant retains a green Done row. Participant Hides it; owner Reopens without restoring participant. Participant sends a newer original message to restore their row. Repeat with a participant Slack checkmark so the owner sees Done until explicit personal dismissal. Preserve current authorization and follow-up suppression. This case invokes no engine; participant admission dual-engine and live Gemini tool selection retain their separate gates. Definition and local fixtures do not certify live acceptance.
 
+## Voice completion refusal reasons (VOICE-CHATGPT-02)
+
+- On an isolated QA gateway, run the following for each combination of Claude Code or Codex as
+  the channel engine and Gemini or ChatGPT as the voice provider. Sign in as approved user A,
+  start a fresh Slack thread, engage the agent and open that thread in an Activity voice call.
+  Ask the agent to ask a question and wait for an answer. While Activity shows Waiting, say
+  “Mark this thread done.” Expect “That conversation is still running. Mark it done after it
+  stops.” The thread stays open and the pending question remains. Answer it, wait for idle and
+  repeat the close request. Expect Done in Activity and a checkmark on the root. Without
+  switching or posting another message, ask again. Expect “already Done” and the call stays open.
+- In a second idle thread started by approved user B, have A participate, open it and ask
+  “Mark this thread done.” Expect the starter restriction, the Hide option on Slack and no
+  completion. For the unknown-thread case, use an isolated QA fixture that removes the index
+  row after A binds to their own idle thread. Repeat the request and expect a missing-thread
+  explanation. Neither refusal should dispatch an agent turn or write a completion marker.
+- For each attempt capture the candidate commit, provider, engine, timestamp, call and tool
+  request IDs, bound and requested thread keys, raw tool result (including error, note and
+  completion flags), spoken transcript and Activity state before and after. Compare pseudonymous
+  session owner and resolved platform account IDs with the indexed starter and the owner
+  verified from the current root (including creation provenance for a bot-posted root).
+  Record current approval, channel/private membership, sudo eligibility and any live turn,
+  queued work, job, question or approval at the instant of refusal. Pass when speech follows
+  the matching receipt, the expected state is visible and the call stays connected.
+
 ## Mark threads Done by voice (2026-11-17)
 
 - Automated: `test/voice-calls.test.js` exercises direct completion without engine dispatch,

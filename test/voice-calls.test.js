@@ -1346,7 +1346,9 @@ test("voice completion uses the caller's existing Done state and keeps the call 
   assert.equal(f.runs.length, 0); assert.equal(f.manager.size(), 1);
   assert.equal(f.logs.find(([name]) => name === "voice_thread_done")[1].ownerId, "U_MINE");
   const stamp = getSlackThread("C_WORK", f.root.ts).done_ms;
-  assert.equal((await completionResponse(f, "done2")).alreadyDone, true);
+  const repeat = await completionResponse(f, "done2");
+  assert.equal(repeat.alreadyDone, true);
+  assert.match(repeat.note, /already.*done/i);
   assert.equal(getSlackThread("C_WORK", f.root.ts).done_ms, stamp, "already-done requests keep the saved watermark");
   setSlackThreadDone("C_WORK", f.root.ts, "U_MINE", false);
   f.session.responses = [];
@@ -1369,6 +1371,15 @@ test("voice completion requires an exact current target and refuses another star
   const topFixture = { session };
   assert.match((await completionResponse(topFixture, "top", { id: "C_WORK:55.000001" })).error, /exact current thread/);
   await f.manager.end(top.id, "U_MINE");
+});
+
+test("voice completion tells the starter to wait while the thread has live work", async (t) => {
+  const f = await doneFixture(t);
+  getDb().prepare("INSERT INTO bg_jobs(id,data) VALUES(?,?)").run("voice-done-job", JSON.stringify({ channelId: "C_WORK", threadKey: f.root.ts }));
+  t.after(() => getDb().prepare("DELETE FROM bg_jobs WHERE id=?").run("voice-done-job"));
+  const result = await completionResponse(f, "running");
+  assert.equal(result.error, "That conversation is still running. Mark it done after it stops.");
+  assert.equal(f.markers.length, 0);
 });
 
 test("voice completion rechecks authorization after Slack root reads", async (t) => {
@@ -1427,6 +1438,11 @@ test("voice completion reports durable Done with a pending Slack marker rather t
 
 test("voice briefing routes explicit completion to the direct tool and never infers acceptance from task success", () => {
   const prompt = buildSystemInstruction({ callerName: "Member", channelName: "#work", conversationId: "C_WORK:55.000001" });
+  for (const instruction of [prompt, buildChatgptInstruction({ callerName: "Member" })]) {
+    assert.match(instruction, /wait for the completion result/i);
+    assert.match(instruction, /repeat the returned reason/i);
+    assert.doesNotMatch(instruction, /a denial is not completion: explain that only the starter/i);
+  }
   assert.match(prompt, /use mark_thread_done directly, not run_task/);
   assert.match(prompt, /Never infer completion from an agent saying its task finished/);
   assert.match(prompt, /Current conversation id for mark_thread_done: C_WORK:55\.000001/);
@@ -1478,8 +1494,9 @@ test("voice refuses an unindexed thread or sudo thread after caller demotion", a
   f.client.conversations.replies = async () => { await setUser("U_MINE", { isAdmin: false }); return { messages: [f.root] }; };
   assert.match((await completionResponse(f, "sudo-demoted")).error, /current conversation access/);
   assert.equal(getSlackThread("C_WORK", f.root.ts).done_ms, 0);
+  await setThreadSudo(f.entry.slug, f.root.ts, false);
   getDb().prepare("DELETE FROM slack_threads WHERE channel_id=? AND thread_ts=?").run("C_WORK", f.root.ts);
-  assert.match((await completionResponse(f, "unknown")).error, /starter/);
+  assert.match((await completionResponse(f, "unknown")).error, /could not find.*thread/i);
 });
 
 test("a new successfully posted spoken request reopens Done and resumes work in the same call", async (t) => {
