@@ -5438,6 +5438,9 @@ organization admin's card for entering or leaving Admin mode are unchanged.
   proxy …", "✅ Approved for this channel: …"); a refusal is "🚫 <why> Nothing was changed."; a
   request for what the conversation already has is "Nothing changed: this conversation already has
   that." with no card.
+- An organization admin asking “turn shell access off” for this conversation requests Read-only.
+  In Admin mode the first request calls for an approval card. “Don't use the shell for this”
+  applies only to the task.
 - **`list_settings`** adds "Settings of this conversation (every thread here)": each key with its
   value, the values this requester may choose, `[approval card]` beside a value only a card
   accepts, and why the requester cannot change it. An organization admin also sees every harness

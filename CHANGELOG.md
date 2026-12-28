@@ -2,6 +2,10 @@
 
 ## 0.7.3 — in development
 
+- Fixed: “turn shell access off” directs the agent to request Read-only on the first turn.
+  Leaving Admin mode requires the existing approval card. A one-task instruction to avoid
+  the shell applies only to that task.
+
 - Updated: channel containers ship Claude Code 2.1.355 with native Claude Opus 5.6 support.
 - Changed: a clean turn (a `/clean` thread, or a Lean conversation) offers no skills on Claude
   Code either. Claude Code's own built-in skills and the gateway's operating skills are switched

@@ -120,6 +120,8 @@ export function parseMode(raw: unknown): string {
 
 const base = { group: "posture", scopes: ["channel"], writer: "posture", readable: anyParticipant } as const;
 
+export const READ_MODE_GUIDANCE = 'For a conversation setting request such as "turn shell access off", "turn off shell access" or "disable shell access", set `posture.mode` to `read`. For "don\'t use the shell for this", follow the task instruction without changing settings.';
+
 const mode: SettingDefinition<string> = {
   ...base,
   key: POSTURE_MODE,

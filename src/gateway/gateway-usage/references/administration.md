@@ -229,6 +229,9 @@ retry another way.
   reply what changed. The keys:
 - `posture.mode` (organization admins) — `read`, `worker` (Bash + file-edit tools in the working
   folder) or `admin`. Entering or leaving Admin mode posts an admin approval card; end your turn.
+  For “turn shell access off” or “disable shell access” in this conversation, call
+  `change_setting` with `key: "posture.mode"` and `value: "read"` on the first request.
+  For “don't use the shell for this”, complete that task without shell use or a settings change.
   Asking for the mode the conversation already has changes nothing and posts no card.
 - `posture.auto` on/off (organization admins) — autonomous: permission prompts auto-approved, folder
   writable. Needed for `run_in_background`.
