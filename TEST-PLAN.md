@@ -21610,6 +21610,12 @@ Running label acceptance (Claude and Codex; updated 2026-11-12): in a Slack agen
   browser; `document.fonts` reports Geist and Geist Mono `loaded`, both font requests answer
   `font/woff2` without a redirect to `/login.html`. Browser asset loading does not invoke an
   engine, so Claude and Codex share this case.
+- [ ] ACTIVITY-WEB-04 contrast (Claude Code and Codex share the Activity renderer). Open Activity
+  at 1440 × 900 with a Waiting row, a Completed row and a nonzero attention count. With the theme
+  set to System, measure each label against its painted background in system Light and Dark,
+  compositing each pill tint over its row. Repeat with explicit Light and Dark against the
+  opposite system preference. Record all 12 ratios and require each unrounded ratio to reach
+  4.5:1. Chromium regression: `test/activity-status-contrast-browser.test.ts`.
 
 ## Work-folder boundary and protected export names (2026-10-25)
 

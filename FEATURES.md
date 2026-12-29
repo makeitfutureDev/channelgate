@@ -13571,7 +13571,8 @@ Geist Mono, self-hosted under `public/fonts/`), built to stay readable in a corn
   before first paint.
 - **Status colours.** One colour per status, used for the dot, the label, the tab dot and the
   group header: Working blue (with a pulse), Waiting amber, Error red, Idle grey, Later purple,
-  Completed green. Orange is reserved for the brand.
+  Completed green. Orange is reserved for the brand. Waiting and Completed labels on their tinted
+  pills and the attention count on its badge meet 4.5:1 contrast in Light and Dark.
 - **Table.** Compact rows with Conversation, Channel, Status and Last columns. Titles wrap to at
   most two lines. Each row starts with a 3 px bar in its status colour, and alternate rows carry a
   clearly visible band (stronger on hover). Text is high-contrast: every title, Idle and Later

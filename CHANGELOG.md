@@ -2,6 +2,8 @@
 
 ## 0.7.3 — in development
 
+- Improved contrast for the Waiting and Completed labels in Light and the Activity attention count in both themes.
+
 - Fixed a stale Engine licenses row after renaming or clearing a default sign-in name as soon
   as Settings opened. The row now shows the saved name without a page reload.
 
