@@ -101,7 +101,8 @@ export function routeDelegation(text: string): DelegationIntent {
   const move = SWITCH.exec(plain) || OPEN.exec(plain);
   if (move) {
     const target = cleanTarget(move[1] || move[2] || "");
-    const words = target.split(" ").filter(Boolean);
+    // Count the name itself: spelled initials already occupy a word per letter.
+    const words = target.replace(/^channel | channel$/g, "").split(" ").filter(Boolean);
     // A long target, or one that goes on with "and …"/"then …", is a sentence with work in it,
     // not a conversation name: let the agent have it.
     if (target && words.length <= 8 && !/\b(?:and|then|so|to do)\b/.test(target)) {
@@ -119,6 +120,6 @@ export function channelNameFrom(target: string): string {
   const t = String(target || "").trim();
   const hash = /^#([\p{L}\p{N}_-]+)$/u.exec(t);
   if (hash) return hash[1];
-  const named = /^([\p{L}\p{N}_ -]+?) channel$/u.exec(t) || /^channel ([\p{L}\p{N}_ -]+)$/u.exec(t);
-  return named ? named[1].trim().replace(/\s+/g, "-") : "";
+  const named = /^#?([\p{L}\p{N}_ -]+?) channel$/u.exec(t) || /^channel #?([\p{L}\p{N}_ -]+)$/u.exec(t);
+  return named ? named[1].trim() : "";
 }

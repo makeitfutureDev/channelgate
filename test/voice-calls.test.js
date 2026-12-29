@@ -1560,6 +1560,43 @@ function chatgptFixture(overrides = {}) {
   return Object.assign(f, { offers, minuteRecords, limitRecords, session: () => session });
 }
 
+test("a spoken channel name moves a ChatGPT call from the selected thread or a channel top level", async (t) => {
+  const first = await channel("C_WORK", { name: "#it-qa-rack4-auto-x" });
+  const second = await channel("C_SALES", { name: "#it-qa-rack4-auto" });
+  const rows = [{ ...ROWS[0], channelName: first.name }, { ...ROWS[1], channelName: second.name }];
+  const f = chatgptFixture({ snapshot: async () => ({ rows }) });
+  f.client.conversations.members = async () => ({ ok: true, members: ["U_MINE", "U_BOT"] });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client, webrtc: true });
+  t.after(() => f.manager.end(call.id, "U_MINE"));
+  await f.manager.offer(call.id, "U_MINE", "v=0");
+  const session = f.session();
+  session.live();
+  async function ask(id, text) {
+    session.emit("delegation", { id, text });
+    await until(() => session.responses.some((r) => r.id === id), text);
+    return session.responses.find((r) => r.id === id).response;
+  }
+  await ask("list", "What am I working on?");
+  const selected = await ask("pick", "Open the second one");
+  assert.equal(selected.id, "C_SALES:44.000001");
+  assert.equal((await ask("read", "What did the agent say?")).messages.at(-1).text, "Earlier reply");
+
+  const moved = await ask("move", "Switch to the IT QA rack four auto X channel");
+  assert.equal(moved.switched, true, JSON.stringify(moved));
+  assert.ok(f.logs.some(([event, data]) => event === "voice_call_bound" && data.channelId === "C_WORK" && data.threadTs === "" && data.topLevel));
+  const read = await ask("read-again", "What did the agent say?");
+  assert.deepEqual(read.messages, []);
+  assert.match(read.note, /no thread is open/);
+
+  const next = await ask("move-again", "Switch to the I T Q A rack four auto channel");
+  assert.equal(next.conversation, "#it-qa-rack4-auto");
+  assert.equal(next.topLevel, true);
+  const fromTop = await ask("return", "Switch to the I T Q A rack four auto X channel");
+  assert.equal(fromTop.conversation, first.name);
+  assert.equal(fromTop.topLevel, true);
+  assert.equal(f.runs.length, 0);
+});
+
 test("a ChatGPT call waits for the browser's WebRTC offer, routes delegations to the call's tools and is accounted to the plan", async () => {
   await channel();
   await channel("C_SALES", { name: "#c_sales" });

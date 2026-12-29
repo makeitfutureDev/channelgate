@@ -18,6 +18,7 @@ test("clear gateway actions are routed; everything else, and anything compound, 
   assert.deepEqual(routeDelegation("Open the second one"), { kind: "switch", target: "", index: 2 });
   assert.deepEqual(routeDelegation("number 3"), { kind: "switch", target: "", index: 3 });
   assert.deepEqual(routeDelegation("switch to the last one"), { kind: "switch", target: "", index: -1 });
+  assert.deepEqual(routeDelegation("Switch to the I T Q A rack four auto X channel"), { kind: "switch", target: "i t q a rack four auto x channel", index: 0 });
   // Work, and anything that mixes navigation with work, is the agent's.
   for (const text of ["Build the export and run the tests", "Switch to sales and run the weekly report", "Open the file config.json and fix the port",
     "Is the deploy done in production? Check the logs.", "go to the website and download the invoice for last month from the billing page please", "Hello there"]) {
@@ -25,8 +26,9 @@ test("clear gateway actions are routed; everything else, and anything compound, 
   }
   assert.deepEqual(routeDelegation("  "), { kind: "task", request: "" });
   assert.equal(channelNameFrom("#sales"), "sales");
+  assert.equal(channelNameFrom("#lab-rack4-auto-x channel"), "lab-rack4-auto-x");
   assert.equal(channelNameFrom("sales channel"), "sales");
-  assert.equal(channelNameFrom("growth team channel"), "growth-team");
+  assert.equal(channelNameFrom("growth team channel"), "growth team");
   assert.equal(channelNameFrom("pipeline review"), "");
 });
 

@@ -215,6 +215,23 @@ test("channels resolve by exact name first, and an ambiguous or unknown name is 
   assert.equal(f.service.parseId("C_WORK"), null); assert.equal(f.service.parseId("../../etc:1.1"), null);
 });
 
+test("spoken channel names match a whole name, prefer literal matches and refuse collisions", async () => {
+  const entries = [
+    { channelId: "C_RACK", name: "#lab-rack4" },
+    { channelId: "C_EXTENDED", name: "#lab-rack-four-east" },
+  ];
+  const f = fixture({ channels: async () => entries });
+  const resolve = (name: string) => f.service.resolveChannel(name, f.me, { spoken: true });
+  assert.equal((await resolve("lab-rack-four")).channelId, "C_RACK");
+  assert.equal((await resolve("lab rack 4")).channelId, "C_RACK");
+  await assert.rejects(resolve("rack 4"), /No channel named/);
+  await assert.rejects(f.service.resolveChannel("lab rack four", f.me), /No channel named/);
+  assert.equal((await resolve("four east")).channelId, "C_EXTENDED");
+  entries.push({ channelId: "C_WORD", name: "#lab-rack-four" });
+  assert.equal((await resolve("lab-rack-four")).channelId, "C_WORD");
+  await assert.rejects(resolve("lab rack four"), /Several channels match/);
+});
+
 test("\"direct messages\" opens the person's OWN direct message, never another's, and a real channel of that name keeps it", async () => {
   const { isDirectRequest } = await import("../src/gateway/conversations.ts");
   for (const said of ["direct messages", "my direct messages", "your direct messages", "my DM", "DMs", "private messages", "personal",

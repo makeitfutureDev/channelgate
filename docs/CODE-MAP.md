@@ -426,7 +426,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   (an administrator's link, read from either side), the service picks the account that belongs
   to the target conversation's chat system, checks that account on its own (approval, access,
   live membership) and authors the turn as it; a surface's `connection()` is how the core
-  reaches that chat system, so no operation assumes the caller's chat client.
+  reaches that chat system, so no operation assumes the caller's chat client. Voice switches opt
+  into whole spoken-name matching in `resolveChannel` after literal names and IDs and before
+  substring search. English digit words and separators can vary. Ties use the ambiguity response.
   `delegated-turn.ts` is the durable admission of a request asked through an intermediary;
   `delegated-recovery.ts` resumes such a request after a restart when its conversation is not on
   the default chat system (that one replays its own in `src/slack/run-recovery.ts`). A request

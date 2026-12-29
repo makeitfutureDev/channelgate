@@ -175,6 +175,12 @@ export const isChannelNamed = (needle: unknown, channelId: unknown, name: unknow
   return Boolean(wanted) && (String(channelId || "").toLowerCase() === wanted || bare(name).toLowerCase() === wanted);
 };
 
+// A spoken spelling can separate initials and digits that a stored channel name joins.
+const spokenDigits = new Map("zero one two three four five six seven eight nine".split(" ").map((word, i) => [word, String(i)]));
+function spokenChannelName(name: unknown): string {
+  return bare(name).toLowerCase().split(/[\s_-]+/).map((word) => spokenDigits.get(word) ?? word).join("");
+}
+
 // "general · Microsoft Teams", "general (teams)", "general on google chat": a channel named with
 // its chat system, the way list() labels it for a person who is on more than one.
 const SYSTEM_SUFFIX = /^(.+?)\s*(?:·|\(|\s(?:on|in)\s)\s*([a-z][a-z ]{2,30}?)\s*\)?$/i;
@@ -426,25 +432,35 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
 
   /** A channel by name or id, for opening a new conversation at its top level. Given the person,
    *  only the chat systems they have an account on are searched. */
-  async function resolveChannel(wanted: string, person?: Person) {
+  async function resolveChannel(wanted: string, person?: Person, { spoken = false } = {}) {
     const asked = clean(wanted, 80);
     if (!asked) throw new Error("Give a conversation id or a channel name.");
     const platforms = person ? new Set((await deps.identities(person.userId)).map((identity) => identity.platform)) : null;
     const channels = (await deps.channels()).filter((entry: any) => entry && !isDirect(entry) && !entry.archived && !entry.disabled
       && (!platforms || platforms.has(platformOfConversation(entry.channelId))));
     // A real channel named "personal" or "dm" keeps its name; otherwise those words mean the DM.
-    const named = splitSystem(asked).name;
-    if (isDirectRequest(named) && !channels.some((entry: any) => bare(entry.name).toLowerCase() === bare(named).toLowerCase())) return ownDirect(asked, person);
-    const search = (name: string, platform = "") => channels.filter((entry: any) => (!platform || platformOfConversation(entry.channelId) === platform) && sameChannel(name, entry.channelId, entry.name));
     const split = splitSystem(asked);
+    const named = split.name;
+    if (isDirectRequest(named) && !channels.some((entry: any) => bare(entry.name).toLowerCase() === bare(named).toLowerCase())) return ownDirect(asked, person);
+    const search = (name: string, platform = "") => {
+      const scoped = channels.filter((entry: any) => !platform || platformOfConversation(entry.channelId) === platform);
+      const literal = bare(name).toLowerCase();
+      const exact = scoped.filter((entry: any) => entry.channelId === name || bare(entry.name).toLowerCase() === literal);
+      if (exact.length) return exact;
+      if (spoken) {
+        const key = spokenChannelName(name);
+        const pronounced = scoped.filter((entry: any) => key && spokenChannelName(entry.name) === key);
+        if (pronounced.length) return pronounced;
+      }
+      // Spoken multiword fragments historically searched hyphenated names.
+      const fragment = spoken ? name.replace(/\s+/g, "-") : name;
+      return scoped.filter((entry: any) => sameChannel(name, entry.channelId, entry.name)
+        || (fragment !== name && sameChannel(fragment, entry.channelId, entry.name)));
+    };
     const narrowed = split.platform ? search(split.name, split.platform) : [];
-    const name = narrowed.length ? split.name : asked;
-    const matches = narrowed.length ? narrowed : search(asked);
-    const exact = matches.filter((entry: any) => bare(entry.name).toLowerCase() === bare(name).toLowerCase() || entry.channelId === name);
-    const entry = exact.length === 1 ? exact[0] : !exact.length && matches.length === 1 ? matches[0] : null;
-    if (entry) return entry;
-    if (!matches.length) throw new Error(`No channel named "${asked}".`);
-    const shown = exact.length ? exact : matches;
+    const shown = narrowed.length ? narrowed : search(asked);
+    if (shown.length === 1) return shown[0];
+    if (!shown.length) throw new Error(`No channel named "${asked}".`);
     const mixed = new Set(shown.map((e: any) => platformOfConversation(e.channelId))).size > 1;
     throw new Error(`Several channels match "${asked}": ${shown.slice(0, 5).map((e: any) => `#${bare(e.name)}${mixed ? ` · ${platformLabel(platformOfConversation(e.channelId))}` : ""}`).join(", ")}.`
       + (mixed ? " Name the chat system too." : ""));
