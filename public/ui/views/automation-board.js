@@ -132,12 +132,13 @@ const STRIP_DELIVERY = { ok: "Posted", quiet: "Not posted (by rule)", warn: "Pen
 const runLabel = (s) => RUN_LABEL[s || ""] || s || "";
 // A run's own stored link (an https URL the server supplied), or "".
 export const storedUrl = (url) => (typeof url === "string" && /^https:\/\/[^\s"'<>]+$/.test(url) ? url : "");
-// What a refused request says to the person. Validation errors are the server's own words; access
-// and availability errors are never shown verbatim.
+// Run now has one user-facing 503 from the scheduler. Other 503s can come from an upstream service.
 export function failureText(error) {
     if (error instanceof ApiError) {
         const body = error.body && typeof error.body === "object" ? error.body : {};
         const said = typeof body.error === "string" ? body.error : "";
+        if (error.status === 503 && said === "The chat platform for this conversation is not connected right now.")
+            return said;
         if (said && error.status !== 503 && said.length < 300 && !/^(unavailable|forbidden)$/i.test(said) && !/^Activity is unavailable/.test(said))
             return said;
         if (error.status === 401 || error.status === 403)

@@ -10163,10 +10163,10 @@ modules (`public/admin-teams-doctor.js`, `public/admin-composio-policy.js`,
 `public/admin-licenses.js`) stay in place. Conversation templates stay on the Conversations page
 with the conversation editor, which another change moves.
 
-The sections work as before, with the same requests and messages: Reconnect and Disconnect Slack,
-Connect and Disconnect Google Chat and Teams are requests of their own (no body) that repaint the
-card's banner and its summary badge, and a refused connect shows the reason in the banner; the
-Teams doctor runs the checks, shows the server's text as text, approves an installer only after
+The Slack Reconnect and Disconnect controls and the Google Chat and Teams Connect and Disconnect
+controls each send a separate POST with no settings fields. The dashboard sends an empty JSON
+object. Each control repaints the card’s banner and summary badge, and a refused connection
+shows its reason in the banner. The Teams doctor runs the checks, shows the server's text as text, approves an installer only after
 the confirmation through `PUT /api/users/:id`, and reconciles the Graph subscriptions; "Sync all
 now" refuses while the page holds unsaved edits and then follows the run; one Save sends only what
 moved in any section, nested fields such as the Teams meeting transcripts included. Write-only
@@ -10581,8 +10581,9 @@ included".
   normal `runSchedule` path (same author, delivery and one-time attempt budget), recorded with
   `trigger: "manual"` and `triggeredBy`; a paused automation stays paused. Refused for thread loops
   (400), while the automation is running or still delivering (409), at the fan-out ceiling (429) and
-  with no connected chat platform (503). The confirmation says it costs a run and can repeat
-  external actions.
+  with no connected chat platform (503). For that refusal the dashboard shows the connection
+  reason. The run history gains an entry only when a run starts. The confirmation says it costs
+  a run and can repeat external actions.
 - **Acknowledge errors** (`acknowledgeAutomation`, `src/gateway/automations-view.js`): after fixing
   the cause or turning an automation back on, a person marks its errors as handled and it shows
   Healthy again. Three levels: one run (Runs tab → Acknowledge, with Undo), every open error of
@@ -16158,6 +16159,10 @@ revisions on failed sync. Details and compatibility limits: `docs/SKILLS.md`.
   not automatically replayed. Restart survivors reserve their thread order before Slack connects,
   receive progress together, and use the normal global run limit. New messages use the existing
   queue/steer controls; reconnecting Slack retries pending recovery without another daemon restart.
+  Native Stop takes effect when the gateway processes the authorized Slack event. While Socket
+  Mode is disconnected, an offline click is invisible to recovery. A Stop processed while the
+  turn is reserved cancels the reservation. If Slack delivers it during replay, it stops the
+  active turn. Work already performed before delivery can have effects that Stop cannot undo.
   A survivor in a Slack channel waits, in its reserved place, until the membership pass has
   verified that channel (`membershipAdmitsRecovery`, `src/slack/run-recovery.ts`): the daemon
   starts the waiting recovery when a verification completes, logs `run_recover_wait` once, and

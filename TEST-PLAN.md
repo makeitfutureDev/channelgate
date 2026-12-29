@@ -12,6 +12,46 @@
 > with a QA registry case. A new section's heading carries its date or release.
 
 
+## Slack disconnect and reconnect (0.7.3)
+
+- [ ] **ADM-013** (engine-independent reminder delivery). On an isolated gateway, use an
+  approved owner and a private Slack conversation. Create a recurring reminder with a unique
+  message and its next fire well outside the test window. Open its Runs tab in Automations
+  and record the history. Disconnect Slack in Settings, click **Run now** and confirm once.
+  Require the run POST to return 503 and its `error` and the visible failure toast to both say
+  “The chat platform for this conversation is not connected right now.” Reload the Runs tab
+  and verify the history is unchanged. Reconnect, confirm **Run now** once, and verify one new
+  manual run and one copy of the reminder in Slack. Delete the reminder and verify its absence.
+
+- [ ] **REC-305** (Claude Code and Codex). Use an isolated gateway, an admitted author and two
+  fresh private Slack threads, one pinned to each harness. In each ask “Run `sleep 120` in the
+  shell, then reply only with DONE-<unique marker>.” Record the thread, author, session and
+  `run_config`. With only these two turns active, restart the fixture with Slack held offline.
+  Verify the candidate revision, disconnected health, both surviving rows and zero replays.
+  Reconnect, reconnect twice during replay and once after completion. Require one
+  `run_recover` and one matching final reply per original thread under its original identity.
+  Repeat with fresh markers. While the gateway is offline, press native **Stop** in each thread
+  as its author and record click times. Reconnect and correlate `run_stop_requested`,
+  `agent_session_stopped` and `run_recover` by thread. A processed Stop before replay must
+  prevent it. A Stop received during replay must cancel that run, leave no marker reply and
+  retire the row. Reconnect again to verify neither returns. Record an undelivered event or one
+  arriving after completion separately. For a connected control, stop a fresh long turn online
+  and record click-to-stop latency. Confirm the fixture ends connected with no active turns.
+
+- [ ] **ADMIN-SETTINGS2-RELEASE-04**. Use an isolated, connected gateway with an admin and a
+  private channel where an approved member can get an “ok” reply. Record the revision,
+  connection identity and settings fingerprint. In Settings → Chat connections → Slack, click
+  **Disconnect**, then send `@agent reply only with ok` in a fresh root. Require HTTP 200,
+  disconnected health, a “Not connected” banner and badge, and zero replies after 120 seconds
+  offline. Click **Reconnect**. Require HTTP 200, connected health, the original bot and
+  workspace in the banner, a “Connected” badge and “✓ reconnected”. For each click require
+  its own POST to `/api/slack/disconnect` or `/api/slack/reconnect` with `X-CG-Request: 1`
+  and no settings fields (an absent body or `{}` is valid), no settings save, and “All changes
+  saved” throughout. Verify the corresponding `platform_disconnect` and `platform_connect`
+  audit events and unchanged settings fingerprint. The controls are engine-independent.
+  Send the same prompt in fresh roots pinned to Claude Code and Codex. Require a matching
+  `run_config` and one “ok” answer in each. Record an engine startup error as a separate outcome.
+
 ## A clean turn offers no skills on either harness (0.7.3, 2026-12-28)
 
 Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3).
