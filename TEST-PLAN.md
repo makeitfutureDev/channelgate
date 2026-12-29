@@ -12,6 +12,19 @@
 > with a QA registry case. A new section's heading carries its date or release.
 
 
+## Default sign-in rename during Settings load (0.7.3, 2026-12-29)
+
+- [x] `test/settings-license-rename-browser.test.ts` holds the opening Settings health read
+  across Save name and checks the painted row after both rename and reset, for Claude and Codex.
+- [ ] LICENSE-17 live, separately for Claude Code and Codex. Record the original name and use
+  a QA conversation pinned to the harness's own sign-in. On a fresh Settings → Engine licenses
+  page, immediately click Rename on that row, enter an unused “Company plan”, and Save name.
+  As soon as Save finishes, the row and Agent defaults picker must show “Company plan”.
+  Check the same license in native Settings and the thread's `/model` picker. Send “hello”
+  and verify its completed turn's usage entry keeps the original engine id. On another fresh
+  Settings page, immediately rename to blank and repeat the row and picker checks for
+  “Default sign-in”. Restore the original name and any changed selections before the next lane.
+
 ## A clean turn offers no skills on either harness (0.7.3, 2026-12-28)
 
 Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3).

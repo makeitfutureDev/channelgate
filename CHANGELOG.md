@@ -2,6 +2,9 @@
 
 ## 0.7.3 — in development
 
+- Fixed a stale Engine licenses row after renaming or clearing a default sign-in name as soon
+  as Settings opened. The row now shows the saved name without a page reload.
+
 - Fixed: “turn shell access off” directs the agent to request Read-only on the first turn.
   Leaving Admin mode requires the existing approval card. A one-task instruction to avoid
   the shell applies only to that task.

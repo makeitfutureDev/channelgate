@@ -282,18 +282,24 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
   // The schema is read once per mount; a daemon without the route (or a failed read) leaves the
   // sections' own declarations in place.
   let schemaRead: Promise<void> | null = null;
+  let latestRead = 0;
   async function load() {
+    const read = ++latestRead;
     schemaRead ??= api.get<unknown>("/api/settings/schema").then(answer => { schema = schemaIndex(answer); }, () => {});
     const [settings, users] = await Promise.all([
       api.get<Settings>("/api/settings"),
       api.get<unknown>("/api/users").catch(() => null),
       schemaRead,
     ]);
+    if (read !== latestRead) return;
+    // The form is now interactive. A license write must read a new manifest even while
+    // the initial license, access and health panels are still loading.
+    initial = null;
     paint(settings, users);
     await Promise.all([license.load(), adminAccess.load(), system.loadHealth()]);
     await host.loaded?.();
   }
-  // The first read starts at mount; a reload asked for while it runs is that read.
+  // The first read starts at mount. Share it with the shell until its settings are painted.
   let initial: Promise<void> | null = load();
   initial.then(() => { initial = null; }, () => { initial = null; });
 

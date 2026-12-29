@@ -12009,7 +12009,8 @@ licenses, the ones ChannelGate ships with included, and the harness's own sign-i
   engine choices, which read "Claude Code · <name>". It is at most 60 characters, unique among all
   licenses (added ones, the other shipped ones and their engine labels), and blank — or "Default
   sign-in" typed back — restores the default; "Default sign-in" itself cannot be taken by another
-  license. Usage rows and audit keep the engine label.
+  license. Saving the name updates the visible Settings row and its pickers even on a freshly
+  opened page. Usage rows and audit keep the engine label.
 - **Rename any other shipped license** (same call, any built-in id — *Codex (channel account)*,
   *Codex EU*, *Claude Extra*, the Qwen licenses). Every shipped row has **Rename**, beside
   **Remove** where it is removable. The stored name replaces the shipped label in the license
