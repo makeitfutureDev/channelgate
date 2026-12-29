@@ -18,6 +18,11 @@
 - Fixed Slack Settings refusing a model or effort change on a thread pinned to a license
   that an administrator had switched off.
 
+- Improved contrast for the Waiting and Completed labels in Light and the Activity attention count in both themes.
+
+- Fixed a stale Engine licenses row after renaming or clearing a default sign-in name as soon
+  as Settings opened. The row now shows the saved name without a page reload.
+
 - Fixed: “turn shell access off” directs the agent to request Read-only on the first turn.
   Leaving Admin mode requires the existing approval card. A one-task instruction to avoid
   the shell applies only to that task.

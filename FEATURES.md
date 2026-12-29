@@ -12004,7 +12004,8 @@ licenses, the ones ChannelGate ships with included, and the harness's own sign-i
   engine choices, which read "Claude Code · <name>". It is at most 60 characters, unique among all
   licenses (added ones, the other shipped ones and their engine labels), and blank — or "Default
   sign-in" typed back — restores the default; "Default sign-in" itself cannot be taken by another
-  license. Usage rows and audit keep the engine label.
+  license. Saving the name updates the visible Settings row and its pickers even on a freshly
+  opened page. Usage rows and audit keep the engine label.
 - **Rename any other shipped license** (same call, any built-in id — *Codex (channel account)*,
   *Codex EU*, *Claude Extra*, the Qwen licenses). Every shipped row has **Rename**, beside
   **Remove** where it is removable. The stored name replaces the shipped label in the license
@@ -13566,7 +13567,8 @@ Geist Mono, self-hosted under `public/fonts/`), built to stay readable in a corn
   before first paint.
 - **Status colours.** One colour per status, used for the dot, the label, the tab dot and the
   group header: Working blue (with a pulse), Waiting amber, Error red, Idle grey, Later purple,
-  Completed green. Orange is reserved for the brand.
+  Completed green. Orange is reserved for the brand. Waiting and Completed labels on their tinted
+  pills and the attention count on its badge meet 4.5:1 contrast in Light and Dark.
 - **Table.** Compact rows with Conversation, Channel, Status and Last columns. Titles wrap to at
   most two lines. Each row starts with a 3 px bar in its status colour, and alternate rows carry a
   clearly visible band (stronger on hover). Text is high-contrast: every title, Idle and Later

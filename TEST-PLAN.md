@@ -52,6 +52,19 @@
   Send the same prompt in fresh roots pinned to Claude Code and Codex. Require a matching
   `run_config` and one “ok” answer in each. Record an engine startup error as a separate outcome.
 
+## Default sign-in rename during Settings load (0.7.3, 2026-12-29)
+
+- [x] `test/settings-license-rename-browser.test.ts` holds the opening Settings health read
+  across Save name and checks the painted row after both rename and reset, for Claude and Codex.
+- [ ] LICENSE-17 live, separately for Claude Code and Codex. Record the original name and use
+  a QA conversation pinned to the harness's own sign-in. On a fresh Settings → Engine licenses
+  page, immediately click Rename on that row, enter an unused “Company plan”, and Save name.
+  As soon as Save finishes, the row and Agent defaults picker must show “Company plan”.
+  Check the same license in native Settings and the thread's `/model` picker. Send “hello”
+  and verify its completed turn's usage entry keeps the original engine id. On another fresh
+  Settings page, immediately rename to blank and repeat the row and picker checks for
+  “Default sign-in”. Restore the original name and any changed selections before the next lane.
+
 ## A clean turn offers no skills on either harness (0.7.3, 2026-12-28)
 
 Feature (FEATURES.md, same title; CHANGELOG.md, 0.7.3).
@@ -21633,6 +21646,12 @@ Running label acceptance (Claude and Codex; updated 2026-11-12): in a Slack agen
   browser; `document.fonts` reports Geist and Geist Mono `loaded`, both font requests answer
   `font/woff2` without a redirect to `/login.html`. Browser asset loading does not invoke an
   engine, so Claude and Codex share this case.
+- [ ] ACTIVITY-WEB-04 contrast (Claude Code and Codex share the Activity renderer). Open Activity
+  at 1440 × 900 with a Waiting row, a Completed row and a nonzero attention count. With the theme
+  set to System, measure each label against its painted background in system Light and Dark,
+  compositing each pill tint over its row. Repeat with explicit Light and Dark against the
+  opposite system preference. Record all 12 ratios and require each unrounded ratio to reach
+  4.5:1. Chromium regression: `test/activity-status-contrast-browser.test.ts`.
 
 ## Work-folder boundary and protected export names (2026-10-25)
 

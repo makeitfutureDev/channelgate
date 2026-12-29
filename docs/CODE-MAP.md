@@ -875,7 +875,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   server-rendered Activity page, and `static-files.ts` the fonts and images still read from
   `public/`. The admin dashboard's shell is `public/app.js` (with `index.html`): it mounts each
   release page into its section and hands the pages that need the shell's own state their host
-  through `RELEASE_PAGE_HOSTS`. The older `public/admin-*.js` modules and `ui/admin/` (built by
+  through `RELEASE_PAGE_HOSTS`. Settings shares its mount read until the first paint. Once a
+  license row is interactive, a reload reads fresh engine manifests even if auxiliary panels are
+  still loading. The older `public/admin-*.js` modules and `ui/admin/` (built by
   `npm run build:admin`) take no new files; once a page's release version shipped, its legacy
   module is frozen in `scripts/ui-legacy-baseline.json`. The older Activity page
   (`src/web/activity-page.js` and the modules it draws, the fallback when no release can be
