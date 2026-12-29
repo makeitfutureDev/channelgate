@@ -2,6 +2,9 @@
 
 ## 0.7.3 — in development
 
+- Fixed Slack Settings refusing a model or effort change on a thread pinned to a license
+  that an administrator had switched off.
+
 - Fixed: “turn shell access off” directs the agent to request Read-only on the first turn.
   Leaving Admin mode requires the existing approval card. A one-task instruction to avoid
   the shell applies only to that task.

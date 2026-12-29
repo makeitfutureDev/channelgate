@@ -223,6 +223,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `admin-config-door.ts` (folders, Drive, agent profile, VPN) and `admin-runtime-door.ts` (below).
   `runtime.ts` declares harness, license, model and effort for a session and for a
   conversation, with their writer (`resolveSelection`, `keepWhatStillFits`, the form helpers).
+  For Slack thread model and effort edits, `runtimeSettingsPatch` accepts the thread's
+  existing pin as `retainedEngine`. Selecting a harness or license still checks availability.
   The writer holds the ONE rule every door gets, never a branch on the door and no per-door
   fact: a stored effort is kept while it fits the model that will run, a stored model while it
   belongs to the license that will run, a new model must belong to that license and be a name

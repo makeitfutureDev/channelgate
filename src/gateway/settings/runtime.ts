@@ -79,9 +79,10 @@ export function nextRuntimeTriple(current: Partial<Record<keyof Triple, unknown>
   return next;
 }
 
-export function runtimeSettingsPatch(form: Partial<Record<keyof Triple, unknown>> = {}, { gatewayEngine: fallback = gatewayEngine(), enabledEngines = getEnabledEngines() as string[] } = {}): { patch: Triple; actualEngine: string } {
+export function runtimeSettingsPatch(form: Partial<Record<keyof Triple, unknown>> = {}, { gatewayEngine: fallback = gatewayEngine(), enabledEngines = getEnabledEngines() as string[], retainedEngine = "" } = {}): { patch: Triple; actualEngine: string } {
   const engine = clean(form.engine), actualEngine = engine || fallback;
-  if (!enabledEngines.includes(actualEngine)) throw new Error("That engine is no longer enabled.");
+  const keepsPin = Boolean(engine) && engine === retainedEngine;
+  if (!keepsPin && !enabledEngines.includes(actualEngine)) throw new Error("That engine is no longer enabled.");
   const model = clean(form.model), effort = clean(form.effort);
   if (model && !modelBelongs(model, actualEngine)) throw new Error("That model does not belong to the selected engine.");
   if (effort && !effortFitsModel(effort, actualEngine, model || defaultModel(actualEngine))) throw new Error("That effort is not supported by the selected model.");

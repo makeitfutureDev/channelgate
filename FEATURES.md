@@ -6641,6 +6641,8 @@ commands start no harness):
   license beside Any license, a pool keeps a license that is switched off right now (a turn
   skips it), a pick that names no license is not held against a pin or a default whose license
   was switched off or removed since, and "Use defaults" always leads away from one.
+  In Slack Settings, an approved member can save a model or effort for a thread's existing
+  pin while its licenses are switched off. The thread retains its license and pool.
 - **Slack, typed in a thread.** `@agent /model codex gpt-5.5`, `@agent /license any` and
   `@agent /effort high` (no mention needed in a direct message) are served by the same registry
   commands and write the same `thread_setting_changed` row; a typed `/license` used to reach the

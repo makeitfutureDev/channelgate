@@ -107,6 +107,29 @@ test("Any license and a pool are stored as the door resolved them, not read agai
   assert.deepEqual(auditSince(from).map((row: any) => [row.source, row.changed.map((change: any) => change.key)]), [["slack-resume", ["runtime.license"]]]);
 });
 
+for (const [engine, model] of [["claude", "sonnet"], ["codex", "gpt-6.1-terra"]]) {
+  test(`Slack Settings saves a model on an existing disabled ${engine} pin`, async () => {
+    const channelId = `C_RD_OFF_${engine.toUpperCase()}`;
+    const entry = await conversation(channelId, `rd-off-${engine}`, { engine });
+    const meta = await store.getChannelMeta(entry.slug);
+    const thread = "1910000000.000059";
+    const state = { channelId, slug: entry.slug, threadTs: thread, ownerId: MEMBER };
+    const admission = admitClicker(slackWith([MEMBER]), channelId, entry.slug, MEMBER);
+    const pick = (field: string, value: string) => slackApp.applyThreadRuntimeSelection({ entry, meta, state, actorId: MEMBER, admission, field, value });
+
+    await pins.setThreadEngine(entry.slug, thread, engine, { licensePool: "any" });
+    switchOff(engine);
+    const from = mark();
+    await pick("model", model);
+    assert.deepEqual(await pinOf(entry.slug, thread), [engine, model, ""]);
+    assert.equal(await poolOf(entry.slug, thread), "any");
+    assert.deepEqual(auditSince(from).map((row: any) => [row.author, row.source, row.changed]), [
+      [MEMBER, "slack-settings", [{ key: "runtime.model", from: "", to: model }]],
+    ]);
+    await assert.rejects(pick("engine", engine), /disabled|no longer enabled/i);
+  });
+}
+
 test("a model or an effort picked on a thread whose pin was switched off since is stored, as it was before the layer", async () => {
   const thread = "1910000000.000060";
   const entry = await conversation("C_RD_OFF", "rd-off");
