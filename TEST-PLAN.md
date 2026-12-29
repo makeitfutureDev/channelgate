@@ -1,5 +1,35 @@
 # ChannelGate — Test Plan
 
+## `/clean` is an organization admin's (stable hotfix, 2026-12-28)
+
+- [ ] `CLEAN-ADMIN-ONLY-01` (Claude and Codex; the refusal is engine-independent, the sticky clean
+  turn is run on each). Fixtures: a private Slack QA channel in Auto mode with ChannelGate in it,
+  one organization admin and one approved non-admin member; run once with the channel on Claude
+  Code and once on Codex. Steps, each in a fresh thread unless said:
+  1. The member sends `@agent /clean`, then `@agent /clean what tools do you have?`, then
+     `@agent /clean off`. Pass: each gets exactly one reply, "Only admins can use `/clean`.", no
+     answer to the question follows, and the admin console's events show no `run_config` for that
+     thread (no turn ran, clean or not).
+  2. The member sends `/clean summarize this channel` in a direct message with the agent.
+     Pass: the same single refusal and no turn.
+  3. The admin sends `@agent /clean what tools do you have?`. Pass: the answer lists no gateway,
+     Composio or skill tools and its `run_config` event has `clean: true`.
+  4. In that thread the member sends `@agent what tools do you have?`. Pass: it is answered, still
+     with no gateway, Composio or skill tools, and its `run_config` has `clean: true`. The member
+     then sends `@agent /clean off`. Pass: "Only admins can use `/clean`." and the member's next
+     message's `run_config` still has `clean: true`.
+  5. The admin sends `@agent /clean off`, then `@agent what tools do you have?`. Pass: "✅ Clean
+     mode is *off* for this thread …", then an answer with the gateway tools back and
+     `clean: false` in its `run_config`.
+  Slack only on this line (Microsoft Teams and Google Chat have no typed `/clean` here). Pass
+  rule: every step on both harnesses. Unexecuted on a stable gateway; the same case passed live
+  on the development line on both harnesses on 2026-12-23.
+- [x] Automated: `test/clean-admin-only.test.ts` (a member's three forms refused through Slack's
+  pipeline in a direct message and a channel, with one reply, no spawn and the flag and session
+  unchanged; a member in a thread an admin made clean runs clean and cannot switch it off; an
+  admin's `/clean <message>` runs; the decision follows the current rank after a demotion),
+  `test/session-integrity.test.js` and `test/app-context.test.js` (the admin paths).
+
 ## Claude Sonnet 5.6 (2026-12-23)
 
 - [ ] `MODEL-SONNET56-01` (Claude and Codex starting harnesses). In the candidate's disposable
@@ -12460,7 +12490,8 @@ mode; the gateway's run API key; an admin Slack id):
 - [ ] With clean mode on, a non-admin's non-allowlisted tool is denied (no Slack approval buttons —
       there is no gateway MCP to host the prompt); Read/Glob/Grep (+ Bash if enabled) still work.
 - [ ] Codex engine + clean mode: spawned argv contains no `-c mcp_servers.gateway.*` overrides.
-- [ ] **`/clean` directive:** "@bot /clean hi" in a normal channel → footer shows ~27–28k input
+- [ ] **`/clean` directive** (sent by an organization admin since 2026-12-28, see
+      `CLEAN-ADMIN-ONLY-01`)**:** "@bot /clean hi" in a normal channel → footer shows ~27–28k input
       tokens (Claude Code baseline; ~30k+ without it); a follow-up reply in the SAME thread stays
       clean (no directive needed); other threads in the channel are unaffected; "/clean off" then a
       new message restores tools; "/clean" with no message posts the explainer without running;
