@@ -564,7 +564,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   (the ledger's statements) + `usage-repair.js`,
   `model-info.js`, `runtime-identity.ts` + `runtime-provenance.ts` + `runtime-access.js` +
   `channel-credentials.js` (the per-attempt engine/model and where each comes from, mount and
-  credential-name facts), `diagnosis.js` (a failed run opens
+  credential-name facts). `session-author-role.ts` supplies the shared attempt prompt with a
+  one-time note on a trusted author's promotion or demotion. Its `_meta` row per conversation
+  slug and native session id records the previous completed attempt's author and admin flag.
+  Tool listing and authorization read the current principal independently. `diagnosis.js` (a failed run opens
   a root-cause thread and proposes, never applies), `drivesync.js`, `transcribe.js` (local
   Whisper), `browser-env.js`, `make-toolbox.js`, `safe-fs.js` (no-follow writes under
   agent-writable folders), `channel-files.ts` + `channel-file-root.js` (a channel's file root

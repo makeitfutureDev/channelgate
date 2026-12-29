@@ -43,6 +43,8 @@ process.env.SESSION_KEEPALIVE = "0";
 const { validateEngineAdapter } = await import("../src/engines/contract.js");
 const registry = await import("../src/engines/registry.js");
 const { ENGINE_IDS } = registry;
+const { toolListing } = await import("./fixtures/gateway-tool-listing.ts");
+const { mintedCapabilityClaims } = await import("../src/gateway/mcp-capability.js");
 const instructions = await import("../src/gateway/session-instructions.ts");
 const { postureSwitchesNote, runtimeAccessPreamble } = await import("../src/gateway/runtime-access.js");
 const { createFakeRuntimeBackend, fakeTarget } = await import("./runtime-fake.js");
@@ -168,11 +170,11 @@ async function conversation(name: string, engine: "claude" | "codex", meta: Reco
   const entry = await upsertChannelEntry(channelId, { name: `instr-${name.toLowerCase()}`, type: "channel" });
   await saveChannelMeta(entry.slug, { channelId, name: entry.name, type: "channel", engine, allowBash: true, autoMode: true, cleanMode: false, allowNetwork: false, ...meta });
   const threadKey = `88${name.length}.0${name.length}`;
-  const turn = async (text: string) => {
+  const turn = async (text: string, authorId = user) => {
     resetEngineCooldowns();
     captured.length = 0;
     const result = await runMessage({
-      channelId, authorId: user, text, threadKey, origin: "slack_foreground", preferCold: true,
+      channelId, authorId, text, threadKey, origin: "slack_foreground", preferCold: true,
       onDelta: () => {}, onEvent: () => {}, signal: new AbortController().signal,
     }).catch((error: Error) => ({ error }));
     assert.ok(patched, "the capture seam was installed before the contract module loaded");
@@ -180,7 +182,7 @@ async function conversation(name: string, engine: "claude" | "codex", meta: Reco
     return { result: result as Record<string, any>, context: captured[0] };
   };
   const set = async (patch: Record<string, unknown>) => saveChannelMeta(entry.slug, { ...(await getChannelMeta(entry.slug)), ...patch });
-  return { entry, turn, set };
+  return { entry, user, turn, set };
 }
 
 function settings() {
@@ -248,3 +250,44 @@ test("Codex: never told (it reads the file each turn), still given Mode and Auto
   assert.equal(instructions.recordedInstructionsDigest(entry.slug, String(second.result.sessionId || "")), "", "nothing recorded for Codex");
 });
 
+for (const engine of ["codex", "claude"] as const) {
+  test(`${engine}: a resumed session is told once when the same author's organization role changes`, async (t) => {
+    settings();
+    // Both built-in licenses can resume shared channel history across credential lanes.
+    const resolve = (slug: string, meta: any, options: any) => fakeTarget(backend, slug, meta, options);
+    (setRuntimeResolver as (resolver: unknown) => void)((...args: Parameters<typeof resolve>) => {
+      const target = resolve(...args);
+      return { ...target, container: { ...target.container, sharedHistory: true } };
+    });
+    t.after(() => (setRuntimeResolver as (resolver: unknown) => void)(resolve));
+    const { turn, user } = await conversation(`ROLE_${engine}`, engine, { autoMode: false });
+    const first = await turn("restart the gateway");
+    const note = /The author's organization role changed/;
+    assert.doesNotMatch(first.context.prompt, note);
+    const restartListed = async (context: Captured) => {
+      const claims = mintedCapabilityClaims(context.runtime.gatewayCapability);
+      return (await toolListing(claims)).listed.includes("restart_gateway");
+    };
+    assert.equal(await restartListed(first.context), false);
+    const resumed = async (admin: boolean, author = user) => {
+      const { result, context } = await turn("restart the gateway", author);
+      assert.equal(context.session.fresh, false);
+      assert.equal(context.session.id, first.result.sessionId);
+      assert.ok(!result.engineError && !result.error);
+      assert.equal(await restartListed(context), admin);
+      return String(context.prompt);
+    };
+
+    await setUser(user, { isAdmin: true });
+    assert.match(await resumed(true), /The author's organization role changed[^\n]*now an organization admin/);
+    assert.doesNotMatch(await resumed(true), note);
+    await setUser(user, { isAdmin: false });
+    assert.match(await resumed(false), /The author's organization role changed[^\n]*now a member/);
+    assert.doesNotMatch(await resumed(false), note);
+
+    const other = `${user}_OTHER`;
+    await setUser(other, { approved: true, isAdmin: true });
+    assert.doesNotMatch(await resumed(true, other), note, "a different author is not a promotion");
+    assert.doesNotMatch(await resumed(false), note, "the original author's role stayed the same");
+  });
+}
