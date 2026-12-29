@@ -450,7 +450,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   (`docs/VOICE-CALLS.md`): `gemini-live.js` is the Gemini Live WebSocket client (setup, binary
   PCM frames, transcription, function calls, usage deltas, resumption on `goAway`); `calls.js`
   the call manager — admission by the Dashboard rule, one bound conversation at a time (or none),
-  the voice's tools (list/search the caller's OWN Activity conversations, switch thread or
+  the voice's tools (list/search the caller's OWN Activity conversations, give GPT-Live the numbered
+  rows and their spoken read-back instruction, switch thread or
   channel with the segment transcript posted to the thread left behind, read, dispatch), a spoken
   completion request handled by the conversation surface (both voice briefings wait for the result
   and relay its refusal reason, and an already-Done receipt carries a spoken note), a spoken
@@ -459,9 +460,12 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   the settings layer: `change_setting` has no "confirmed" argument, its first call only reads
   back, and the second commits only on a yes the gateway's own transcript holds from the
   caller's microphone after that read-back, in the same conversation, within two minutes and
-  with no other tool call in between; GPT-Live has no tools, so there the request is a task),
+  with no other tool call in between). GPT-Live holds a spoken runtime delegation in the call
+  and records the completed microphone confirmation in the admitted task’s voice note (`settings-request.ts`),
   the hang-up summary, the `gemini-live` usage row and one memory line in the
-  caller's DM folder. The browser side is an overlay on the Activity dashboard
+  caller's DM folder. The release and fallback Activity overlays clone the microphone for the local
+  unmute listener while the ChatGPT sender is disabled and stop the clone on unmute or hang-up.
+  The browser side is an overlay on the Activity dashboard
   (`src/web/activity.js` routes: SSE down, octet-stream POSTs up; no WebSocket server); the
   Gemini key is a write-only setting (`getVoiceCallConfig`).
 - `src/gateway/approvals.ts` (the decision engine: pending state, scopes, who may decide, the

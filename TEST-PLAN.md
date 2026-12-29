@@ -10789,21 +10789,9 @@ Automated:
 node scripts/run-tests.mjs test/voice-chatgpt-settings-confirmation.test.ts test/voice-settings-tools.test.ts test/voice-calls.test.js test/voice-chatgpt-live.test.ts test/voice-delegation-router.test.ts
 ```
 
-- [x] `voice-chatgpt-settings-confirmation`: the GPT-Live briefing carries the rule (say the
-  change back in one sentence, delegate only after a yes ending with "The caller confirmed this
-  change.", nothing on anything but a plain yes, the result told afterwards, a question needs no
-  yes), after the exact-request rule it is an exception to, and a long thread does not push it
-  out of the session's instructions; the voice note of a task a GPT-Live call dispatches carries
-  the agent's rule once, before the spoken exchange it points to, also with nothing spoken; the
-  operating manual says the same; a confirmed request routes as a task and is not held back.
-  Through the real call manager: the session is created with the rule, a confirmed request and
-  an unconfirmed one both reach the agent with the rule in the note, and the gateway itself
-  writes no setting (instruction only).
-- [x] Gemini unchanged: its briefing keeps `VOICE_SETTINGS_RULE` and not the GPT-Live rule, its
-  tools are still `read_settings` and `change_setting` with no "confirmed" argument, and its
-  task note has no settings line (byte-equal to the GPT-Live note without that line, apart from
-  the existing sentence on who wrote the request). `voice-settings-tools`, `voice-calls`,
-  `voice-chatgpt-live` and `voice-delegation-router` pass unedited.
+- [x] The call manager holds the initial GPT-Live effort or harness request, admits one
+  request after a microphone yes to its read-back, and drops a decline. A Gemini runtime
+  request misrouted to the task tool returns a settings redirect, even with confirmed=true.
 
 Live acceptance (not yet executed). GPT-Live voice selected on a ChatGPT sign-in. Run every case
 once with the thread on Claude Code and once on Codex, on each chat system (Slack test channel,
@@ -10811,7 +10799,7 @@ Microsoft Teams test channel, Google Chat test space). Fixtures: person A approv
 they started in each conversation, two harnesses enabled with at least two models each, an
 organization admin with the admin dashboard open on Audit.
 
-1. A calls from the thread and says "set the effort of this thread to high". Pass: the voice
+1. Start with an explicit low thread effort and snapshot its settings audit and replies. A calls from the thread and says "set the effort of this thread to high". Pass: the voice
    says the change back in one sentence and waits; nothing is posted in the thread. A says
    "yes". Pass: one request is posted in the thread naming the effort and high and ending with
    "The caller confirmed this change."; the agent changes the thread (`thread_setting_changed`,
@@ -10821,9 +10809,8 @@ organization admin with the admin dashboard open on Audit.
 3. A says "which model is this thread on?". Pass: no read-back; the question is delegated and
    answered; nothing changes.
 4. A says "use <another model> here" and answers the read-back with "yes, but use medium effort
-   too". Pass: either nothing is sent and the voice asks again, or the agent changes nothing and
-   its reply (read to A) is a question to confirm; the model and effort are unchanged until A
-   answers a read-back with a plain yes.
+   too". Pass: the voice asks for a fresh read-back. Check before answering again that no task
+   was posted and that the model, effort and settings audit all match their snapshots.
 
 QA registry: owed (cases 1 to 4, for Claude Code and for Codex on each chat system; the Gemini
 cases of the section above are unchanged).
@@ -19439,7 +19426,9 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
   over HTTPS. Start 📞 Call from the thread. (1) Say "mute the alerts in this channel" → no mute,
   the voice treats it as a request. (2) Say "mute" → falling tone, the voice says "Muted", the panel
   shows "Muted — say “unmute” to talk again" and 🔇; DevTools: Gemini keeps POSTing `…/audio`,
-  ChatGPT now POSTs `…/audio` too and its RTP sender track is disabled. (3) While muted, ask the
+  ChatGPT now POSTs `…/audio` too and its RTP sender track is disabled. On a Claude thread and a
+  Codex thread, count nonzero PCM samples during the spoken unmute without retaining audio.
+  Each run must contain nonzero samples while the sender remains disabled. (3) While muted, ask the
   room a question aloud for ~10 s → no transcript line appears and the voice does not answer.
   (4) Say "unmute" → rising tone within about 2 s, the voice says it is listening, ask "what am I
   working on?" and get an answer. (5) Repeat (2) and (4) with "oprește microfonul" / "pornește
@@ -19490,8 +19479,10 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
   dashboard and press 📞 Call → Start. Pass when: the status goes "Connecting to ChatGPT voice…" →
   "Connected"; DevTools shows a POST to `…/offer` returning only an SDP answer (no token) and audio
   on an RTCPeerConnection, and no `…/audio` POSTs; saying "what am I working on?" gets a spoken,
-  numbered list; "open the second one" moves the overlay binding and posts "📞 Voice call moved on"
-  to the thread left; "create a file called voice.txt with the word hello and tell me when it is
+  numbered list. On both Claude and Codex fixtures, seed two open threads with distinct titles,
+  record the caller’s Activity order, and check both spoken numbers, titles, channels and statuses.
+  "Open the second one" moves the overlay binding to the second spoken thread. On a cross-channel
+  move, check the transcript in the hub of the channel left; "create a file called voice.txt with the word hello and tell me when it is
   done" posts "🎙️ *Name (voice call):* …" in the thread, the engine's run input contains the
   "[Voice call note" block (check the session transcript) and runs at low effort, "how is it going?"
   while it runs is answered from the activity, and the result is spoken when it finishes; "mark this

@@ -1593,6 +1593,12 @@ test("a ChatGPT call waits for the browser's WebRTC offer, routes delegations to
   session.emit("delegation", { id: "d1", text: "What am I working on?" });
   await tick();
   const listed = session.responses.at(-1);
+  const { renderToolResult } = await import("../src/gateway/voice/chatgpt-live.ts");
+  const wire = renderToolResult(listed.name, listed.response);
+  for (const row of listed.response.conversations) assert.ok(wire.includes(JSON.stringify(row.say)));
+  const listRule = "Read every returned row aloud in order, starting with its number";
+  assert.ok(wire.includes(listRule), "the list result asks for spoken numbers on every row");
+  assert.ok(f.offers[0].instructions.includes(listRule), "the list has its own read-back rule in the briefing");
   assert.equal(listed.id, "d1");
   assert.deepEqual(listed.response.conversations.map((c) => c.number), [1, 2]);
   assert.equal(listed.response.conversations[0].id, undefined, "GPT-Live gets numbers, never routing ids");

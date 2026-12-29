@@ -302,7 +302,7 @@
   },
   "files": {
     "activity/call-overlay.css": "c6a076297a939136408f8ace19c98ffa22a9942b73b963a0c106b05237e1bd3a",
-    "activity/call-overlay.js": "18532c46c87428130c5a7facc7c23c8a399c83cc6adefa0522b5f5f01199638f",
+    "activity/call-overlay.js": "72e6c1ff0f22832beb3195621618f8583800efbc76a61062d368073c72fb9e2e",
     "activity/call-worklet.js": "52cd1c681e63056b2b3617222fc29d6203d9854e88818004a995ade27e9ecf7d",
     "activity/channels/access.js": "ee328d6ab3550be89f8c0f29a7ce5ca8c56fc1d9499eb6cfcca00292bd6cd88c",
     "activity/channels/connections.js": "836e64af288769e5936dfbb22c89ea6c056b132045633cd7aa57e2cd3bf2afc8",

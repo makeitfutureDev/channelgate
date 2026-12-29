@@ -29,8 +29,11 @@ function harness() {
     createElement: (name) => new FakeElement(name), documentElement: new FakeElement("html"), addEventListener() {}, visibilityState: "visible", activeElement: null,
   };
   const requests = [], sources = [], worklets = [], contexts = [], beacons = [], pageListeners = {};
-  const track = { enabled: true, stop() {} };
-  const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
+  const microphone = (enabled = true) => {
+    const track = { enabled, stopped: false, stop() { this.stopped = true; } };
+    return { getAudioTracks: () => [track], getTracks: () => [track], clone: () => microphone(track.enabled) };
+  };
+  const stream = microphone(), [track] = stream.getTracks();
   let provider = "gemini";
   const fetch = async (url, init = {}) => {
     requests.push({ url, body: init.body, init });
@@ -41,12 +44,15 @@ function harness() {
   class AudioContext {
     constructor(options = {}) { this.sampleRate = options.sampleRate || 48000; this.currentTime = 0; this.destination = {}; this.closed = false; this.audioWorklet = { addModule: async () => {} }; contexts.push(this); }
     async resume() {} close() { this.closed = true; }
-    createMediaStreamSource() { return { connect() {} }; }
+    createMediaStreamSource(input) {
+      this.input = input;
+      return { connect(node) { node.speak = () => node.port.onmessage({ data: Int16Array.of(input.getTracks()[0].enabled ? 800 : 0).buffer }); } };
+    }
     createOscillator() { return { frequency: { setValueAtTime() {} }, connect() {}, start() {}, stop() {} }; }
     createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
   }
   class AudioWorkletNode { constructor() { this.port = { posted: [], postMessage(message) { this.posted.push(message); } }; this.disconnected = false; worklets.push(this); } disconnect() { this.disconnected = true; } }
-  class RTCPeerConnection { addTrack() {} createDataChannel() {} async createOffer() { return { sdp: "offer" }; } async setLocalDescription(d) { this.localDescription = d; } async setRemoteDescription() {} close() {} }
+  class RTCPeerConnection { addTrack(sender) { assert.equal(sender, track); } createDataChannel() {} async createOffer() { return { sdp: "offer" }; } async setLocalDescription(d) { this.localDescription = d; } async setRemoteDescription() {} close() {} }
   const navigator = { mediaDevices: { getUserMedia: async () => stream }, sendBeacon: (url) => { beacons.push(url); return true; } };
   const env = { document, fetch, EventSource, navigator, AudioContext, AudioWorkletNode, atob: (s) => Buffer.from(s, "base64").toString("binary"), RTCPeerConnection, addEventListener: (type, fn) => { (pageListeners[type] ||= []).push(fn); } };
   const overlay = callOverlayBrowser(callOverlayConfig({ base: "/activity/s1", csrf: "tok" }), env);
@@ -81,26 +87,37 @@ test("a Gemini call shows a voice mute, keeps sending audio to the gateway, and 
   h.emit({ type: "ended", reason: "test" });
 });
 
-test("a ChatGPT call moves the microphone from OpenAI to the gateway's listener while muted by voice, and back", async () => {
+test("a ChatGPT call moves the microphone from OpenAI to the gateway's listener while muted by voice, and back", async (t) => {
   const h = harness();
   h.useProvider("chatgpt");
   h.overlay.open(null);
   h.parts.start.click(); await h.settle();
+  t.after(() => h.emit({ type: "ended", reason: "test cleanup" }));
   assert.equal(h.worklets.length, 0, "a ChatGPT call sends no audio through the gateway");
   h.emit({ type: "mute", muted: true, listening: true, by: "voice" }); await h.settle();
   assert.equal(h.track.enabled, false, "OpenAI hears nothing");
   assert.equal(h.worklets.length, 1, "the gateway's listener gets the microphone");
-  h.worklets[0].port.onmessage({ data: new ArrayBuffer(8) }); await h.settle();
-  assert.ok(h.requests.some((r) => /\/call\/c1\/audio$/.test(r.url)));
+  h.worklets[0].speak(); await h.settle();
+  const audio = h.requests.find(r => /\/audio$/.test(r.url));
+  assert.equal(new Int16Array(audio.body)[0], 800, "spoken unmute reaches the listener as nonzero PCM");
+  const [listenerTrack] = h.contexts.at(-1).input.getTracks();
   h.emit({ type: "mute", muted: false, listening: false, by: "voice" }); await h.settle();
   assert.equal(h.track.enabled, true, "OpenAI hears the caller again");
+  assert.equal(listenerTrack.stopped, true);
   assert.equal(h.worklets[0].disconnected, true, "and the gateway path is closed");
   // The button's own mute stays a full mute: nothing goes anywhere and no gateway call is made.
   const before = h.requests.length;
   h.parts.mute.click(); await h.settle();
   assert.equal(h.track.enabled, false); assert.equal(h.parts.mute.textContent, "Unmute");
   assert.equal(h.requests.length, before);
+  h.parts.mute.click();
+  h.emit({ type: "mute", muted: true, listening: false, by: "voice" }); await h.settle();
+  assert.equal(h.worklets.length, 1, "an unavailable listener never opens capture");
+  h.emit({ type: "mute", muted: false, listening: false, by: "button" });
+  h.emit({ type: "mute", muted: true, listening: true, by: "voice" }); await h.settle();
+  const [lastListener] = h.contexts.at(-1).input.getTracks();
   h.emit({ type: "ended", reason: "test" });
+  assert.ok(lastListener.stopped && h.track.stopped, "hang-up releases both tracks");
 });
 
 // Security review 2026-12-05 (recommendation 19). The page-hide notice was a sendBeacon, which

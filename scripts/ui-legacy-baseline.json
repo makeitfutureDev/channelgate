@@ -41,9 +41,9 @@
       "reason": "The older automation board (/automation-board.js), loaded by the admin shell and the older Activity page only when no release can be served; the release board is ui/views/automation-board.ts (ui/activity/pages/automations.ts, roi.ts)."
     },
     "src/web/call-overlay.js": {
-      "sha256": "6e8e50d292e304d4790c3ef34dbc317a2be745a3ce2e93974df2769440d7b45f",
+      "sha256": "59430b167afcd4fd6bd8e0fe27fd8a75ab5e523f54857b59b42b7088c07a0487",
       "page": "ui/activity/call-overlay.ts",
-      "reason": "The older Activity page's call panel and its worklet at /activity/call-worklet.js; the release call panel uses its own ui/activity/call-worklet.ts."
+      "reason": "The older Activity page's call panel and its worklet at /activity/call-worklet.js; the release call panel uses its own ui/activity/call-worklet.ts. Both panels isolate the local unmute listener from the disabled WebRTC sender."
     },
     "src/web/skills-page.js": {
       "sha256": "870f34e1568b3bc11f8a4adf84bc1c352366f7d667181827a779e83bc2fa2575",

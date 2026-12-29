@@ -68,6 +68,7 @@ export function mountCallOverlay(host, surface) {
     // Muted BY VOICE (gateway state): the gateway stops passing audio to the voice and listens for
     // the unmute phrase itself (`listening`). Unlike `muted` (the button), audio keeps flowing to the
     // gateway — for a ChatGPT call through the same capture a Gemini call uses, never to OpenAI.
+    let listenerStream = null;
     let voiceMuted = false, listening = false;
     let playhead = 0;
     const playing = new Set();
@@ -266,7 +267,7 @@ export function mountCallOverlay(host, surface) {
             if (provider === "chatgpt") {
                 for (const track of stream?.getAudioTracks() ?? [])
                     track.enabled = !on && !muted;
-                if (on && listening) {
+                if (on && listening && !muted) {
                     try {
                         await openCapture();
                     }
@@ -283,6 +284,9 @@ export function mountCallOverlay(host, surface) {
     function closeGatewayCapture() {
         if (provider !== "chatgpt")
             return;
+        for (const track of listenerStream?.getTracks() ?? [])
+            track.stop();
+        listenerStream = null;
         try {
             workletNode?.disconnect();
             processor?.disconnect();
@@ -375,24 +379,36 @@ export function mountCallOverlay(host, surface) {
             context = new globalThis.AudioContext();
         }
         capture = context;
-        const source = context.createMediaStreamSource(stream);
+        // A disabled WebRTC track yields silence to every consumer. Only the local listener
+        // receives this independently enabled clone of the same microphone.
+        if (provider === "chatgpt") {
+            listenerStream = stream.clone();
+            for (const track of listenerStream.getAudioTracks())
+                track.enabled = true;
+        }
+        const source = context.createMediaStreamSource(listenerStream ?? stream);
         try {
             await context.audioWorklet.addModule(workletUrl);
+            if (capture !== context)
+                return;
             const node = new globalThis.AudioWorkletNode(context, "cg-capture", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, processorOptions: { targetRate: inputRate } });
             workletNode = node;
-            node.port.onmessage = event => { void send(event.data); };
+            node.port.onmessage = event => { if (capture === context)
+                void send(event.data); };
             if (muted)
                 node.port.postMessage({ muted });
             source.connect(node);
         }
         catch {
+            if (capture !== context)
+                return;
             // No AudioWorklet: the older ScriptProcessor does the same batching on the main thread.
             const ratio = context.sampleRate / inputRate, batch = Math.round(context.sampleRate * 0.12);
             let pending = [], pendingLength = 0;
             const fallback = context.createScriptProcessor(2048, 1, 1);
             processor = fallback;
             fallback.onaudioprocess = event => {
-                if (muted)
+                if (muted || capture !== context)
                     return;
                 const input = event.inputBuffer.getChannelData(0);
                 pending.push(Float32Array.from(input));
@@ -422,11 +438,14 @@ export function mountCallOverlay(host, surface) {
             await context.resume();
         }
         catch { /* already running */ }
+        if (capture !== context)
+            return;
         if (!player)
             player = new globalThis.AudioContext({ sampleRate: outputRate });
         await player.resume();
     }
     function closeCapture() {
+        closeGatewayCapture();
         if (alive) {
             clearInterval(alive);
             alive = null;

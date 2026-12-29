@@ -212,8 +212,8 @@ What differs:
   "switch to the sales channel" or "open the pipeline review" moves the call (several matches come
   back as a numbered choice); "is it done?" / "how is it going?" reports the tasks; "what did the
   agent say?" reads the thread; "mark this thread done" completes it; "goodbye" hangs up.
-  There is no settings step among them: "switch this thread to Codex" or "set the effort to high"
-  reaches the agent as a task like any other request, and the agent changes the thread with its
+  “Switch this thread to Codex” or “set the effort to high” stays in the call while the voice
+  reads back the change. A plain yes to that read-back sends the held request to the agent, which uses its
   own `change_setting` tool (the same four settings of that one thread, in a turn you started),
   then says what it changed.
   Everything else — and anything that mixes moving with work ("switch to sales and run the
