@@ -12,6 +12,17 @@
 > with a QA registry case. A new section's heading carries its date or release.
 
 
+## Reply footer for an unknown model (0.7.3, 2026-12-29)
+
+- [ ] In an isolated QA conversation, approve an added Claude sign-in named `QA seat claude-login`
+  and a Codex sign-in named `QA seat codex-login`. As an admin, pin the Claude license to a thread,
+  then disable it with no other Claude license approved for that conversation. As an approved
+  non-admin, mention the bot in that thread with “Reply OK.” Check the refusal's stats footer.
+  Its first field must be exactly `Claude` and the entire footer must omit the QA seat name.
+  Repeat in a fresh thread with the Codex license pinned and disabled, expecting `Codex`.
+  Record both footers and restore the licenses and approvals. The automated equivalent is
+  `node scripts/run-tests.mjs test/model-info.test.js`.
+
 ## Rapid Slack Settings saves keep their options (0.7.3)
 
 - [ ] **MODE-BASE-OPTIONS-01, rapid Slack saves.** Repeat on isolated Claude Code and Codex

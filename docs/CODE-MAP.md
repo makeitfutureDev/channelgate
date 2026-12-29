@@ -570,7 +570,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   transactions in the store; the replay itself is
   `src/slack/run-recovery.ts`, through the shared turn lifecycle), `usage.js` + `usage-store.ts`
   (the ledger's statements) + `usage-repair.js`,
-  `model-info.js`, `runtime-identity.ts` + `runtime-provenance.ts` + `runtime-access.js` +
+  `model-info.js` (reply model labels fall back to the short harness name when no model is known),
+  `runtime-identity.ts` + `runtime-provenance.ts` + `runtime-access.js` +
   `channel-credentials.js` (the per-attempt engine/model and where each comes from, mount and
   credential-name facts). `session-author-role.ts` supplies the shared attempt prompt with a
   one-time note on a trusted author's promotion or demotion. Its `_meta` row per conversation
