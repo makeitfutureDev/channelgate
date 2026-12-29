@@ -2,6 +2,8 @@
 
 ## 0.7.3 — in development
 
+- Fixed premature thread posts from spoken runtime changes. GPT-Live holds the request for the caller’s confirmation. Gemini redirects a misrouted task to its settings tool.
+
 - Fixed: “turn shell access off” directs the agent to request Read-only on the first turn.
   Leaving Admin mode requires the existing approval card. A one-task instruction to avoid
   the shell applies only to that task.

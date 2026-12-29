@@ -10749,21 +10749,9 @@ Automated:
 node scripts/run-tests.mjs test/voice-chatgpt-settings-confirmation.test.ts test/voice-settings-tools.test.ts test/voice-calls.test.js test/voice-chatgpt-live.test.ts test/voice-delegation-router.test.ts
 ```
 
-- [x] `voice-chatgpt-settings-confirmation`: the GPT-Live briefing carries the rule (say the
-  change back in one sentence, delegate only after a yes ending with "The caller confirmed this
-  change.", nothing on anything but a plain yes, the result told afterwards, a question needs no
-  yes), after the exact-request rule it is an exception to, and a long thread does not push it
-  out of the session's instructions; the voice note of a task a GPT-Live call dispatches carries
-  the agent's rule once, before the spoken exchange it points to, also with nothing spoken; the
-  operating manual says the same; a confirmed request routes as a task and is not held back.
-  Through the real call manager: the session is created with the rule, a confirmed request and
-  an unconfirmed one both reach the agent with the rule in the note, and the gateway itself
-  writes no setting (instruction only).
-- [x] Gemini unchanged: its briefing keeps `VOICE_SETTINGS_RULE` and not the GPT-Live rule, its
-  tools are still `read_settings` and `change_setting` with no "confirmed" argument, and its
-  task note has no settings line (byte-equal to the GPT-Live note without that line, apart from
-  the existing sentence on who wrote the request). `voice-settings-tools`, `voice-calls`,
-  `voice-chatgpt-live` and `voice-delegation-router` pass unedited.
+- [x] The call manager holds the initial GPT-Live effort or harness request, admits one
+  request after a microphone yes to its read-back, and drops a decline. A Gemini runtime
+  request misrouted to the task tool returns a settings redirect, even with confirmed=true.
 
 Live acceptance (not yet executed). GPT-Live voice selected on a ChatGPT sign-in. Run every case
 once with the thread on Claude Code and once on Codex, on each chat system (Slack test channel,
@@ -10771,7 +10759,7 @@ Microsoft Teams test channel, Google Chat test space). Fixtures: person A approv
 they started in each conversation, two harnesses enabled with at least two models each, an
 organization admin with the admin dashboard open on Audit.
 
-1. A calls from the thread and says "set the effort of this thread to high". Pass: the voice
+1. Start with an explicit low thread effort and snapshot its settings audit and replies. A calls from the thread and says "set the effort of this thread to high". Pass: the voice
    says the change back in one sentence and waits; nothing is posted in the thread. A says
    "yes". Pass: one request is posted in the thread naming the effort and high and ending with
    "The caller confirmed this change."; the agent changes the thread (`thread_setting_changed`,

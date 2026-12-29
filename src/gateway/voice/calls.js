@@ -50,9 +50,10 @@ import { createGeminiLiveSession, estimateVoiceCost } from "./gemini-live.js";
 import { startChatgptLiveCall } from "./chatgpt-live.ts";
 import { CHATGPT_VOICE_ENGINE, GEMINI_VOICE_ENGINE, VOICE_PROVIDER_LABELS, chooseVoiceProvider } from "./providers.ts";
 import { channelNameFrom, routeDelegation } from "./delegation-router.ts";
-import { asksAgentToCheck, checkSpokenRequest, isConfirmation } from "./request-check.ts";
+import { asksAgentToCheck, checkSpokenRequest, isConfirmation, isSpokenYes } from "./request-check.ts";
 import { UNSENT_CORRECTION, unbackedDispatchClaim } from "./dispatch-claim.ts";
-import { createVoiceSettings, voiceSettingsRule, voiceSettingsTools } from "./settings-tools.ts";
+import { asksForRuntimeChange, heardSettingsYes } from "./settings-request.ts";
+import { createVoiceSettings, SETTING_PLAN_TTL_MS, voiceSettingsRule, voiceSettingsTools } from "./settings-tools.ts";
 import { VOICE_SETTINGS_CONFIRMED_PHRASE, VOICE_TASK_EFFORT, buildVoiceTaskText, describeActivity } from "./voice-task.ts";
 import { callUsedMs, chatgptVoiceMeter, describeVoiceMeter, recordChatgptCallUsage, recordChatgptLimit, setLiveChatgptUsageSource } from "./voice-minutes.ts";
 import { saveCallHistory } from "./history.js";
@@ -124,15 +125,8 @@ export const NO_REFUSAL_RULE = "Never answer that you cannot help, that you are 
 const COMPLETION_RESULT_RULE = "After a request to mark a thread Done, wait for the completion result before explaining the outcome. If completion was refused, repeat the returned reason to the caller. If it was already Done, say so.";
 export const CHATGPT_NO_REFUSAL_RULE = "Never answer that you cannot help, that you are only a language model, or that you cannot see the caller's conversations: delegate the request instead — the gateway lists, reads and switches conversations and sends requests for you (\"read me the last messages of the Otter thread\" is a delegation).";
 
-// What a thread or a conversation runs on, on GPT-Live. This voice has no tools, so it has no
-// change_setting whose first call the gateway could hold until the caller's yes
-// (./settings-tools.ts, the Gemini voice): a spoken settings request is a delegation, and the
-// channel agent's own tool makes the change. The read-back and the yes are therefore asked of
-// the voice in words, and the request it then sends says so in a phrase the agent's voice note
-// names too (VOICE_TASK_SETTINGS_RULE in ./voice-task.ts). An instruction, not a check: the
-// gateway holds no plan and reads no yes here.
-// The harnesses are named as the gateway offers them when the call starts (settings/runtime.ts).
-export const chatgptSettingsConfirmRule = () => `Settings by voice. You have no tool that changes settings: a change of what the current thread or the whole conversation runs on (the harness, meaning ${harnessListText(offeredHarnesses())}, the license, the model or the effort) is made by the agent, and only after the caller confirmed it. When the caller asks for such a change, do not delegate it yet: first say the change back in one sentence ("Change the effort of this thread to high?") and wait for their answer. Only after they said yes, delegate it as one request that names the setting and the new value and ends with the words "${VOICE_SETTINGS_CONFIRMED_PHRASE}" This is the one request you word yourself, and the one yes you never delegate on its own. If they answer anything other than a plain yes, delegate nothing and change nothing: ask again, or drop it if they changed their mind. Never add those words to a request the caller did not confirm. When the gateway's answer arrives, tell the caller in one sentence what was changed, or that nothing was changed and why; never say a setting changed before that answer. A question about what the thread or the conversation runs on changes nothing: delegate it as a question, without asking for a yes.`;
+// The gateway prepares a delegation in the call before admitting it as a task.
+export const chatgptSettingsConfirmRule = () => `Settings by voice. To change what the current thread or the whole conversation runs on (the harness, meaning ${harnessListText(offeredHarnesses())}, the license, the model or the effort), delegate the caller's exact request to the gateway. When it returns a confirmation question, read it back word for word and wait for their answer. Then delegate their complete answer, including any conditions. Only the gateway sends the held request to the agent after a plain yes. When the gateway's answer arrives, tell the caller in one sentence what was changed, or that nothing was changed and why; never say a setting changed before that answer. A question about what the thread or the conversation runs on changes nothing: delegate it as a question, without asking for a yes.`;
 
 // Rows of a list are separate conversations: a live voice merged rows that share a title ("Voice
 // call with Apps") under one row's channel and called a page of eight "eight open conversations"
@@ -843,7 +837,7 @@ export function createCallManager({
     return { read: false, sendToAgent: true, request: clean(line.text, MAX_REQUEST_CHARS), note: AGENT_REQUEST_NOTE };
   }
 
-  async function handleTool(call, { id, name, args }) {
+  async function handleTool(call, { id, name, args }, confirmedSetting = false) {
     const respond = (response, scheduling = "") => { try { call.session.sendToolResponse({ id, name, response, scheduling }); } catch { /* session gone */ } };
     try {
       // A settings change waits for the caller's yes only until the voice does anything else.
@@ -856,6 +850,9 @@ export function createCallManager({
         if (typeof id !== "string" || !id) return respond({ error: "A task needs its tool call id." });
         const muting = muteCommand(call, args?.request);
         if (muting) return respond(muting);
+        if (!confirmedSetting && asksForRuntimeChange(clean(args?.request, MAX_REQUEST_CHARS))) {
+          return respond({ sent: false, note: "Use change_setting for this request and read back its confirmation question." });
+        }
         // While a run_task is being answered, the voice saying "sent" is not checked (./dispatch-claim.ts).
         call.runTasksInFlight += 1;
         try {
@@ -863,7 +860,7 @@ export function createCallManager({
             // A question about the caller's own conversations is answered from their list or the
             // thread, never posted as a task (the voice has the tools; the agent would answer from
             // one thread only). A remark, or a request cut off mid-phrase, is held for the caller.
-            const answered = await answeredHere(call, args);
+            const answered = confirmedSetting ? null : await answeredHere(call, args);
             if (answered) return respond(answered, "WHEN_IDLE");
             const held = holdRequest(call, args);
             if (held) return respond(held, "WHEN_IDLE");
@@ -1089,6 +1086,26 @@ export function createCallManager({
     const request = clean(text, MAX_REQUEST_CHARS) || clean([...call.transcript].reverse().find((row) => row.who === "caller")?.text, MAX_REQUEST_CHARS);
     const answer = (response) => { try { call.session?.sendToolResponse({ id, name: "gateway", response }); } catch { /* session gone */ } };
     if (!request) return answer({ error: "No request came through. Ask the caller to repeat it." });
+    const waiting = call.waitingSetting;
+    call.waitingSetting = null;
+    if (waiting && isSpokenYes(request)) {
+      if (call.bound !== waiting.bound || now() - waiting.ms >= SETTING_PLAN_TTL_MS || !heardSettingsYes(call.transcript, waiting)) {
+        return answer({ sent: false, note: "Confirmation was not heard for this change. Ask the caller to repeat the full request." });
+      }
+      const sent = waiting.request.replace(/[.!?]*$/, ".") + " " + VOICE_SETTINGS_CONFIRMED_PHRASE;
+      return handleTool(call, { id, name: "run_task", args: { request: sent, confirmed: true } }, true);
+    }
+    const change = request.replace(/\s*The caller confirmed this change\.?$/i, "").trim();
+    if (asksForRuntimeChange(change)) {
+      call.heldRequest = null;
+      if (!call.bound) return answer({ sent: false, note: "Switch to a conversation first." });
+      const after = call.transcript.at(-1);
+      call.waitingSetting = { request: change, bound: call.bound, ms: now(), after, afterLength: after?.text.length || 0 };
+      return answer({ sent: false, note: `Read this question word for word: Should I send the change “${change}”? Wait for the caller and delegate their complete answer.` });
+    }
+    if (waiting && routeDelegation(request).kind === "task") {
+      return answer({ sent: false, note: "Nothing was sent. If the caller still wants a change, ask for their revised request and read it back for a fresh yes." });
+    }
     // A mute phrase the voice delegated anyway is the gateway's, never a task for the agent.
     const muting = muteCommand(call, request);
     if (muting) return answer(muting);

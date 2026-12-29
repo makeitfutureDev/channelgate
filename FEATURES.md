@@ -6753,29 +6753,16 @@ commands start no harness):
   are asked there by instruction (next section).
   → TEST-PLAN: A voice call shows and changes what its thread runs on.
 
-## On the GPT-Live voice, a settings change is read back and confirmed by instruction (0.7.1, 2026-12-05)
+## Spoken runtime changes wait for confirmation inside the call (0.7.3)
 
-- **What the caller hears.** On a GPT-Live call, "set the effort of this thread to high",
-  "switch this thread to Codex", "use another license" or "use Opus here" is first said back in
-  one sentence ("Change the effort of this thread to high?"). Only after the caller's yes does
-  the voice send it to the conversation's agent, as one request naming the setting and the
-  value and ending with "The caller confirmed this change."; when the agent's answer arrives
-  the voice tells the caller what changed, or that nothing did and why. Anything but a plain
-  yes sends nothing. A question about what the thread runs on is sent at once.
-- **What the agent is told.** The voice note of every task a GPT-Live call dispatches carries
-  one more line (`VOICE_TASK_SETTINGS_RULE` in `src/gateway/voice/voice-task.ts`), and the
-  operating manual (`gateway-usage` → `references/administration.md`, `change_setting`) says
-  the same: change harness, license, model or effort only when the request says the caller
-  confirmed it, or when the spoken exchange in the note shows the voice said that very change
-  back and the caller then answered yes; otherwise change nothing and answer with the question
-  to confirm, which the voice reads to the caller.
-- **By instruction, not enforced by the gateway.** GPT-Live has no tools, so there is no call
-  the gateway could hold until it hears the yes: the rule lives in the voice's briefing
-  (`chatgptSettingsConfirmRule` in `src/gateway/voice/calls.js`) and in the agent's
-  instructions, and a voice or an agent that ignores it is not stopped. The change itself is
-  the agent's `change_setting` call with its own checks (a person's own watched turn, that one
-  thread, audited with door `tool`). The Gemini voice keeps the gateway-side confirmation of
-  the section above, unchanged; its tasks carry no such line.
+- On GPT-Live, the gateway holds a recognised runtime-change request in the call and gives
+  the voice a question containing the caller’s request to read back. A plain yes from the
+  microphone after that read-back admits one task in the same conversation, within two minutes.
+  The request then ends with “The caller confirmed this change.” The thread agent uses its
+  usual settings tool and reports the outcome. A decline drops the request. A question
+  about the current setting can go straight to the agent.
+- Gemini uses its existing settings read-back and confirmation. A runtime change sent to
+  its ordinary task tool is redirected to the settings tool before any thread post.
 - **Every chat system, both harnesses.** The briefing and the note are the same for a call in a
   Slack, Microsoft Teams or Google Chat conversation, and the agent's rule is the same for
   Claude Code and Codex.
