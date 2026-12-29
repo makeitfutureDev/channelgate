@@ -223,6 +223,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `admin-config-door.ts` (folders, Drive, agent profile, VPN) and `admin-runtime-door.ts` (below).
   `runtime.ts` declares harness, license, model and effort for a session and for a
   conversation, with their writer (`resolveSelection`, `keepWhatStillFits`, the form helpers).
+  For Slack thread model and effort edits, `runtimeSettingsPatch` accepts the thread's
+  existing pin as `retainedEngine`. Selecting a harness or license still checks availability.
   The writer holds the ONE rule every door gets, never a branch on the door and no per-door
   fact: a stored effort is kept while it fits the model that will run, a stored model while it
   belongs to the license that will run, a new model must belong to that license and be a name
@@ -819,7 +821,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `handlers/*.ts` (messages, reactions, membership, App Home, slash commands with the buttons
   beside them, the file explorer, secrets), `settings-modal/*.ts` (the Settings modal: its
   controls as one ordered route table in `actions.ts`, its view submissions in `views.ts`, its
-  save, access, connection and VPN parts), and `ui-actions.ts` (one `app.action(/^cgui:/)` and
+  save, access, connection and VPN parts). For a dispatched access field, the modal builds the
+  form from the current channel record inside the membership lock in `settings-modal/access.ts`.
+  The other registered handlers include `ui-actions.ts` (one `app.action(/^cgui:/)` and
   one `app.view(/^cgui:/)` for every card of the card model, drawn by `ui-render.ts`).
   `message-pipeline.js` (Slack intake, durable queue and native delivery for the shared turn
   lifecycle; attachment preparation, thread context, the typed in-thread commands, the runtime

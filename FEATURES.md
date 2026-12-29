@@ -6641,6 +6641,8 @@ commands start no harness):
   license beside Any license, a pool keeps a license that is switched off right now (a turn
   skips it), a pick that names no license is not held against a pin or a default whose license
   was switched off or removed since, and "Use defaults" always leads away from one.
+  In Slack Settings, an approved member can save a model or effort for a thread's existing
+  pin while its licenses are switched off. The thread retains its license and pool.
 - **Slack, typed in a thread.** `@agent /model codex gpt-5.5`, `@agent /license any` and
   `@agent /effort high` (no mention needed in a direct message) are served by the same registry
   commands and write the same `thread_setting_changed` row; a typed `/license` used to reach the
@@ -19077,7 +19079,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   **Auto** and **Lean** are independent side toggles: Auto approves tool requests for every admitted
   member; Lean removes skills and connectors. In Admin mode, Lean applies to non-admins,
   while admins retain their configured tools and context. Changing Worker ↔ Admin preserves both
-  toggles. Choosing Read-only clears Auto, even when a whole-form save (Slack Access, the admin API)
+  toggles, including when an admin checks Lean and immediately selects Admin in the same Slack
+  Settings view. Choosing Read-only clears Auto, even when a whole-form save (Slack Access, the admin API)
   resubmits the stored Auto value beside it; turning Auto on — in the same save or later — selects
   Worker. Existing Full
   access records gain the documented Worker fallback; existing Auto and Lean flags are preserved.

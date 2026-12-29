@@ -11407,11 +11407,16 @@ test channel and the Google Chat test space for cases 4 and 5):
 11. B removes A from the Slack channel while A's Settings page is open; A picks another harness
     for the thread. Pass: the page says A is no longer a member, the thread's pins are
     unchanged and Audit shows no new event.
-12. The conversation's default and one thread's pin are the harness under test; B switches that
-    harness off in Settings. A picks a model for the pinned thread on the Settings page, then
-    runs the wizard for "This channel" and clicks Use defaults. Pass: both are taken as before
-    (the model is stored on the thread; the conversation follows the gateway default again),
-    neither answers that the harness is disabled. B switches the harness on again.
+12. **SLACK-RUNTIME-12** (live retest pending). Repeat in a Claude Code channel and a Codex
+    channel on an isolated QA gateway. Record the gateway license switches and channel runtime.
+    Set the channel default and a fresh thread's pin to the harness under test, with no thread
+    model. As admin B, turn off every license of that harness, leaving the other harness enabled.
+    As approved member A, open the reply footer's Settings → Agent and pick a named thread model
+    from that harness. Reopen before resetting anything. Verify the selected model, the original
+    license and pool, and one `thread_setting_changed` event from `slack-settings` naming A,
+    the thread and the model change. Run `/model` → This channel → Use defaults and verify that
+    the channel follows the gateway again. Both saves must succeed. Restore the original license
+    switches and channel runtime, and clear the test thread's pins.
 13. With a second license of the harness added, A sets the thread to that license with "also
     use" Any license, then picks a model with the wizard and an effort on the Settings page.
     Pass: the thread still names the second license with Any license after each pick.
@@ -25475,6 +25480,14 @@ unchecked live gates above.
   options still checked. Save/reopen and verify all flags. Select Read-only: Auto clears, Lean
   stays. Enable Auto: Worker is selected. At wide widths options sit beside the base choices;
   narrow screens stack without overflow.
+- [ ] **MODE-BASE-OPTIONS-01, rapid Slack saves.** Repeat on isolated Claude Code and Codex
+  QA channels with host-home access off. Record the original posture. Start in Worker with
+  Auto on and Lean off. As an organization admin, open Settings → Agent from a reply footer,
+  check Lean and immediately choose Admin in the same view. Reopen after both saves. Verify
+  Admin, Auto on and Lean on in the view and stored channel record. In Audit, the admin's
+  first `channel_meta_changed` row turns Lean on. The second changes Worker to Admin and
+  contains no Lean or Auto reversal. Select Read-only and verify Auto clears while Lean stays
+  on. Check Auto and verify Worker with Lean on. Restore the original posture.
 - Slack Settings acceptance (engine-independent): as an admin fixture actor open a recent reply's
   Settings → Access button, choose Admin, and toggle Auto/Lean independently. Reopen and verify persistence
   and the `slack-settings` audit event. On a channel with Auto on (Worker + Auto, or a legacy Autonomous

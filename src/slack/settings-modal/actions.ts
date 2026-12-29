@@ -210,15 +210,12 @@ async function accessEdit({ entry, meta, state, userIsAdmin, updateCurrent }: Se
   await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "agent" }, userIsAdmin, { tab: "agent" }));
 }
 
-// One access control changed. Only the field that dispatched is taken from the payload; the
-// rest of the form is read back from the stored record, so a repainted neighbour can never
-// resubmit a stale value. saveAccessSettings still owns the whole guarantee — the membership
-// lock, live human-member validation for named users, and a management re-check at the write
-// boundary — exactly as it did when a submitted form called it.
-async function accessField({ action, actionId, body, client, clicker, meta, state, updateCurrent }: SettingsClick) {
+// Two clicks can be admitted with the same metadata. Build each control's form from the
+// record read inside the save lock, after earlier clicks have committed.
+async function accessField({ action, actionId, body, client, clicker, state, updateCurrent }: SettingsClick) {
   const field = accessFieldTarget(actionId);
-  const form = accessFieldForm(meta, field, action, { offered: offeredModeFlags(body.view) });
-  const saved = await saveAccessSettings(client, state, clicker, form);
+  const offered = offeredModeFlags(body.view);
+  const saved = await saveAccessSettings(client, state, clicker, (current: Loose) => accessFieldForm(current, field, action, { offered }));
   // Mode and its options live on Agent; who may use and manage the channel on Access.
   const page = ["mode", "flags"].includes(field) ? "agent" : normalizeSettingsTab(state.tab) === "access" ? "access" : "agent";
   await updateCurrent(await settingsRootView(saved.entry, saved.saved, { ...state, tab: page }, saved.userIsAdmin, {

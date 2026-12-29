@@ -5345,7 +5345,7 @@
   },
   {
    "step": "Settings: thread effort",
-   "threw": "|That engine is no longer enabled.",
+   "result": "✅ This thread: *Codex* · `gpt-6.3-astra` · `medium`.",
    "conversation": {
     "engine": "claude",
     "licensePool": null,
@@ -5353,15 +5353,34 @@
     "effort": "medium"
    },
    "thread": [
-    "effort=low",
+    "effort=medium",
     "engine=codex",
     "model=gpt-6.3-astra"
    ],
-   "events": []
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_X2C",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-x2c",
+     "data": {
+      "thread": "1908000000.000200",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.effort",
+        "from": "low",
+        "to": "medium"
+       }
+      ]
+     }
+    }
+   ]
   },
   {
    "step": "Settings: thread model inherited",
-   "threw": "|That engine is no longer enabled.",
+   "result": "✅ This thread: *Codex* · `inherited model` · `medium`.",
    "conversation": {
     "engine": "claude",
     "licensePool": null,
@@ -5369,11 +5388,29 @@
     "effort": "medium"
    },
    "thread": [
-    "effort=low",
-    "engine=codex",
-    "model=gpt-6.3-astra"
+    "effort=medium",
+    "engine=codex"
    ],
-   "events": []
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_X2C",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-x2c",
+     "data": {
+      "thread": "1908000000.000200",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.model",
+        "from": "gpt-6.3-astra",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ]
   },
   {
    "step": "Settings: thread harness inherited",
@@ -5385,9 +5422,8 @@
     "effort": "medium"
    },
    "thread": [
-    "effort=low",
-    "engine=codex",
-    "model=gpt-6.3-astra"
+    "effort=medium",
+    "engine=codex"
    ],
    "events": []
   },

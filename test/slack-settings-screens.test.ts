@@ -143,6 +143,35 @@ test("a direct message left in Admin mode or Lean keeps showing it, and its owne
   assert.equal((await store.getChannelMeta(entry.slug)).cleanMode, true);
 });
 
+test("selecting Admin immediately after Lean in the same Slack view preserves both options", async () => {
+  testLicenseEnv();
+  const admin = "U_SCREEN_FAST";
+  await store.setUser(admin, { approved: true, isAdmin: true });
+  const { entry } = await conversation({ meta: { ...PROFILE_FLAGS.worker, profile: "worker", autoMode: true } });
+  const { meta, view, state } = await page(entry, admin);
+  const { settingsActionRoute } = await load("../src/slack/settings-modal/actions.ts");
+  // Both click handlers have read the original record before the first save completes.
+  const click = async (field: string, payload: Meta) => {
+    const actionId = `${ACCESS_PREFIX}${field}`;
+    await settingsActionRoute(actionId).run({
+      actionId, action: payload, body: { view }, client: client([admin]), clicker: admin,
+      entry, meta, state, userIsAdmin: true, updateCurrent: async () => ({}),
+    });
+  };
+  await click("flags", { selected_options: [{ value: "autoMode" }, { value: "cleanMode" }] });
+  assert.equal((await store.getChannelMeta(entry.slug)).cleanMode, true);
+  await click("mode", { selected_option: { value: "admin" } });
+  const saved = await store.getChannelMeta(entry.slug);
+  assert.deepEqual([channelMode(saved), saved.autoMode, saved.cleanMode], ["admin", true, true]);
+  const { getDb } = await load("../src/db/index.js");
+  const events = getDb().prepare("SELECT data FROM events WHERE event = 'channel_meta_changed' AND slug = ? AND author = ? ORDER BY id").all(entry.slug, admin);
+  const changes = events.map(({ data }: { data: string }) => JSON.parse(data).changes);
+  assert.equal(changes.length, 2);
+  assert.deepEqual(changes[0].cleanMode, { from: false, to: true });
+  assert.deepEqual(changes[1].profile, { from: "worker", to: "admin" });
+  assert.equal(Object.hasOwn(changes[1], "cleanMode"), false);
+});
+
 test("an organization admin in a channel is offered Admin mode and every option", async () => {
   testLicenseEnv();
   await store.setUser("U_SCREEN_ADMIN", { approved: true, isAdmin: true });

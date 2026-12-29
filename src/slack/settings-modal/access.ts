@@ -151,11 +151,12 @@ export function accessSaveRefusal(refusal: { code: string; key?: string; needs?:
 
 // Serialize with member-left cleanup, verify selected humans, then re-read authorization and
 // policy at the write boundary. Never accept arbitrary fields from a Slack submission.
-export async function saveAccessSettings(client: SlackClient, state: SettingsState, userId: string, form: Loose) {
+export async function saveAccessSettings(client: SlackClient, state: SettingsState, userId: string, submitted: Loose | ((current: Loose) => Loose)) {
   if (state.ownerId !== userId) throw new Error("This access editor isn't yours.");
   return withChannelMembershipLock(state.channelId, async () => {
     const args = { channelId: state.channelId, userId, expectedSlug: state.slug, verifyMembership: true, accessSettings: true };
     const first = await channelSettingsContext(client, args);
+    const form = typeof submitted === "function" ? submitted(first.meta) : submitted;
     // The early answer, in the page's words: Slack's own id shape and the definitions' rules.
     accessSettingsPatch(first.meta, form, { authorId: userId, isAdminUser: first.userIsAdmin, isApprovedUser: first.userIsApproved });
     const { entry, meta: before } = first;

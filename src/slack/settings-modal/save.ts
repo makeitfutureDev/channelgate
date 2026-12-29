@@ -610,7 +610,8 @@ export async function applyThreadRuntimeSelection({ entry, meta, state, actorId,
   // A harness or license pick is an engine change for the model and effort beside it.
   const picked = runtimeSelectionPick({ field, value, also, current: { engine: current.engine, licensePool: currentPool }, meta });
   const next = picked ? nextRuntimeTriple(current, "engine", picked.engine, inheritedEngine) : nextRuntimeTriple(current, field, value as string, inheritedEngine);
-  const { patch, actualEngine } = runtimeSettingsPatch(next, { gatewayEngine: inheritedEngine });
+  // A model or effort edit keeps the thread's existing license, even while it is switched off.
+  const { patch, actualEngine } = runtimeSettingsPatch(next, { gatewayEngine: inheritedEngine, retainedEngine: picked ? "" : current.engine });
   assertChannelEngineApproved(meta, actualEngine);
   if (picked && patch.engine) await assertEngineSelectable(patch.engine, { meta });
   // The pool is stored beside the pin and rewritten with it; a model or effort pick leaves both.

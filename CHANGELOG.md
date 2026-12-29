@@ -13,6 +13,10 @@
 - Fixed qualified answers to spoken model changes. Both thread harnesses now receive verification only after a complete, plain yes.
 
 - Fixed premature thread posts from spoken runtime changes. GPT-Live holds the request for the caller’s confirmation. Gemini redirects a misrouted task to its settings tool.
+- Fixed a rapid mode change in Slack Settings reverting a checkbox saved by the preceding click.
+
+- Fixed Slack Settings refusing a model or effort change on a thread pinned to a license
+  that an administrator had switched off.
 
 - Fixed: “turn shell access off” directs the agent to request Read-only on the first turn.
   Leaving Admin mode requires the existing approval card. A one-task instruction to avoid
