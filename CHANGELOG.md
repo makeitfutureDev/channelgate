@@ -2,6 +2,8 @@
 
 ## 0.7.3 — in development
 
+- Fixed spoken unmute in ChatGPT voice calls. The gateway listener receives microphone audio while the WebRTC sender stays silent.
+
 - Fixed qualified answers to spoken model changes. Both thread harnesses now receive verification only after a complete, plain yes.
 
 - Fixed premature thread posts from spoken runtime changes. GPT-Live holds the request for the caller’s confirmation. Gemini redirects a misrouted task to its settings tool.

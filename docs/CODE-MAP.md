@@ -462,7 +462,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   with no other tool call in between). GPT-Live holds a spoken runtime delegation in the call
   and records the completed microphone confirmation in the admitted task’s voice note (`settings-request.ts`),
   the hang-up summary, the `gemini-live` usage row and one memory line in the
-  caller's DM folder. The browser side is an overlay on the Activity dashboard
+  caller's DM folder. The release and fallback Activity overlays clone the microphone for the local
+  unmute listener while the ChatGPT sender is disabled and stop the clone on unmute or hang-up.
+  The browser side is an overlay on the Activity dashboard
   (`src/web/activity.js` routes: SSE down, octet-stream POSTs up; no WebSocket server); the
   Gemini key is a write-only setting (`getVoiceCallConfig`).
 - `src/gateway/approvals.ts` (the decision engine: pending state, scopes, who may decide, the

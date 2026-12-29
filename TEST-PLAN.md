@@ -19386,7 +19386,9 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
   over HTTPS. Start 📞 Call from the thread. (1) Say "mute the alerts in this channel" → no mute,
   the voice treats it as a request. (2) Say "mute" → falling tone, the voice says "Muted", the panel
   shows "Muted — say “unmute” to talk again" and 🔇; DevTools: Gemini keeps POSTing `…/audio`,
-  ChatGPT now POSTs `…/audio` too and its RTP sender track is disabled. (3) While muted, ask the
+  ChatGPT now POSTs `…/audio` too and its RTP sender track is disabled. On a Claude thread and a
+  Codex thread, count nonzero PCM samples during the spoken unmute without retaining audio.
+  Each run must contain nonzero samples while the sender remains disabled. (3) While muted, ask the
   room a question aloud for ~10 s → no transcript line appears and the voice does not answer.
   (4) Say "unmute" → rising tone within about 2 s, the voice says it is listening, ask "what am I
   working on?" and get an answer. (5) Repeat (2) and (4) with "oprește microfonul" / "pornește

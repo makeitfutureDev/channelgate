@@ -13013,7 +13013,8 @@ behaviour); no task is dispatched, so the engine (Claude or Codex) cannot affect
 - **Call panel** (`src/web/call-overlay.js`): a voice mute shows "Muted — say “unmute” to talk
   again", the Unmute label and 🔇 in the header, with a short falling/rising tone. A Gemini call
   keeps posting audio to the gateway; a ChatGPT call disables its WebRTC microphone track (OpenAI
-  hears nothing) and sends the microphone through the gateway capture path until unmuted. The
+  hears nothing) and captures an independently enabled microphone clone for the gateway listener.
+  Unmuting or hanging up stops that clone. The
   **Mute button is unchanged**: a full mute in the browser that only the button lifts. Pressing it
   during a voice mute ends the voice mute at the gateway.
 

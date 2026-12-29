@@ -114,6 +114,7 @@ export function callOverlayBrowser(config, env) {
   // Muted BY VOICE (gateway state): the gateway stops passing audio to the voice and listens for
   // the unmute phrase itself (`listening`). Unlike `muted` (the button), audio keeps flowing to the
   // gateway — for a ChatGPT call through the same capture a Gemini call uses, never to OpenAI.
+  let listenerStream = null;
   let voiceMuted = false, listening = false;
   let playhead = 0; const playing = new Set();
   let peer = null, remoteAudio = null, alive = null, provider = "";
@@ -235,7 +236,7 @@ export function callOverlayBrowser(config, env) {
     if (changed && callId) {
       if (provider === "chatgpt") {
         for (const track of stream?.getAudioTracks?.() || []) track.enabled = !on && !muted;
-        if (on && listening) { try { await openCapture(); } catch (e) { /* the button still unmutes */ } }
+        if (on && listening && !muted) { try { await openCapture(); } catch (e) { /* the button still unmutes */ } }
         if (!on) closeGatewayCapture();
       }
       chime(!on);
@@ -244,6 +245,8 @@ export function callOverlayBrowser(config, env) {
   }
   function closeGatewayCapture() {
     if (provider !== "chatgpt") return;
+    for (const track of listenerStream?.getTracks() ?? []) track.stop();
+    listenerStream = null;
     try { workletNode?.disconnect(); processor?.disconnect(); } catch (e) { /* fine */ }
     try { capture?.close(); } catch (e) { /* fine */ }
     capture = workletNode = processor = null;
@@ -279,17 +282,26 @@ export function callOverlayBrowser(config, env) {
   async function openCapture() {
     if (!stream) await openMicrophone();
     try { capture = new AudioContext({ sampleRate: inputRate }); } catch (e) { capture = new AudioContext(); }
-    const source = capture.createMediaStreamSource(stream);
+    const context = capture;
+    // A disabled WebRTC track yields silence to every consumer. Only the local listener
+    // receives this independently enabled clone of the same microphone.
+    if (provider === "chatgpt") {
+      listenerStream = stream.clone();
+      for (const track of listenerStream.getAudioTracks()) track.enabled = true;
+    }
+    const source = context.createMediaStreamSource(listenerStream ?? stream);
     try {
-      await capture.audioWorklet.addModule(workletPath);
-      workletNode = new AudioWorkletNode(capture, "cg-capture", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1 });
-      workletNode.port.onmessage = (event) => { void send(event.data); };
+      await context.audioWorklet.addModule(workletPath);
+      if (capture !== context) return;
+      workletNode = new AudioWorkletNode(context, "cg-capture", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1 });
+      workletNode.port.onmessage = (event) => { if (capture === context) void send(event.data); };
       source.connect(workletNode);
     } catch (e) {
+      if (capture !== context) return;
       const ratio = capture.sampleRate / inputRate; let pending = [], pendingLength = 0; const batch = Math.round(capture.sampleRate * 0.12);
       processor = capture.createScriptProcessor(2048, 1, 1);
       processor.onaudioprocess = (event) => {
-        if (muted) return;
+        if (muted || capture !== context) return;
         const input = event.inputBuffer.getChannelData(0); pending.push(Float32Array.from(input)); pendingLength += input.length;
         if (pendingLength < batch) return;
         const joined = new Float32Array(pendingLength); let offset = 0; for (const chunk of pending) { joined.set(chunk, offset); offset += chunk.length; }
@@ -302,10 +314,12 @@ export function callOverlayBrowser(config, env) {
     }
     // Browsers may keep a context created after an await suspended; resume both explicitly.
     try { await capture.resume(); } catch (e) { /* already running */ }
+    if (capture !== context) return;
     if (!player) player = new AudioContext({ sampleRate: outputRate });
     await player.resume();
   }
   function closeCapture() {
+    closeGatewayCapture();
     if (alive) { clearInterval(alive); alive = null; }
     try { peer?.close(); } catch (e) { /* fine */ }
     if (remoteAudio) { remoteAudio.srcObject = null; remoteAudio.remove(); }
