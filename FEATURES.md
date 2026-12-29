@@ -17261,7 +17261,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   → TEST-PLAN: Slack gateway.
 - Auto-registration of any conversation the bot sees (index + default meta + folder).
 - **Reply footer context is harness-reported.** Footers read `model · effort · [cost ·] ctx: 167k
-  / 475k, 35%`: no duration and no run input/output totals. `ctx` is the LATEST top-level model
+  / 475k, 35%`: no duration and no run input/output totals. When the model is unknown, the first
+  field shows the harness name (for example, Claude or Codex) for all its licenses.
+  `ctx` is the LATEST top-level model
   request's input (uncached + cache read + cache write for Claude, `last_token_usage.input_tokens`
   for Codex) — never the run's summed input, which re-counts the history once per model call — over
   the window the harness itself reported (Claude's terminal `modelUsage[<session model>].contextWindow`,

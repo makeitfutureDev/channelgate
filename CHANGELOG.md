@@ -2,6 +2,8 @@
 
 ## 0.7.3 — in development
 
+- Fixed reply footers showing the license name when the model is unknown. They now show the harness name.
+
 - Fixed spoken channel switches after opening a numbered thread. A caller can say a digit or spell
   initials in a channel name to move to its top level.
 

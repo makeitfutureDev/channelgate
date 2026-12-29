@@ -6,6 +6,23 @@ ensureTestEnv();
 
 const { resolveCurrentModel, modelLabel, contextWindowFor, contextUsageFor } = await import("../src/gateway/model-info.js");
 const { normalizeUsage } = await import("../src/gateway/usage.js");
+const { createLicense } = await import("../src/config/engine-licenses.js");
+const { footerText } = await import("../src/gateway/reply-stats.js");
+
+for (const [kind, harness] of [["claude-login", "Claude"], ["codex-login", "Codex"], ["agy-login", "Antigravity"]]) {
+  test(`a reply with no model shows the ${harness} harness for an added license`, () => {
+    const license = createLicense({ kind, label: `QA seat ${kind}`, type: "subscription" });
+    const result = { engine: license.id, model: "", usage: {}, costUSD: 0 };
+    assert.equal(modelLabel(result), harness);
+    const footer = footerText(result);
+    assert.equal(footer.split(" · ")[0], harness);
+    assert.ok(!footer.includes(license.label));
+  });
+}
+
+test("a reply with no model or recognized engine falls back to Claude", () => {
+  assert.equal(modelLabel({ engine: "unknown-engine" }), "Claude");
+});
 
 test("context/cost key on runtime modelUsage; the label shows the governing model", () => {
   // result.model is the governing pick run.js stamps (thread → channel/DM → gateway default).

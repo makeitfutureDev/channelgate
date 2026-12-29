@@ -1,4 +1,5 @@
-import { engineLabel, modelsForEngine, fallbackEffortFor } from "../engines/registry.js";
+import { adapterFor, engineLabel, harnessOf, modelsForEngine, fallbackEffortFor } from "../engines/registry.js";
+import { harnessLabel } from "../engines/license-state.js";
 import { runsCatalogFirstModel } from "../engines/harness-usage.ts";
 
 function firstNonEmpty(...values) {
@@ -122,7 +123,11 @@ export function resolveCurrentModel(result = {}) {
 // "opus[1m]" -> "Opus 1M"; unknown ids pass through as-is.
 export function modelLabel(result = {}) {
   const raw = firstNonEmpty(result.model, resolveCurrentModel(result));
-  if (!raw) return engineLabel(result.engine) || "Claude";
+  if (!raw) {
+    const harness = harnessOf(result.engine);
+    // The harness adapter supplies the short footer name ("Claude" for Claude Code).
+    return adapterFor(harness)?.label || harnessLabel(harness) || "Claude";
+  }
   const suffix = /\[1m\]/i.test(raw) ? " 1M" : "";
   const m = raw.replace(/^claude-/, "").replace(/\[.*?\]/g, "").match(/^(opus|sonnet|haiku|fable)[-.]?([\d.-]*)$/i);
   if (!m) return raw;
