@@ -13041,7 +13041,7 @@ and records no usage. The iPhone app and browsers without WebRTC fall back to Ge
 ChatGPT on, such a client is refused with the remedy. GPT-Live has no function tools: everything it
 cannot answer arrives as one delegation, which `src/gateway/voice/delegation-router.ts` routes to
 the same actions Gemini calls as tools — list ("what am I working on?", numbered without routing
-ids), switch ("switch to the sales channel", "open the pipeline review", "open the second one";
+ids, with an instruction to speak each number, title, channel and status in order), switch ("switch to the sales channel", "open the pipeline review", "open the second one";
 several matches come back as a numbered choice), task status, read the thread, mark this thread
 done, hang up — and everything else, including any request that mixes navigation with work, to
 `run_task`. A redelivered delegation id is answered once. The voice's spoken voice is a setting of

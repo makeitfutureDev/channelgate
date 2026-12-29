@@ -131,6 +131,7 @@ export const chatgptSettingsConfirmRule = () => `Settings by voice. To change wh
 // Rows of a list are separate conversations: a live voice merged rows that share a title ("Voice
 // call with Apps") under one row's channel and called a page of eight "eight open conversations"
 // while the total was 253 (QA CONV-SERVICE-ACTIVITY-01).
+const CHATGPT_LIST_READBACK = "Read every returned row aloud in order, starting with its number, then its title, channel and status. The caller can pick one by number or by name.";
 export const LIST_ROWS_RULE = "In a list of conversations, each row's channel is the one on that row: when you name conversations, give each its own channel and status, never group rows that share a title under one channel, and read the row's say line when unsure. The list is a page: total is how many there are, and when more is true say that you read only the most recent ones.";
 
 export const TOOL_DECLARATIONS = Object.freeze([
@@ -329,7 +330,7 @@ export function buildChatgptInstruction({ callerName, channelName = "", channelI
     "Never read conversation IDs, URLs or code aloud.",
     prefs.voiceCommands === false ? "" : VOICE_MUTE_RULE,
     DIRECT_MESSAGE_LABEL_RULE + " It is a conversation like any other: delegate \"switch to my direct messages\" and the gateway opens it, and delegate \"what is in my direct messages\" for the list of its threads.",
-    "When you relay a list of conversations, give each row its own channel and status, never group rows that share a title under one channel, and say the total as the count: the list is only the most recent ones when more is true.",
+    CHATGPT_LIST_READBACK + " When you relay a list of conversations, give each row its own channel and status, never group rows that share a title under one channel, and say the total as the count: the list is only the most recent ones when more is true.",
     [style, language, patience].filter(Boolean).join(" "),
     own,
     recent,
@@ -976,9 +977,7 @@ export function createCallManager({
   }
   // A list as GPT-Live reads it: numbered, without the routing ids it cannot use.
   function numbered(listed, kind = "open") {
-    return { ...listed, summary: pageSummary(listed, kind), conversations: listed.conversations.map((c, i) => ({ number: i + 1, title: c.title, channel: c.channel, status: c.status, lastActivity: c.lastActivity, say: sayRow(c, i + 1) })),
-      ...(listed.places ? { places: listed.places } : {}),
-      note: "The caller can pick one by number or by name." };
+    return { note: CHATGPT_LIST_READBACK, ...listed, summary: pageSummary(listed, kind), conversations: listed.conversations.map((c, i) => ({ number: i + 1, title: c.title, channel: c.channel, status: c.status, lastActivity: c.lastActivity, say: sayRow(c, i + 1) })) };
   }
   const statusWord = (status) => !status || status === "open" ? "open" : status === "all" ? "listed" : status;
 

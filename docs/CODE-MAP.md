@@ -450,7 +450,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   (`docs/VOICE-CALLS.md`): `gemini-live.js` is the Gemini Live WebSocket client (setup, binary
   PCM frames, transcription, function calls, usage deltas, resumption on `goAway`); `calls.js`
   the call manager — admission by the Dashboard rule, one bound conversation at a time (or none),
-  the voice's tools (list/search the caller's OWN Activity conversations, switch thread or
+  the voice's tools (list/search the caller's OWN Activity conversations, give GPT-Live the numbered
+  rows and their spoken read-back instruction, switch thread or
   channel with the segment transcript posted to the thread left behind, read, dispatch), a spoken
   completion request handled by the conversation surface (both voice briefings wait for the result
   and relay its refusal reason, and an already-Done receipt carries a spoken note), a spoken

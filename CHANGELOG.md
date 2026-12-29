@@ -2,6 +2,8 @@
 
 ## 0.7.3 — in development
 
+- Updated the ChatGPT voice briefing and work-list response to ask for each row’s number, title, channel and status in order.
+
 - Fixed spoken unmute in ChatGPT voice calls. The gateway listener receives microphone audio while the WebRTC sender stays silent.
 
 - Fixed qualified answers to spoken model changes. Both thread harnesses now receive verification only after a complete, plain yes.

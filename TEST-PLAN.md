@@ -19439,8 +19439,10 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
   dashboard and press 📞 Call → Start. Pass when: the status goes "Connecting to ChatGPT voice…" →
   "Connected"; DevTools shows a POST to `…/offer` returning only an SDP answer (no token) and audio
   on an RTCPeerConnection, and no `…/audio` POSTs; saying "what am I working on?" gets a spoken,
-  numbered list; "open the second one" moves the overlay binding and posts "📞 Voice call moved on"
-  to the thread left; "create a file called voice.txt with the word hello and tell me when it is
+  numbered list. On both Claude and Codex fixtures, seed two open threads with distinct titles,
+  record the caller’s Activity order, and check both spoken numbers, titles, channels and statuses.
+  "Open the second one" moves the overlay binding to the second spoken thread. On a cross-channel
+  move, check the transcript in the hub of the channel left; "create a file called voice.txt with the word hello and tell me when it is
   done" posts "🎙️ *Name (voice call):* …" in the thread, the engine's run input contains the
   "[Voice call note" block (check the session transcript) and runs at low effort, "how is it going?"
   while it runs is answered from the activity, and the result is spoken when it finishes; "mark this
