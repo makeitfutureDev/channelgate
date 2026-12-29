@@ -13050,10 +13050,13 @@ ChatGPT on, such a client is refused with the remedy. GPT-Live has no function t
 cannot answer arrives as one delegation, which `src/gateway/voice/delegation-router.ts` routes to
 the same actions Gemini calls as tools — list ("what am I working on?", numbered without routing
 ids, with an instruction to speak each number, title, channel and status in order), switch ("switch to the sales channel", "open the pipeline review", "open the second one";
-several matches come back as a numbered choice), task status, read the thread, mark this thread
+several thread matches come back as a numbered choice), task status, read the thread, mark this thread
 done, hang up — and everything else, including any request that mixes navigation with work, to
-`run_task`. A redelivered delegation id is answered once. The voice's spoken voice is a setting of
-the ChatGPT account itself and is not changed by the gateway. This is the Codex CLI's own internal
+`run_task`. A redelivered delegation id is answered once. After a numbered thread pick, a named channel
+switch opens the channel's top level. The voice tries the literal name first, then the whole
+spoken name. A caller can say digit words and spell initials. If several channels match, the
+gateway asks which one. The voice's spoken voice is a setting of the ChatGPT account itself and
+is not changed by the gateway. This is the Codex CLI's own internal
 endpoint, not a published API, and can change without notice.
 
 **ChatGPT voice-minute meter (2026-11-28).** OpenAI does not expose what is left of a plan's rolling

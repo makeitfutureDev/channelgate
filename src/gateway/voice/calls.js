@@ -809,7 +809,7 @@ export function createCallManager({
       const { channelId, threadKey: threadTs } = parsed;
       return { channelId, threadTs, title: await listedTitle(call, channelId, threadTs) };
     }
-    const entry = await service.resolveChannel(args?.channel, person(call));
+    const entry = await service.resolveChannel(args?.channel, person(call), { spoken: true });
     return { channelId: entry.channelId, threadTs: "", title: "" };
   }
 

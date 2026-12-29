@@ -2,6 +2,9 @@
 
 ## 0.7.3 — in development
 
+- Fixed spoken channel switches after opening a numbered thread. A caller can say a digit or spell
+  initials in a channel name to move to its top level.
+
 - Fixed: Automations now tells you when **Run now** cannot start because the conversation’s chat platform is disconnected.
 
 - A resumed conversation now tells the agent when the same author gained or lost organization

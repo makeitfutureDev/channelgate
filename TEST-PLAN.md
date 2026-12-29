@@ -19520,6 +19520,22 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
   engine row. Repeat the task step once with the channel on Claude and once on Codex. Then open the
   same dashboard in the iPhone app (or a browser without WebRTC): the call uses Gemini. Fail if any
   page, response or log shows an access token, or if a second person can read the call's events.
+- VOICE-CHATGPT-01, named channel switch and list read-back (Claude and Codex). Use the ChatGPT
+  voice setup above and two disposable channels named `lab-rack4-auto` and `lab-rack4-auto-x`.
+  Give the caller eight open rows with distinct titles and at least two statuses. Put item one in
+  the X channel and item two in its sibling. Have item two's agent reply “Blue Orchard” and item
+  one's reply “Copper Beach”. Pin item two to Claude for one call and Codex for another.
+  1. Start on item one. Record the Activity order and statuses as you ask “What am I working on?”
+     Compare each spoken number, title, channel and status with its own row. A list-wide status
+     fails the spoken check. Grade navigation separately even if the voice abbreviates the list.
+  2. Say “Open the second one”. Require a binding to item two's exact thread. Ask “What did the
+     agent say?” and require “Blue Orchard”.
+  3. Say “Switch to the lab rack four auto X channel”. Require a new `voice_call_bound` for the
+     X channel with `topLevel: true` and `threadTs: ""`, plus the top-level binding in the overlay.
+     Ask “What did the agent say?” and require the answer that no thread is open. No task should run.
+  4. From that top level, say “Switch to the lab rack four auto channel”. Require the same binding
+     evidence for the sibling. Say “Goodbye”. Check the spoken segments in the call hubs of the
+     channels left and the end notice in each hub. Repeat with the other item-two harness.
 - Live acceptance — voice note on Gemini calls (Claude and Codex): repeat the "create a file" step
   on a Gemini call and confirm the run input carries the note with "The voice assistant wrote the
   request text"; with a Quick task speed, confirm in the engine session log that the task ran at low effort.
