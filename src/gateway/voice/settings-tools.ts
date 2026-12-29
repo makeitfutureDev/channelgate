@@ -55,7 +55,7 @@ export interface VoiceSettingsCall {
   /** One answer per tool call id, so a redelivered call never prepares or commits twice. */
   settingAnswers?: Map<string, Promise<Answer>>;
 }
-interface Line { who: string; text: string; open?: boolean }
+interface Line { who: string; text: string; open?: boolean; partial?: boolean }
 interface VoiceBinding { actor: { userId: string }; channelId: string; slug: string; threadTs: string; channelName?: string; title?: string }
 interface HeldSetting {
   plan: PreparedChange;
@@ -262,6 +262,7 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
     if (spoke < 0) return "none";
     const newest = later.slice(spoke).filter((row) => row.who === "caller" && String(row.text || "").trim()).at(-1);
     if (!newest) return "none";
+    if (newest.partial) return "unsettled";
     return isSpokenYes(newest.text) ? "yes" : newest.open ? "unsettled" : "other";
   }
 

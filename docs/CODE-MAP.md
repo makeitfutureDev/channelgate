@@ -460,7 +460,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   back, and the second commits only on a yes the gateway's own transcript holds from the
   caller's microphone after that read-back, in the same conversation, within two minutes and
   with no other tool call in between). GPT-Live holds a spoken runtime delegation in the call
-  before admitting the confirmed request as a task (`settings-request.ts`),
+  and records the completed microphone confirmation in the admitted task’s voice note (`settings-request.ts`),
   the hang-up summary, the `gemini-live` usage row and one memory line in the
   caller's DM folder. The browser side is an overlay on the Activity dashboard
   (`src/web/activity.js` routes: SSE down, octet-stream POSTs up; no WebSocket server); the

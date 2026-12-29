@@ -6758,8 +6758,9 @@ commands start no harness):
 - On GPT-Live, the gateway holds a recognised runtime-change request in the call and gives
   the voice a question containing the caller’s request to read back. A plain yes from the
   microphone after that read-back admits one task in the same conversation, within two minutes.
-  The request then ends with “The caller confirmed this change.” The thread agent uses its
-  usual settings tool and reports the outcome. A decline drops the request. A question
+  A qualified yes, including “yes, but use medium effort too”, requires a fresh read-back.
+  The posted request ends with “The caller confirmed this change.” Its task note carries
+  the gateway’s verification. The thread agent uses its usual settings tool and reports the outcome. A decline drops the request. A question
   about the current setting can go straight to the agent.
 - Gemini uses its existing settings read-back and confirmation. A runtime change sent to
   its ordinary task tool is redirected to the settings tool before any thread post.

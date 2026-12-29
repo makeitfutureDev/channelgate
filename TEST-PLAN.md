@@ -10769,9 +10769,8 @@ organization admin with the admin dashboard open on Audit.
 3. A says "which model is this thread on?". Pass: no read-back; the question is delegated and
    answered; nothing changes.
 4. A says "use <another model> here" and answers the read-back with "yes, but use medium effort
-   too". Pass: either nothing is sent and the voice asks again, or the agent changes nothing and
-   its reply (read to A) is a question to confirm; the model and effort are unchanged until A
-   answers a read-back with a plain yes.
+   too". Pass: the voice asks for a fresh read-back. Check before answering again that no task
+   was posted and that the model, effort and settings audit all match their snapshots.
 
 QA registry: owed (cases 1 to 4, for Claude Code and for Codex on each chat system; the Gemini
 cases of the section above are unchanged).

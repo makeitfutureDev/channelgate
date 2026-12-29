@@ -134,9 +134,10 @@ test("the task a GPT-Live call dispatches tells the agent to change a setting on
   assert.equal(lines.at(-1), "]");
   assert.match(VOICE_TASK_SETTINGS_RULE, /this call's voice has no settings tools/);
   assert.match(VOICE_TASK_SETTINGS_RULE, /change what this thread or this conversation runs on \(harness, license, model or effort\)/);
-  assert.ok(VOICE_TASK_SETTINGS_RULE.includes(`ending the request with "${VOICE_SETTINGS_CONFIRMED_PHRASE}"`));
-  assert.match(VOICE_TASK_SETTINGS_RULE, /Make such a change \(your change_setting tool\) only when the request says the caller confirmed it, or when the spoken exchange below shows the voice said that very change back and the caller then answered yes/);
-  assert.match(VOICE_TASK_SETTINGS_RULE, /Otherwise change nothing: answer with one plain question that states the change and asks the caller to confirm it/);
+  assert.match(VOICE_TASK_SETTINGS_RULE, /Only a change verified by the gateway/);
+  assert.match(text, /Gateway verification: no confirmed settings change/);
+  const verified = buildVoiceTaskText({ request: CONFIRMED, provider: "chatgpt", confirmedSetting: true });
+  assert.match(verified, /Gateway verification: the caller confirmed the request above/);
   assert.match(VOICE_TASK_SETTINGS_RULE, /Reading a setting needs no confirmation/);
   // The evidence the rule names is in the note: what the caller and the voice said, oldest first.
   assert.match(text, /Caller: Set the effort of this thread to high\nVoice: Change the effort of this thread to high\?\nCaller: Yes\./);
@@ -147,9 +148,19 @@ test("the task a GPT-Live call dispatches tells the agent to change a setting on
 test("the operating manual tells the agent the same rule for a spoken task", () => {
   const guide = readFileSync(new URL("../src/gateway/gateway-usage/references/administration.md", import.meta.url), "utf8").replace(/\s+/g, " ");
   assert.match(guide, /A request that reaches you as a spoken task from a call \("set the effort of this thread to high"\) is a person asking: use `change_setting` and say what changed\./);
-  assert.match(guide, /When the task's voice note says the call's voice has no settings tools \(a GPT-Live call\), make the change only when the request says the caller confirmed it \("The caller confirmed this change\."\)/);
-  assert.match(guide, /otherwise change nothing and answer with the question to confirm/);
-  assert.ok(guide.includes(VOICE_SETTINGS_CONFIRMED_PHRASE));
+  assert.match(guide, /gateway verification in the task note/);
+  assert.match(guide, /qualified yes/);
+
+});
+
+test("the task guard distinguishes runtime changes from settings questions and ordinary work", async () => {
+  const { asksForRuntimeChange } = await import("../src/gateway/voice/settings-request.ts");
+  for (const change of ["Use the model opus for this thread", "Use Claude Code here", "Make Codex this conversation's default", "Use another license", "Set this thread's reasoning effort to high"]) {
+    assert.equal(asksForRuntimeChange(change), true, change);
+  }
+  for (const work of ["Which model is this thread on?", "Run the model tests", "Use the license file to build the package", "Use src/model.ts"]) {
+    assert.equal(asksForRuntimeChange(work), false, work);
+  }
 });
 
 test("a confirmed settings request is a task for the agent: never a call control, never held back as a remark or a cut-off request", () => {
@@ -174,7 +185,7 @@ test("Gemini's path is unchanged: its own tools and rule, no GPT-Live rule, and 
   assert.equal(buildVoiceTaskText({ request: CONFIRMED, callerName: "Caller", transcript: SPOKEN }), forGemini, "a task with no provider named is Gemini's");
   // The two notes differ in exactly two things: who wrote the request text, and the settings line.
   const forChatgpt = buildVoiceTaskText({ request: CONFIRMED, callerName: "Caller", transcript: SPOKEN, provider: "chatgpt" });
-  const withoutRule = forChatgpt.split("\n").filter((line) => line !== VOICE_TASK_SETTINGS_RULE).join("\n");
+  const withoutRule = forChatgpt.split("\n").filter((line) => line !== VOICE_TASK_SETTINGS_RULE && !line.startsWith("Gateway verification:")).join("\n");
   assert.equal(withoutRule.replace("The request text is the caller's own words as speech recognition heard them", "The voice assistant wrote the request text from what the caller said"), forGemini);
 });
 
@@ -201,11 +212,13 @@ test("a GPT-Live call: the briefing sent to the voice has the rule, and a settin
   assert.equal(f.runs.length, 0);
   session.emit("output_transcript", { text: "Should I send the change “" + SPOKEN[0].text + "”?" });
   session.emit("input_transcript", { text: "Yes." });
+  session.emit("turn_complete");
   const accepted = await delegate("d2", "Yes.");
   assert.equal(accepted.sent, CONFIRMED);
   await until(() => f.runs.length === 1, "the confirmed request to run");
   const text = typeof f.runs[0].text === "function" ? await f.runs[0].text() : String(f.runs[0].text);
   assert.ok(requestOf(text).startsWith(CONFIRMED));
+  assert.match(text, /Gateway verification: the caller confirmed the request above/);
   for (const [i, request] of ["Switch this thread to Codex.", "Switch this thread to Claude Code."].entries()) {
     session.emit("turn_complete");
     session.emit("input_transcript", { text: request });
@@ -219,6 +232,31 @@ test("a GPT-Live call: the briefing sent to the voice has the rule, and a settin
   // The gateway itself changed nothing on this voice: the change is the agent's own tool call.
   assert.deepEqual(fx.events("thread_setting_changed"), []);
   assert.deepEqual(fx.threadRows(f.entry.slug, THREAD), {});
+});
+
+test("a named model waits for a complete microphone answer even if the delegation says only yes", async (t) => {
+  const f = await manager("chatgpt");
+  const call = await f.calls.start({ ownerId: CALLER, channelId: CHANNEL, threadTs: THREAD, client: f.client, webrtc: true });
+  t.after(() => f.calls.end(call.id, CALLER));
+  await f.calls.offer(call.id, CALLER, "v=0\\r\\noffer");
+  const session = f.chatgpt()!;
+  session.live();
+  for (const [i, request] of ["Use Opus 5.6 here.", "Use GPT-6.3 Astra here."].entries()) {
+    session.emit("input_transcript", { text: request });
+    session.emit("delegation", { id: "model" + i, text: request });
+    await until(() => session.responses.some(r => r.id === "model" + i), "the proposal");
+    assert.equal(session.responses.at(-1)?.response.sent, false, request);
+    session.emit("output_transcript", { text: "Should I send the change “" + request + "”?" });
+    session.emit("input_transcript", { text: "Yes" });
+    session.emit("delegation", { id: "answer" + i, text: "Yes" });
+    session.emit("input_transcript", { text: ", but use medium effort too." });
+    session.emit("turn_complete");
+    await until(() => session.responses.some(r => r.id === "answer" + i), "the answer");
+    assert.equal(session.responses.at(-1)?.response.sent, false);
+    assert.match(session.responses.at(-1)?.response.note, /ask/i);
+  }
+  assert.equal(f.runs.length, 0);
+  assert.deepEqual(fx.events("thread_setting_changed"), []);
 });
 
 test("a Gemini call: the voice is given its settings tools and their rule, and a dispatched task has no settings line", async (t) => {

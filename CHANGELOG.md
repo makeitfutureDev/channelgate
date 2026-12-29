@@ -2,6 +2,8 @@
 
 ## 0.7.3 — in development
 
+- Fixed qualified answers to spoken model changes. Both thread harnesses now receive verification only after a complete, plain yes.
+
 - Fixed premature thread posts from spoken runtime changes. GPT-Live holds the request for the caller’s confirmation. Gemini redirects a misrouted task to its settings tool.
 
 - Fixed: “turn shell access off” directs the agent to request Read-only on the first turn.

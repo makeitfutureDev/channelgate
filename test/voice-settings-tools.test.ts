@@ -356,6 +356,19 @@ test("a yes that reaches the transcript a moment late, a piece at a time, still 
   assert.deepEqual(f.rows(), { effort: "high" });
 });
 
+test("a partial microphone yes followed by a qualification cannot commit the Gemini plan", async t => {
+  const f = await call(t, { waitMs: 200 });
+  f.caller("Set the effort to high.");
+  await f.change(RUNTIME_EFFORT, "high");
+  f.voice(READ_BACK);
+  f.session.emit("input_transcript", { text: "Yes", final: false });
+  const changing = f.change(RUNTIME_EFFORT, "high");
+  await tick(15);
+  f.session.emit("input_transcript", { text: ", but use medium instead.", final: true });
+  assert.equal((await changing).changed, false);
+  assert.deepEqual([f.rows(), audits().length], [{}, 0]);
+});
+
 test("anything but a yes drops the plan, and the voice service delivering a call twice does not confirm it", async (t) => {
   const f = await call(t);
   f.caller("Set the effort to high.");

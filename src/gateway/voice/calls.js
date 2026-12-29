@@ -52,7 +52,7 @@ import { CHATGPT_VOICE_ENGINE, GEMINI_VOICE_ENGINE, VOICE_PROVIDER_LABELS, choos
 import { channelNameFrom, routeDelegation } from "./delegation-router.ts";
 import { asksAgentToCheck, checkSpokenRequest, isConfirmation, isSpokenYes } from "./request-check.ts";
 import { UNSENT_CORRECTION, unbackedDispatchClaim } from "./dispatch-claim.ts";
-import { asksForRuntimeChange, heardSettingsYes } from "./settings-request.ts";
+import { asksForRuntimeChange, settingsAnswer } from "./settings-request.ts";
 import { createVoiceSettings, SETTING_PLAN_TTL_MS, voiceSettingsRule, voiceSettingsTools } from "./settings-tools.ts";
 import { VOICE_SETTINGS_CONFIRMED_PHRASE, VOICE_TASK_EFFORT, buildVoiceTaskText, describeActivity } from "./voice-task.ts";
 import { callUsedMs, chatgptVoiceMeter, describeVoiceMeter, recordChatgptCallUsage, recordChatgptLimit, setLiveChatgptUsageSource } from "./voice-minutes.ts";
@@ -126,7 +126,7 @@ const COMPLETION_RESULT_RULE = "After a request to mark a thread Done, wait for 
 export const CHATGPT_NO_REFUSAL_RULE = "Never answer that you cannot help, that you are only a language model, or that you cannot see the caller's conversations: delegate the request instead — the gateway lists, reads and switches conversations and sends requests for you (\"read me the last messages of the Otter thread\" is a delegation).";
 
 // The gateway prepares a delegation in the call before admitting it as a task.
-export const chatgptSettingsConfirmRule = () => `Settings by voice. To change what the current thread or the whole conversation runs on (the harness, meaning ${harnessListText(offeredHarnesses())}, the license, the model or the effort), delegate the caller's exact request to the gateway. When it returns a confirmation question, read it back word for word and wait for their answer. Then delegate their complete answer, including any conditions. Only the gateway sends the held request to the agent after a plain yes. When the gateway's answer arrives, tell the caller in one sentence what was changed, or that nothing was changed and why; never say a setting changed before that answer. A question about what the thread or the conversation runs on changes nothing: delegate it as a question, without asking for a yes.`;
+export const chatgptSettingsConfirmRule = () => `Settings by voice. To change what the current thread or the whole conversation runs on (the harness, meaning ${harnessListText(offeredHarnesses())}, the license, the model or the effort), delegate the caller's exact request to the gateway, prefixed with “Runtime setting:” so it can recognise a change in any language. When it returns a confirmation question, read it back word for word and wait for their answer. Then delegate their complete answer, including any conditions. Only the gateway sends the held request to the agent after a plain yes. When the gateway's answer arrives, tell the caller in one sentence what was changed, or that nothing was changed and why; never say a setting changed before that answer. A question about what the thread or the conversation runs on changes nothing: delegate it as a question, without asking for a yes.`;
 
 // Rows of a list are separate conversations: a live voice merged rows that share a title ("Voice
 // call with Apps") under one row's channel and called a page of eight "eight open conversations"
@@ -418,7 +418,7 @@ export function createCallManager({
     for (const listener of call.listeners) { try { listener(event); } catch { /* a dead listener is dropped by its owner */ } }
   }
   function touch(call) { call.lastActivityMs = now(); }
-  function appendTranscript(call, who, text) {
+  function appendTranscript(call, who, text, partial = false) {
     const piece = String(text || "");
     if (!piece) return;
     const last = call.transcript[call.transcript.length - 1];
@@ -429,6 +429,7 @@ export function createCallManager({
       call.transcript.push({ who, text: piece, ms: now(), open: true });
     }
     const entry = call.transcript[call.transcript.length - 1];
+    entry.partial = partial;
     broadcast(call, { type: "transcript", who, text: entry.text, ms: entry.ms, open: true });
   }
   function closeTranscriptTurn(call) {
@@ -763,7 +764,7 @@ export function createCallManager({
     });
     session.on("audio", (buffer) => { broadcast(call, { type: "audio", data: buffer.toString("base64") }); });
     session.on("interrupted", () => { closeTranscriptTurn(call); broadcast(call, { type: "interrupted" }); });
-    session.on("input_transcript", ({ text }) => { touch(call); appendTranscript(call, "caller", text); heardCaller(call, text); });
+    session.on("input_transcript", ({ text, final }) => { touch(call); appendTranscript(call, "caller", text, final === false); heardCaller(call, text); });
     session.on("output_transcript", ({ text }) => { touch(call); appendTranscript(call, "agent", text); });
     session.on("turn_complete", () => { closeTranscriptTurn(call); broadcast(call, { type: "turn_complete" }); scheduleClaimCheck(call); });
     session.on("usage", (usage) => {
@@ -868,7 +869,7 @@ export function createCallManager({
           }
           if (!call.taskAdmissions.has(id)) {
             if (call.taskAdmissions.size >= MAX_TASKS_PER_CALL) return respond({ error: "This call has reached its task limit." }, "WHEN_IDLE");
-            const admission = admitTask(call, id, args).catch(error => ({ response: { error: clean(error?.message || "tool failed", 300) }, scheduling: "WHEN_IDLE" }));
+            const admission = admitTask(call, id, args, confirmedSetting).catch(error => ({ response: { error: clean(error?.message || "tool failed", 300) }, scheduling: "WHEN_IDLE" }));
             call.taskAdmissions.set(id, admission);
           }
           const { response, scheduling } = await call.taskAdmissions.get(id);
@@ -1088,15 +1089,28 @@ export function createCallManager({
     if (!request) return answer({ error: "No request came through. Ask the caller to repeat it." });
     const waiting = call.waitingSetting;
     call.waitingSetting = null;
+    call.lastDelegationId = id;
+    // A mute phrase the voice delegated anyway is the gateway's, never a task for the agent.
+    const muting = muteCommand(call, request);
+    if (muting) return answer(muting);
     if (waiting && isSpokenYes(request)) {
-      if (call.bound !== waiting.bound || now() - waiting.ms >= SETTING_PLAN_TTL_MS || !heardSettingsYes(call.transcript, waiting)) {
-        return answer({ sent: false, note: "Confirmation was not heard for this change. Ask the caller to repeat the full request." });
+      const current = () => !call.ending && call.lastDelegationId === id && call.bound === waiting.bound && now() - waiting.ms < SETTING_PLAN_TTL_MS;
+      // The sideband can delegate before the last words of the microphone transcript arrive.
+      // An open "yes" is still a possible "yes, but …". Fail closed if its turn never settles.
+      let heard = settingsAnswer(call.transcript, waiting);
+      for (let elapsed = 0; current() && heard === "waiting" && elapsed < (settingsWaitMs ?? 1500); elapsed += 100) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        heard = settingsAnswer(call.transcript, waiting);
+      }
+      if (!current() || heard !== "yes") {
+        return answer({ sent: false, note: "Nothing was sent. Ask the caller to repeat the complete change for a fresh read-back and plain yes." });
       }
       const sent = waiting.request.replace(/[.!?]*$/, ".") + " " + VOICE_SETTINGS_CONFIRMED_PHRASE;
       return handleTool(call, { id, name: "run_task", args: { request: sent, confirmed: true } }, true);
     }
-    const change = request.replace(/\s*The caller confirmed this change\.?$/i, "").trim();
-    if (asksForRuntimeChange(change)) {
+    const labelled = /^runtime setting:\s*/i;
+    const change = request.replace(labelled, "").replace(/\s*The caller confirmed this change\.?$/i, "").trim();
+    if (labelled.test(request) || asksForRuntimeChange(change)) {
       call.heldRequest = null;
       if (!call.bound) return answer({ sent: false, note: "Switch to a conversation first." });
       const after = call.transcript.at(-1);
@@ -1106,9 +1120,6 @@ export function createCallManager({
     if (waiting && routeDelegation(request).kind === "task") {
       return answer({ sent: false, note: "Nothing was sent. If the caller still wants a change, ask for their revised request and read it back for a fresh yes." });
     }
-    // A mute phrase the voice delegated anyway is the gateway's, never a task for the agent.
-    const muting = muteCommand(call, request);
-    if (muting) return answer(muting);
     const tool = (name, args = {}) => handleTool(call, { id, name, args });
     // "Yes" to a request the gateway held back (a remark or a cut-off request) sends that request.
     const held = call.heldRequest;
@@ -1156,7 +1167,7 @@ export function createCallManager({
     catch { return { error: `No conversation or channel matches "${clean(target, 80)}".` }; }
   }
 
-  async function admitTask(call, id, args) {
+  async function admitTask(call, id, args, confirmedSetting) {
     const respond = (response, scheduling) => ({ response, scheduling });
     if (!call.bound) return respond({ error: "The call is not in a conversation yet, so nothing was sent. Switch to one first (list_conversations, then switch_conversation; channel \"direct messages\" for the caller's direct messages), then send the request again." }, "WHEN_IDLE");
     const request = clean(args?.request, MAX_REQUEST_CHARS);
@@ -1173,7 +1184,7 @@ export function createCallManager({
     if (call.ending || call.bound !== bound) throw new Error("The call moved before the task could start.");
     const inFlightHere = [...call.tasks.values()].filter((t) => ["queued", "running"].includes(t.status) && t.channelId === call.bound.channelId && t.threadTs === thread.threadTs).length;
     if (inFlightHere >= MAX_RUNNING_TASKS_PER_THREAD) return respond({ error: "Three tasks are already in progress in this conversation; wait for one to finish, or switch to another conversation — tasks there run in parallel." }, "WHEN_IDLE");
-    const task = { id: call.nextTask++, runId: `voice:${call.id}:${id}`, request, status: "queued", startedMs: now(), summary: "", channelId: call.bound.channelId, slug: call.bound.slug, isDM: call.bound.isDM, threadTs: thread.threadTs, channelName: call.bound.channelName, title: call.bound.title || "", requestPosted: thread.opened, actor: bound.actor, via, hub };
+    const task = { id: call.nextTask++, confirmedSetting, runId: `voice:${call.id}:${id}`, request, status: "queued", startedMs: now(), summary: "", channelId: call.bound.channelId, slug: call.bound.slug, isDM: call.bound.isDM, threadTs: thread.threadTs, channelName: call.bound.channelName, title: call.bound.title || "", requestPosted: thread.opened, actor: bound.actor, via, hub };
     const reservation = service.reserve(task.actor, { runId: task.runId, origin: VOICE_CALL_ORIGIN, slug: task.slug, channelId: task.channelId,
       threadKey: task.threadTs, isDM: task.isDM, shown: task.request });
     if (!reservation.accepted) {
@@ -1224,7 +1235,7 @@ export function createCallManager({
       shown: task.request, posted: task.requestPosted, via: task.via,
       // The request as spoken plus the voice note (mishearings, spoken-answer shape, the last
       // exchanges); the thread shows only the request.
-      text: () => buildVoiceTaskText({ request: task.request, callerName: call.callerName, transcript: call.transcript, provider: call.provider }),
+      text: () => buildVoiceTaskText({ request: task.request, confirmedSetting: task.confirmedSetting, callerName: call.callerName, transcript: call.transcript, provider: call.provider }),
       overrides: call.preferences?.taskSpeed === "quick" ? { effort: VOICE_TASK_EFFORT } : null,
       taskKind: "voice-task", answerAccess: "voice", words: voiceWords(),
     }, { handle, acquired }, {
