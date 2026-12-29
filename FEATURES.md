@@ -19081,7 +19081,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   **Auto** and **Lean** are independent side toggles: Auto approves tool requests for every admitted
   member; Lean removes skills and connectors. In Admin mode, Lean applies to non-admins,
   while admins retain their configured tools and context. Changing Worker ↔ Admin preserves both
-  toggles. Choosing Read-only clears Auto, even when a whole-form save (Slack Access, the admin API)
+  toggles, including when an admin checks Lean and immediately selects Admin in the same Slack
+  Settings view. Choosing Read-only clears Auto, even when a whole-form save (Slack Access, the admin API)
   resubmits the stored Auto value beside it; turning Auto on — in the same save or later — selects
   Worker. Existing Full
   access records gain the documented Worker fallback; existing Auto and Lean flags are preserved.

@@ -25449,6 +25449,14 @@ unchecked live gates above.
   options still checked. Save/reopen and verify all flags. Select Read-only: Auto clears, Lean
   stays. Enable Auto: Worker is selected. At wide widths options sit beside the base choices;
   narrow screens stack without overflow.
+- [ ] **MODE-BASE-OPTIONS-01, rapid Slack saves.** Repeat on isolated Claude Code and Codex
+  QA channels with host-home access off. Record the original posture. Start in Worker with
+  Auto on and Lean off. As an organization admin, open Settings → Agent from a reply footer,
+  check Lean and immediately choose Admin in the same view. Reopen after both saves. Verify
+  Admin, Auto on and Lean on in the view and stored channel record. In Audit, the admin's
+  first `channel_meta_changed` row turns Lean on. The second changes Worker to Admin and
+  contains no Lean or Auto reversal. Select Read-only and verify Auto clears while Lean stays
+  on. Check Auto and verify Worker with Lean on. Restore the original posture.
 - Slack Settings acceptance (engine-independent): as an admin fixture actor open a recent reply's
   Settings → Access button, choose Admin, and toggle Auto/Lean independently. Reopen and verify persistence
   and the `slack-settings` audit event. On a channel with Auto on (Worker + Auto, or a legacy Autonomous

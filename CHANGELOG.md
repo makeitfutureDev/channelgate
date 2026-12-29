@@ -2,6 +2,8 @@
 
 ## 0.7.3 — in development
 
+- Fixed a rapid mode change in Slack Settings reverting a checkbox saved by the preceding click.
+
 - Fixed Slack Settings refusing a model or effort change on a thread pinned to a license
   that an administrator had switched off.
 
