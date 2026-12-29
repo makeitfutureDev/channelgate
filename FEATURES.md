@@ -6990,6 +6990,10 @@ is the list its requester can use. No tool was renamed, merged or removed.
   author, which read fell back — the list or the warm stamp — and the reason), so an admin who
   is told an admin tool is not theirs can be traced to it. A run the handlers treat as the
   run API's admin principal is listed as one, exactly as it is served.
+- **Role changes in a resumed conversation (0.7.3).** When the same person gains or loses
+  organization admin access between completed turns in a native session, the next resumed
+  prompt states their current role and directs the agent to use this turn's tools. A completed
+  turn consumes the note. A fresh session or a different speaker starts a new baseline.
 - **A connection never outlives the standing its list was read for.**
   - cold Claude Code (`claude -p`) and Codex (`codex exec`): one process and one connection per
     turn, so the list is read for that turn's author;

@@ -35,6 +35,7 @@ import { channelMode } from "../modes.js";
 import { readsFilesWithShell } from "../../engines/registry.js";
 import { planInstructionsRefresh, recordInstructionsDigest } from "../session-instructions.ts";
 import type { InstructionsRefresh } from "../session-instructions.ts";
+import { recordSessionAuthorRole, sessionRolePreamble } from "../session-author-role.ts";
 import { runtimeIdentityPreamble } from "../runtime-identity.ts";
 import { attemptSources, newSessionStart } from "../runtime-provenance.ts";
 import { getSession } from "../sessions.js";
@@ -161,6 +162,7 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan, instruct
     + sessionSkillPreamble(ctx.entry.slug, rememberedSession(plan), ctx.skillOffer)
     + threadLoopPreamble(ctx.channelId, ctx.threadKey)
     + ctx.approvalDecisions.text
+    + sessionRolePreamble(ctx.entry.slug, plan.session.fresh ? "" : plan.session.id, ctx)
     + instructions.preamble
     + runtimeNote(turn, plan)
     + runtimeAccessPreamble(plan.target, {
@@ -243,7 +245,11 @@ export async function runAttempt(turn: AttemptLoopTurn, plan: AttemptPlan): Prom
     recordSessionSkillOffer(entry.slug, String(sessionId || ""), ctx.skillOffer);
     // The instructions this session has now seen: only once the attempt really completed, so an
     // interrupted or incomplete one carries the refresh again.
-    if (!attemptResult.interrupted && attemptResult.completed !== false) recordInstructionsDigest(entry.slug, String(sessionId || ""), instructions.digest);
+    if (!attemptResult.interrupted && attemptResult.completed !== false) {
+      const answeredSession = String(sessionId || "");
+      recordInstructionsDigest(entry.slug, answeredSession, instructions.digest);
+      recordSessionAuthorRole(entry.slug, answeredSession, ctx);
+    }
   }
   if (plan.compact && state.nativeCompacted && !attemptResult.engineError && attemptResult.completed !== false && !attemptResult.content?.trim()) {
     // Only the native boundary proves compaction; a blank successful result alone does not.

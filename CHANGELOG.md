@@ -4,6 +4,9 @@
 
 - Fixed: Automations now tells you when **Run now** cannot start because the conversation’s chat platform is disconnected.
 
+- A resumed conversation now tells the agent when the same author gained or lost organization
+  admin access, so it can reassess a request it previously refused or accepted.
+
 - Fixed: “turn shell access off” directs the agent to request Read-only on the first turn.
   Leaving Admin mode requires the existing approval card. A one-task instruction to avoid
   the shell applies only to that task.
