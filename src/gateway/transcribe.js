@@ -339,7 +339,8 @@ async function transcribeCore(filePath, {
       "-i", source, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav,
     ], { cwd: scratch, timeout, maxOutput: MAX_PROCESS_OUTPUT, signal });
     signal?.throwIfAborted();
-    const result = await runner(cliPath, ["-m", modelPath, "-f", wav, "-nt"], {
+    // whisper-cli defaults to English. Detect the spoken language for each clip.
+    const result = await runner(cliPath, ["-m", modelPath, "-l", "auto", "-f", wav, "-nt"], {
       cwd: scratch,
       timeout,
       maxOutput: MAX_PROCESS_OUTPUT,
