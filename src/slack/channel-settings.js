@@ -916,8 +916,12 @@ function diagnosticsPage(snapshot) {
 // accessory (Use, plus Manage when the channel names its managers), so a tick saves on its own.
 export const ACCESS_PEOPLE_LIMIT = 60;
 
+// A person on the channel's own list reads "guest here" only when they are not an approved user:
+// that grant is then what admits them. An approved user on the list (Slack seeds it with the
+// channel's approved members) is "named here", never a guest.
 function memberRow(member, { canEditAccess, named }) {
-  const role = member.isAdmin ? "admin" : member.excluded ? "excluded here" : member.guest ? "guest here" : member.approved ? "approved" : "not approved";
+  const listed = member.approved ? "named here" : "guest here";
+  const role = member.isAdmin ? "admin" : member.excluded ? "excluded here" : member.guest ? listed : member.approved ? "approved" : "not approved";
   const text = `<@${escapeMrkdwn(member.id)}>  _${role}_`;
   if (member.isAdmin) return { type: "section", text: mrkdwn(`${text} · always`) };
   if (!canEditAccess) return { type: "section", text: mrkdwn(`${text} · ${member.use ? "✅ can use" : "—"}${named && member.manage ? " · manages" : ""}`) };

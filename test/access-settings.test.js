@@ -319,6 +319,11 @@ test("Access lists only the people with a setting of their own, and a people sea
   assert.deepEqual(ticks(view()), ["UEXCLUDED", "UGUEST"]);
   assert.match(text(view()), /excluded here/);
   assert.match(text(view()), /guest here/);
+  // An approved user on the channel's list is named there, not a guest; only a person who is
+  // not approved reads as a guest.
+  const labels = (list) => view({ people: list }).blocks.filter((block) => block.block_id?.startsWith("cg_member_U")).map((block) => block.text.text);
+  assert.deepEqual(labels([{ id: "UNAMED", approved: true, guest: true, use: true }, { id: "UGUEST", guest: true, use: true }]),
+    ["<@UNAMED>  _named here_", "<@UGUEST>  _guest here_"]);
   assert.doesNotMatch(text(view()), /Previous|Next ›/);
   assert.match(text(view({ people: [] })), /No one has a setting of their own here/);
 
