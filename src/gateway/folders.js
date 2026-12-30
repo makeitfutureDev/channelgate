@@ -205,7 +205,7 @@ export function channelSwitchesNote(meta = {}) {
     "**This conversation's switches** (an admin sets them; they apply from the next message):",
     `- Mode: **${mode}** — ${MODE_NOTE[mode]}.`,
     `- Auto: **${meta.autoMode ? "on" : "off"}** — ${meta.autoMode ? "tool requests are automatically approved for every authorized member" : "tools outside the mode allowlist require approval"}.`,
-    `- Lean: **${meta.cleanMode ? "on" : "off"}** — ${meta.cleanMode ? "bare model without skills or connectors" : "configured skills and connectors are available"}.`,
+    `- Clean: **${meta.cleanMode ? "on" : "off"}** — ${meta.cleanMode ? "bare model without skills or connectors" : "configured skills and connectors available"}.`,
     `- Skill model swap: **${meta.skillRuntimeSwap ? "on" : "off"}**${meta.skillRuntimeSwap ? " — a skill's preferred model takes over when `use_skill` says so" : ""}.`,
     `- Network: ${networkLine}`,
   ].join("\n");
@@ -294,7 +294,7 @@ const HARD_RULES = `**Hard rules (not optional)** — they apply wherever the na
 // update_channel_memory tool) and the operating manual as the `gateway-usage` skill, so CLAUDE.md
 // stays free of that plumbing. Exceptions earn their place: the switches, which are
 // per-conversation FACTS the shared guide has nowhere to put, and the hard rules, which have to
-// hold even for a run that never opens the guide. The hard rules ride clean mode too — a lean
+// hold even for a run that never opens the guide. The hard rules ride clean mode too — a clean
 // channel can still hold Composio identities and can still promise a follow-up it cannot keep.
 export function gatewayInstructionsBlock(meta = {}) {
   const g = meta.cleanMode ? "" : getAgentsInstructions().trim();

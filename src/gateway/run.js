@@ -805,7 +805,7 @@ async function runMessageImpl({ chatInput = "", channelId, authorId, workspaceId
 
   // Per-run overrides (the HTTP run API can pass engine/model/effort/mode per request). Applied
   // after effectiveMeta so they win over the channel/DM-template config, and before folder
-  // provisioning + the clean check so `mode:lean`→cleanMode is honored everywhere. `mode` expands
+  // provisioning + the clean check so `mode:clean`→cleanMode is honored everywhere. `mode` expands
   // to the capability flags.
   //
   // An override may only REDUCE capability, never introduce adminMode: like an admin's message, an

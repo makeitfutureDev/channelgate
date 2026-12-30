@@ -55,15 +55,15 @@ export async function diagnostics(ctx, name) {
   }
   const last = recent.get(key(slug, sessionKey));
   const sample = last?.generation === sessionGeneration(slug, sessionKey) ? last : undefined;
-  const lean = meta.cleanMode || await getThreadClean(slug, sessionKey);
-  const skills = lean ? "Optional skills disabled in Lean mode." : sample
+  const clean = meta.cleanMode || await getThreadClean(slug, sessionKey);
+  const skills = clean ? "Optional skills disabled in Clean mode." : sample
     ? `Last run · shared skills (${sample.skills.length}) · ${names(sample.skills)}${sample.skipped ? " · skipped grants " + sample.skipped : ""}`
     : "No recent skill inventory. Send a normal message first.";
   if (name === "skills")
     return skills;
   const connections = async () => {
-    if (lean)
-      return "Connections disabled in Lean mode.";
+    if (clean)
+      return "Connections disabled in Clean mode.";
     const line = sample?.rejected ? sample.rejected + " MCP selection(s) were rejected on the last run." : "";
     return [sample ? "Last run · shared MCP selections · " + names(sample.connections) : "No recent MCP inventory.",
       line || "No reported compatibility warnings. Server sign-in and reachability are unverified."].join("\n");
@@ -71,9 +71,9 @@ export async function diagnostics(ctx, name) {
   if (name === "mcp")
     return connections();
   const cwd = effectiveWorkDir(slug, meta);
-  const files = lean ? [] : await fileSizes(cwd);
+  const files = clean ? [] : await fileSizes(cwd);
   const memory = async () => {
-    if (lean || !memoryEnabled(meta))
+    if (clean || !memoryEnabled(meta))
       return "Channel memory is disabled for this session.";
     const data = await readMemorySnapshot(cwd, meta);
     return data ? `Channel memory · ${data.facts} facts · ${data.topics.length} topic files. Ask to search, remember or forget a specific item.` : "Channel memory unavailable.";
@@ -93,7 +93,7 @@ export async function diagnostics(ctx, name) {
   parts.push(skills);
   if (name === "doctor")
     parts.push(await memory(), await connections(), "Use /doctor instructions or /doctor fix for a proposed diff. No changes are applied.");
-  if (!lean && sample?.skills.length) {
+  if (!clean && sample?.skills.length) {
     const profile = resolveSkillProfile(sample.skills);
     const largest = profile.active.sort((a, b) => b.tokens - a.tokens).slice(0, 5);
     parts.push(`Shared skill descriptions · about ${profile.contextTokens} tokens. Personal grants omitted.`);

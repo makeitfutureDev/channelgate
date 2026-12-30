@@ -639,7 +639,7 @@ other channels, logs, metadata and credential stores. Container-engine storage s
 the grant does not provide host root access or the host's process namespace.
 
 Non-admin members and guests use a separate project container even when this switch is on.
-They keep Worker with the channel's Auto/Lean options and cannot read outside the declared
+They keep Worker with the channel's Auto/Clean options and cannot read outside the declared
 project mounts. The daemon checks the author's current admin role at each spawn, including
 background work; revocation removes the grant on the next resolved run. Memory reviews always
 use the project container. Shared project files and channel memory remain visible to admitted

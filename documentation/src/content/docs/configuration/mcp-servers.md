@@ -42,6 +42,6 @@ The engine receives an explicit run configuration. Selecting a server does not g
 
 ## Changes and troubleshooting
 
-Saved selections apply to subsequent runs; no daemon restart is normally needed. Discovery is cached, so a newly installed or reauthenticated server may need a refreshed inventory. If an app is missing, check the engine, selected login, connection state, and Lean option before changing access controls.
+Saved selections apply to subsequent runs; no daemon restart is normally needed. Discovery is cached, so a newly installed or reauthenticated server may need a refreshed inventory. If an app is missing, check the engine, selected login, connection state, and Clean option before changing access controls.
 
 See [MCP](/docs/features/mcp), [App connections](/docs/configuration/connections), [Plugins](/docs/features/plugins), and [Network policy](/docs/configuration/network-policy).

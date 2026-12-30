@@ -18,7 +18,7 @@ The selected coding engine and its model stay unchanged.
    `~/.config/perplexity-web-mcp/token`. Treat its contents as a password. Transfer it directly
    into the admin UI; do not paste it into chat, repository files or test evidence.
 3. Open gateway **Settings → Perplexity research**, paste the session token, enable research
-   delegation and save. Enable the conversation's network access and turn Lean off.
+   delegation and save. Enable the conversation's network access and turn Clean off.
 4. Build the updated runtime image with `npm run build:image` before starting a new turn.
    The normal image check refuses a missing or stale image with that remedy.
 
@@ -70,9 +70,9 @@ No raw session token is written into a channel folder, artifact, MCP configurati
 
 The MCP is available to eligible Claude/Codex turns, including read-only channels. Eligibility
 requires a configured and enabled integration, a proxy container with network access on and
-Lean off. Direct-host and legacy bridge runs do not receive the integration. A read-only channel
+Clean off. Direct-host and legacy bridge runs do not receive the integration. A read-only channel
 need not grant shell writes for the gateway to prepare its managed HOME login or run this MCP.
-Lean suppresses newly injected tools, instructions and login delivery. It does not erase an
+Clean suppresses newly injected tools, instructions and login delivery. It does not erase an
 existing placeholder from the shared channel HOME while another admitted turn may be using it.
 The proxy checks the current network setting independently of selected remote MCP hosts, so
 turning network off also denies research authentication with an already-held placeholder.

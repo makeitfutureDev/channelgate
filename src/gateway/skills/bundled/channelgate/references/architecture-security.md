@@ -71,7 +71,7 @@ described above when the operator has enabled its separate gateway-wide switch:
 - Autonomous: permission prompts are auto-approved and unattended shell work is possible.
 - Full/admin: only an admin author's live turn gets the bypass flag; non-admin authors remain
   restricted and the run still stays inside its container.
-- Lean/clean execution omits optional grants, credentials, and memory injection as defined by the
+- Clean mode omits optional grants, credentials, and memory injection as defined by the
   run orchestrator; it is not a different filesystem boundary.
 
 The generated `.claude/settings.json` keeps `disableBypassPermissionsMode` and `disableAutoMode`

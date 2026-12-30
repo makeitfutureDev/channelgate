@@ -307,7 +307,7 @@ function channelMode(m = {}) {
   return "read";
 }
 function modeLabelOf(m = {}) {
-  const base = [MODE_LABEL[channelMode(m)], m.autoMode ? "Auto" : "", m.cleanMode ? "Lean" : ""].filter(Boolean).join(" · ");
+  const base = [MODE_LABEL[channelMode(m)], m.autoMode ? "Auto" : "", m.cleanMode ? "Clean" : ""].filter(Boolean).join(" · ");
   const network = m.adminMode
     ? " · unrestricted network"
     : m.allowNetwork
@@ -316,7 +316,7 @@ function modeLabelOf(m = {}) {
   return base + network;
 }
 
-// Base mode flags mirror src/gateway/modes.js. Auto and Lean are separate options.
+// Base mode flags mirror src/gateway/modes.js. Auto and Clean are separate options.
 const PROFILE_FLAGS = {
   read: { adminMode: false, allowBash: false },
   worker: { adminMode: false, allowBash: true },
@@ -324,8 +324,8 @@ const PROFILE_FLAGS = {
 };
 const PROFILE_HELP = {
   read: "Reads files. Edits and commands need approval. Selecting Read-only turns Auto off.",
-  worker: "Runs commands and edits files in this channel’s folder only. Auto approves tool requests automatically; Lean removes optional skills and connectors.",
-  admin: "Admins get all tools without approval prompts. Other members get Worker with the selected Auto and Lean options. Confined to the channel folder unless “Admin channels can access the host home” is enabled in Settings → Container runtime. That setting adds the home mount only to trusted admin runs in Admin channels; other members retain their project mounts. It does not grant host root access.",
+  worker: "Runs commands and edits files in this channel’s folder only. Auto approves tool requests automatically; Clean removes optional skills and connectors.",
+  admin: "Admins get all tools without approval prompts. Other members get Worker with the selected Auto and Clean options. Confined to the channel folder unless “Admin channels can access the host home” is enabled in Settings → Container runtime. That setting adds the home mount only to trusted admin runs in Admin channels; other members retain their project mounts. It does not grant host root access.",
 };
 // Per-option descriptions for the two access dropdowns (shown live under each, like the profile help).
 const ACCESS_HELP = {
@@ -335,7 +335,7 @@ const ACCESS_HELP = {
 };
 const MANAGE_HELP = {
   admins: "Only gateway admins can edit the Slack Access page. Other authorized users can edit the ordinary Settings tabs. (Default.)",
-  members: "Any approved channel member can edit Slack Access settings: Read-only/Worker/Admin mode, Auto, Lean, network, access policy and named users/managers. Permission bypass still requires an admin author. Work-dir stays admin-only.",
+  members: "Any approved channel member can edit Slack Access settings: Read-only/Worker/Admin mode, Auto, Clean, network, access policy and named users/managers. Permission bypass still requires an admin author. Work-dir stays admin-only.",
 };
 function channelProfileOf(m = {}) {
   if (m.adminMode) return "admin";
@@ -359,7 +359,7 @@ function capPillStyle(m) {
 // Friendly capability label for a meta (e.g. "Autonomous · network").
 function capLabelOf(m = {}) {
   const p = channelProfileOf(m);
-  const base = [PROFILE_LABEL[p], m.autoMode ? "Auto" : "", m.cleanMode ? "Lean" : ""].filter(Boolean).join(" · ");
+  const base = [PROFILE_LABEL[p], m.autoMode ? "Auto" : "", m.cleanMode ? "Clean" : ""].filter(Boolean).join(" · ");
   if (m.adminMode) return base + " · unrestricted network";
   if (!m.allowNetwork) return base;
   return base + " · approved-domain network";
@@ -2171,7 +2171,7 @@ function renderChannelDetail(ch) {
     skillsBox.textContent = `Skill assignments unavailable. Saved skills and template will be preserved. Reopen this conversation to retry. ${error.message}`;
   });
 
-  // The base picker owns admin/shell flags; Auto and Lean are independent controls.
+  // The base picker owns admin/shell flags; Auto and Clean are independent controls.
   const flagEls = {
     adminMode: card.querySelector(".ch-admin"),
     allowBash: card.querySelector(".ch-bash"),
@@ -2187,7 +2187,7 @@ function renderChannelDetail(ch) {
   showBudgetStatus(card.querySelector(".ch-budget-status"), ch.channelId);
 
   // Capability radio cards drive the hidden <select class="ch-profile"> (what the save reads).
-  // Picking a base preserves the independent Auto/Lean controls.
+  // Picking a base preserves the independent Auto/Clean controls.
   const profSel = card.querySelector(".ch-profile");
   const profHelp = card.querySelector(".ch-profile-help");
   const capCards = [...card.querySelectorAll(".cap-card")];
@@ -2774,7 +2774,7 @@ function renderChannelDetail(ch) {
 
 // ── Reusable config editor (Access Templates / custom DM) ────────────────────────
 // Uses the SAME capability picker as a channel's Access tab: profile cards (Read-only / Worker /
-// Autonomous / Full access / Lean / Custom) drive the hidden flag checkboxes, "Custom" reveals them,
+// Autonomous / Full access / Clean / Custom) drive the hidden flag checkboxes, "Custom" reveals them,
 // a network switch, then the Tools (MCP/Skills) and Runtime (engine/model/effort) blocks — so a
 // template is configured with the exact same elements as a channel. getValues() returns the flat
 // flag shape the template/DM save expects (no `profile` field — it's re-derived from the flags).
@@ -2792,7 +2792,7 @@ function buildConfigEditor(cfg = {}, { storesPool = false, channelId = "" } = {}
     </div></div>
     <div class="mode-options"><p class="fldlab">Special modes</p>
       <label class="togglerow"><input type="checkbox" class="cfg-auto" /><span class="switch"></span><span class="t"><b>Auto</b><small>Automatically approve tool requests for all members. Enables Worker when Read-only is selected.</small></span></label>
-      <label class="togglerow"><input type="checkbox" class="cfg-clean" /><span class="switch"></span><span class="t"><b>Lean</b><small>Bare model without skills or connectors. In Admin mode, applies to non-admins.</small></span></label>
+      <label class="togglerow"><input type="checkbox" class="cfg-clean" /><span class="switch"></span><span class="t"><b>Clean</b><small>Bare model without skills or connectors. In Admin mode, applies to non-admins.</small></span></label>
     </div>
   </div>
   <select class="cfg-profile" hidden aria-hidden="true"><option value="read">Read-only</option><option value="worker">Worker</option><option value="admin">Admin</option></select>
@@ -4439,7 +4439,7 @@ function paintLicense(l) {
   instructions.readOnly = l.features?.organizationInstructions !== true;
   document.getElementById("organization-instructions-entitlement").textContent = instructions.readOnly
     ? "Enterprise is required to add or edit organization instructions. Saved instructions remain active; you can clear them explicitly. Channel instructions and core safety rules remain available."
-    : "Organization defaults follow the existing channel and Lean-mode rules. Saved instructions remain active if the license is downgraded.";
+    : "Organization defaults follow the existing channel and Clean-mode rules. Saved instructions remain active if the license is downgraded.";
   document.getElementById("clear-organization-instructions").onclick = () => { instructions.value = ""; instructions.dispatchEvent(new Event("input", { bubbles: true })); };
   document.getElementById("set-composio-mode").dataset.sdkEntitled = String(l.features?.composioSdk === true);
   document.querySelector('#set-composio-mode option[value="sdk"]').disabled = l.features?.composioSdk !== true;

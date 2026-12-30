@@ -23,7 +23,7 @@ Saving shows progress while the gateway checks the public address and your curre
 returns to the existing MCPs page, including after repeated updates. Local field errors remain
 inline. If a remote check fails or times out, **Try again** opens a fresh form; re-enter the token
 because its draft was cleared. Timed-out checks do not save later. **Remove** asks for
-confirmation and revokes that server's live relay access. New runs receive the saved list; Lean
+confirmation and revokes that server's live relay access. New runs receive the saved list; Clean
 runs receive no custom servers. Claude and Codex use the same scoped connections.
 
 Admins can also manage these servers in the admin UI under the conversation's **Connections** or

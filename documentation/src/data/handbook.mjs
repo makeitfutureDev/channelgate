@@ -340,11 +340,11 @@ export const featureGroups = [
       {
         "slug": "permissions",
         "label": "Modes and permissions",
-        "description": "Read-only, Worker, Admin, Auto, and Lean settings."
+        "description": "Read-only, Worker, Admin, Auto, and Clean settings."
       },
       {
         "slug": "lean-context",
-        "label": "Lean mode and thread Clean",
+        "label": "Clean mode",
         "description": "Run with a reduced prompt by omitting optional connectors, skills, and injected context."
       },
       {

@@ -32,7 +32,7 @@ The first turn provisions the conversation’s work folder and container, then s
 
 Read-only mode supports inspection. Worker mode adds shell and file writes in the resolved runtime. Admin mode gives ordinary members Worker tools and permits broader tools for an admin author.
 
-Auto, Lean, and network access are separate settings. Read [engines and permissions](/docs/engines) before widening access or adding credentials.
+Auto, Clean, and network access are separate settings. Read [engines and permissions](/docs/engines) before widening access or adding credentials.
 
 ## Add a key when you need more conversations
 

@@ -27,7 +27,7 @@ const accessChoices = {
   access: [{ label: 'Approved members', value: 'approved' }, { label: 'Admins only', value: 'admins' }, { label: 'Locked — named users only', value: 'none' }],
   manageAccess: [{ label: 'Org admins only', value: 'admins' }, { label: 'Approved channel members', value: 'members' }, { label: 'Named managers', value: 'custom' }],
 };
-const labels = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Lean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', allowedUsers: 'Guest access — named users', managers: 'Named managers' };
+const labels = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Clean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', allowedUsers: 'Guest access — named users', managers: 'Named managers' };
 const flagFields = ['autoMode', 'cleanMode', 'allowNetwork', 'skillRuntimeSwap'];
 const namedFields = ['allowedUsers', 'managers'];
 // Full rosters are repeated for two native multi-selects. Bound this to keep the entire card
@@ -365,7 +365,7 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
   } else if (part === 'access') {
     const named = field => accessChoices[field].find(item => item.value === (meta[field] || (field === 'access' ? 'approved' : 'admins')))?.label;
     body.push(ui.text(`${labels.access}: ${named('access')}\n${labels.manageAccess}: ${named('manageAccess')}`));
-  } else body.push(ui.text(`Mode: ${channelMode(meta)}${meta.autoMode ? ' · Auto' : ''}${meta.cleanMode ? ' · Lean' : ''}${meta.skillRuntimeSwap ? ' · Skill model swap' : ''}. Only current managers can change channel access settings.`));
+  } else body.push(ui.text(`Mode: ${channelMode(meta)}${meta.autoMode ? ' · Auto' : ''}${meta.cleanMode ? ' · Clean' : ''}${meta.skillRuntimeSwap ? ' · Skill model swap' : ''}. Only current managers can change channel access settings.`));
   if (batch) {
     // A kept access draft whose field changed since it was staged is dropped, like runtime above.
     const baseline = ctx.state.generalDraft?.baseline?.access || {};

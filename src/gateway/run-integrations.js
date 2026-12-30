@@ -138,7 +138,7 @@ export function sdkUserIdsFor({ composio, identities, workspaceId = "", userSubj
 /**
  * Everything a run's MCP payload and prompt need to know about its integrations. `untrustedPrincipal`
  * withholds the PERSONAL identity (the HTTP run API authenticates its key, not the author it names);
- * `clean` (Lean) resolves nothing. Returns the tokens themselves — the caller redacts them out of
+ * `clean` resolves nothing. Returns the tokens themselves — the caller redacts them out of
  * its output — plus the one-line identity preamble the prompt carries.
  */
 export async function resolveRunIntegrations({ meta = {}, channelId = "", authorId = "", threadKey = "", workspaceId = "", clean = false, untrustedPrincipal = false } = {}) {
