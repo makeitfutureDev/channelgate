@@ -6001,7 +6001,9 @@ Fixture: a disposable channel; one admin, one approved non-manager member, one u
 - [ ] **Access:** untick the approved member's Use. Pass: their next message is refused with the
   channel restriction, and re-ticking restores it. Tick the unapproved member: they can talk here
   as a guest. Admins show "always". Untick a guest: they leave the People list. Use *Find a person…*
-  to reach any member and tick them; pick someone outside the channel: it says so.
+  to reach any member and tick them; pick someone outside the channel: it says so. Labels: the
+  unapproved member you ticked reads "guest here"; an approved user on the channel's list reads
+  "named here", never "guest here". Engine-independent (the page is drawn by the gateway).
 - [ ] **MCP:** Edit Composio (the label is prefilled and the token box empty) and Save; Connect
   the Make toolbox with a bad URL. Pass: the error appears under URL and nothing is saved. Add a
   custom MCP as a manager; the member sees no Edit on it.

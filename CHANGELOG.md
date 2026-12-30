@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: on Slack's Settings → Access page, an approved user on a channel's own list reads
+  "named here" instead of "guest here". Only a person who is not an approved user is still shown
+  as a guest there.
+
 - Updated: channel containers ship Claude Code 2.1.355 with native Claude Opus 5.6 support.
 
 - Added: Claude Sonnet 5.6 is selectable in ChannelGate's Claude model pickers, with Anthropic's

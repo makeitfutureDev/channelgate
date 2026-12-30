@@ -3896,6 +3896,9 @@ control-plane status.
   someone outside the channel is named as such. Everyone the policy admits needs no row, so the page
   stays short in any size of channel and draws without a Slack API call. Each person has a **Use**
   tick, plus a **Manage** tick when the channel names its managers; admins show as "always".
+  - A person on the channel's list (`allowedUsers`) reads "guest here" only when they are not an
+    approved user. An approved user on the list, such as the approved members Slack seeds it
+    with, reads "named here".
   - Ticking someone the policy would refuse grants them guest access (`allowedUsers`).
   - Unticking an approved member records a per-channel exclusion (`excludedUsers`). The run gate
     (`isAuthorized`) honors it on every surface; admins are never excluded. The exclusion list is
