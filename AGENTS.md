@@ -96,14 +96,14 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   path in `additionalDirectories` except the mounted additional folders and, in the admin variant,
   the operator home), the
   marker-guarded managed block in `CLAUDE.md` (`AGENTS.md` is a symlink to it: the channel's
-  Mode/Auto/Lean/Network switches, the hard rules, the admin's global instructions), the
+  Mode/Auto/Clean/Network switches, the hard rules, the admin's global instructions), the
   `channel-memory` protocol and the granted catalog skills materialized as REAL files under
   `.claude/skills/` with `.agents/skills -> ../.claude/skills` for Codex. Conflicting local entries
   are archived under the runtime root's `skill-backups/` before replacement. The engine hooks
   shipped into the image live in `src/gateway/hooks/` (today only the Claude Stop hook that keeps a
   turn open while its background subagents run).
 - `src/gateway/guide.js` + `gateway-usage/` — the **`gateway-usage` skill**, the chat operating
-  manual injected into EVERY channel folder each run (all modes, Lean included), resolved for the
+  manual injected into EVERY channel folder each run (all modes, Clean included), resolved for the
   channel's platform: `platforms/<id>/<name>.md` overlays the shared `references/<name>.md`, the
   adapter's `guideDrop` removes files for absent capabilities, `{{PLATFORM}}`/`{{PLATFORM_ID}}`/
   `{{CONTAINER_ACCESS}}` are substituted at materialization. The default ships in git (the
@@ -119,13 +119,13 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   — through the engine adapter — the channel/organization-selected catalog servers ("Cloud MCP")
   and plugin-package servers mapped onto explicitly selected connections, plus the custom MCP
   connections people add by URL + Bearer token (`custom-mcps.js` rules, `custom-mcp-store.js`
-  writes; relayed with a per-dial public-address check, `src/mcp/public-fetch.js`). Lean injects nothing.
+  writes; relayed with a per-dial public-address check, `src/mcp/public-fetch.js`). Clean injects nothing.
   Slack beyond the gateway's own bot tools is the **Composio** Slack toolkit — there is no
   separate hosted Slack MCP. Composio SDK mode is Enterprise-only (`src/ee/`).
 - `src/gateway/modes.js` — the three base modes `read` (Read-only), `worker` (shell + file
   writes) and `admin` (Worker for members; `--dangerously-skip-permissions` only for a trusted
   admin author), the two independent options **Auto** (`autoMode`: tool requests auto-approved)
-  and **Lean** (`cleanMode`: no optional skills or connectors; an admin author in an Admin channel
+  and **Clean** (`cleanMode`: no optional skills or connectors; an admin author in an Admin channel
   keeps full context), the orthogonal network switch (enforced by the egress proxy), plus `isAuthorized()` (who may
   talk) and `canManage()` (who may change a channel's access settings). A mode is a TOOL preset;
   what the container mounts is decided by the runtime backend alone.
@@ -478,7 +478,7 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   run in an Admin-mode channel gets the daemon user's WHOLE home read-write at its identical
   path — other channel folders, repositories, gateway metadata and credential stores — with
   the container engine's storage masked. Non-admin members and guests use a separate project
-  container, retain Worker with the selected Auto/Lean options, and cannot read the operator
+  container, retain Worker with the selected Auto/Clean options, and cannot read the operator
   home, other channels or admin engine histories. The daemon checks the author's current role
   when resolving each foreground or background spawn; metadata, prompt text and a stored job's
   claimed role cannot grant a mount. Admins retain the legacy container/HOME/artifact lane;

@@ -278,7 +278,7 @@
                   <tr><td><code>harness</code></td><td>string</td><td>Per-run harness ID, such as <code>claude</code>, <code>codex</code> (gateway account), <code>codex-channel</code> (channel account), or <code>codex-eu</code>. Must be enabled, configured and approved for this conversation.</td></tr>
                   <tr><td><code>engine</code></td><td>string</td><td>Supported alias of <code>harness</code>. If both are supplied, they must name the same harness.</td></tr>
                   <tr><td><code>model</code> / <code>effort</code></td><td>string</td><td>Per-run model / reasoning-effort override.</td></tr>
-                  <tr><td><code>mode</code></td><td>string</td><td>Capability profile: <code>read</code>, <code>worker</code>, <code>auto</code>, <code>full</code>, <code>lean</code> (aliases <code>bash</code>→worker, <code>admin</code>→full).</td></tr>
+                  <tr><td><code>mode</code></td><td>string</td><td>Capability profile: <code>read</code>, <code>worker</code>, <code>auto</code>, <code>full</code>, <code>clean</code> (aliases <code>bash</code>→worker, <code>admin</code>→full).</td></tr>
                   <tr><td><code>idempotencyKey</code></td><td>string</td><td>Any unique-per-request string. A repeat POST with the same key within 15&nbsp;min returns the original job instead of starting a second run.</td></tr>
                 </tbody>
               </table>
@@ -1494,7 +1494,7 @@
     </div></div>
     <div class="mode-options"><p class="fldlab">Special modes</p>
       <label class="togglerow"><input type="checkbox" class="ch-auto" /><span class="switch"></span><span class="t"><b>Auto</b><small>Automatically approve tool requests for all members. Enables Worker when Read-only is selected.</small></span></label>
-      <label class="togglerow"><input type="checkbox" class="ch-clean" /><span class="switch"></span><span class="t"><b>Lean</b><small>Bare model without skills or connectors. In Admin mode, applies to non-admins.</small></span></label>
+      <label class="togglerow"><input type="checkbox" class="ch-clean" /><span class="switch"></span><span class="t"><b>Clean</b><small>Bare model without skills or connectors. In Admin mode, applies to non-admins.</small></span></label>
     </div>
   </div>
   <select class="ch-profile" hidden aria-hidden="true"><option value="read">Read-only</option><option value="worker">Worker</option><option value="admin">Admin</option></select>
@@ -1547,7 +1547,7 @@
         <!-- ── CONNECTIONS ────────────────────────────────────────────────── -->
         <div class="subpane" data-pane="connections">
           <div class="setcard ch-composio-inventory"></div>
-          <p class="hint">Shared accounts for this conversation. Each person's personal accounts are listed on their user page. Save key changes before refreshing. Lean mode can omit connections during a run.</p>
+          <p class="hint">Shared accounts for this conversation. Each person's personal accounts are listed on their user page. Save key changes before refreshing. Clean mode can omit connections during a run.</p>
           <div class="tok-fields">
             <label class="field">
               <span>Shared Composio token (<code>composio</code>; personal <code>composio-user</code> stays available)</span>

@@ -173,7 +173,7 @@ for (const engine of ["claude", "codex"]) {
     await runMessage({ ...context, text: "Are optional connectors still deliberately omitted?" });
     await patchChannelMeta(context.entry.slug, { cleanMode: true, adminMode: true });
     await setUser(context.authorId, { name: "Clean admin fixture", approved: true, isAdmin: true });
-    await runMessage({ ...context, text: "Does the saved Lean toggle apply to this Admin author's run?" });
+    await runMessage({ ...context, text: "Does the saved Clean toggle apply to this Admin author's run?" });
     const calls = attempts(start);
     assert.equal(calls.length, 6);
     const enabled = [false, true, true, true, false, false];

@@ -234,7 +234,7 @@ export function listCustomMcps(list, scope) {
 }
 
 /**
- * What ONE run receives: `{ [serverName]: { url, token, authType } }`. Lean (clean) gets nothing; the
+ * What ONE run receives: `{ [serverName]: { url, token, authType } }`. Clean mode gets nothing; the
  * personal list only when the run's author is trusted (the HTTP run API names an author it never
  * authenticated, so it gets no personal scope — the same rule as composio-user). An entry whose URL
  * no longer parses is skipped rather than failing the turn.

@@ -20,7 +20,7 @@ const ALL_TOPICS = [
   { title: 'All commands', rows: [
     '`/help` — Show this guide.',
     '`/settings` — Open Agent, Access, MCP, Variables, Skills, Schedules, Diagnostics and You.',
-    '`/settings <option> <value>` — Change mode, Auto, Lean, network, access, VPN or the harness/license/model/effort by typing it. `/settings help` lists the options.',
+    '`/settings <option> <value>` — Change mode, Auto, Clean, network, access, VPN or the harness/license/model/effort by typing it. `/settings help` lists the options.',
     '`/secrets` — Open Variables. Enter credential values only in the protected browser page; stored values are never shown or prefilled.',
     '`/files [folder]` — Browse, download, edit eligible text, or upload files with write access.',
     '`/sendfile <path>` — Open a workspace file for download.',
@@ -48,7 +48,7 @@ const ALL_TOPICS = [
   ] },
   { title: 'Settings, connections & access', rows: [
     '`/settings` opens private controls in this conversation. **Agent** manages conversation defaults, session overrides, and Read-only, Worker or Admin mode; **Access** sets who may use and manage the conversation.',
-    '**Auto** approves tool requests. **Lean** omits optional skills and connectors. **Allow network** is a separate switch. Changes follow your current permissions.',
+    '**Auto** approves tool requests. **Clean** omits optional skills and connectors. **Allow network** is a separate switch. Changes follow your current permissions.',
     'Use `/model` to choose the harness: Claude Code or Codex. Where a harness has several licenses — ones an admin added, or a dedicated Codex login set in the admin UI → Channel Runtime — the same picker and `/license` choose which to run on; when a license cannot answer, the turn moves to the next one you selected. **Diagnostics** shows the terminal commands that resume this session.',
     '**Variables** uses a protected browser page for secret entry. Google Chat cannot mask text input, so never paste tokens or passwords into a card or message.',
     'Conversation values override personal values, then organization values. Organization changes are admin-only; hidden secrets may need admin approval for a new server.',

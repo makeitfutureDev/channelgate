@@ -107,7 +107,7 @@ test("legacy presets resolve to three base modes without losing modifiers", () =
   assert.equal(channelProfile({ profile: "full", adminMode: true }), "admin");
   assert.equal(channelProfile(PROFILE_FLAGS.auto), "worker");
   assert.equal(channelProfile(PROFILE_FLAGS.read), "read");
-  assert.equal(modeLabel({ adminMode: true, autoMode: true, cleanMode: true }), "Admin · Auto · Lean · network off");
+  assert.equal(modeLabel({ adminMode: true, autoMode: true, cleanMode: true }), "Admin · Auto · Clean · network off");
 });
 
 test("base changes retain independent modifiers and Read-only/Auto stay coherent", () => {

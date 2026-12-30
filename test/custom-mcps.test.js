@@ -102,7 +102,7 @@ test("patch upserts by name, keeps the token on a URL-only update, caps the list
   assert.equal(listCustomMcps(list, "user")[0].serverName, "my-linear");
 });
 
-test("a run gets the channel's servers, plus the author's own only when the author is trusted; Lean gets none", () => {
+test("a run gets the channel's servers, plus the author's own only when the author is trusted; Clean gets none", () => {
   const channelList = [{ name: "linear", url: "https://mcp.linear.app/mcp", token: "chan-token-1" }];
   const userList = [{ name: "notes", url: "https://notes.example.com/mcp", token: "user-token-2" }, { name: "bad", url: "ftp://x", token: "t-bad-12345" }];
   assert.deepEqual(resolveCustomMcpsForRun({ channelList, userList }), {

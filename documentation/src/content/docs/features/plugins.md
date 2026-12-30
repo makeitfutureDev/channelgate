@@ -23,6 +23,6 @@ Apps, language-server components, and engine-settings overrides are currently un
 
 Plugin MCP servers use explicitly granted, namespaced definitions. Stdio commands need Worker or Admin permissions. A plugin's source credentials and arbitrary authentication declarations do not become live connections: configure and select a supported connection separately.
 
-Updating a package changes the runtime snapshot. Revoking it removes future skills and MCP definitions, but cannot erase text already read into an existing session. Use a fresh thread when you need clean context after removing a package. Lean supplies no optional plugin grants.
+Updating a package changes the runtime snapshot. Revoking it removes future skills and MCP definitions, but cannot erase text already read into an existing session. Use a fresh thread when you need clean context after removing a package. Clean supplies no optional plugin grants.
 
 Related: [skills](/docs/features/skills), [MCP integrations](/docs/features/mcp), [skill sources](/docs/configuration/skill-sources), and the [plugin compatibility reference](/docs/skills#plugin-packages-in-the-same-library).

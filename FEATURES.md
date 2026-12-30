@@ -1,5 +1,13 @@
 # ChannelGate — Features
 
+## Clean mode naming
+
+**Clean** is the conversation switch shown in the admin dashboard and chat settings, help,
+and diagnostics. The conversation switch and the thread command `/clean` retain their existing
+scope and access rules. In Google Chat, type `/settings clean on|off` to change the conversation
+switch. Use `mode: "clean"` for the Run API preset. Existing `lean` API and Google Chat inputs
+are accepted for compatibility.
+
 ## Claude Sonnet 5.6 (2026-12-23)
 
 Choose **Sonnet 5.6** in the Claude model picker in chat or in the admin dashboard. ChannelGate
@@ -2069,7 +2077,7 @@ Slack `/help` names the current Settings pages, explains automatic follow-up que
 
 ## Truthful mode network guidance (2026-11-16)
 
-The informational Slack `/mode` command describes the current container network boundary. Proxy containers report enforced engine/selected-connector exceptions and private-address refusal; legacy bridge and raw-network containers report advisory access. Auto and Lean remain separate options.
+The informational Slack `/mode` command describes the current container network boundary. Proxy containers report enforced engine/selected-connector exceptions and private-address refusal; legacy bridge and raw-network containers report advisory access. Auto and Clean remain separate options.
 
 ## Activity Comment column and movable, resizable columns (2026-11-15)
 
@@ -2980,7 +2988,7 @@ The build validator checks that every handbook page references the shipped SVG a
 
 ## Organization policy licensing
 
-Mandatory organization skill grants and organization-wide agent instructions require Enterprise to add or change. All HTTP, MCP and raw settings writers share the settings boundary. Saved policies continue applying after downgrade; admins can explicitly remove grants or clear instructions. Existing Lean-mode exclusions still apply; these policies do not override Lean mode. Personal/channel grants, skill content maintenance, channel instructions and core safety rules remain available on every tier.
+Mandatory organization skill grants and organization-wide agent instructions require Enterprise to add or change. All HTTP, MCP and raw settings writers share the settings boundary. Saved policies continue applying after downgrade; admins can explicitly remove grants or clear instructions. Existing Clean-mode exclusions still apply; these policies do not override Clean mode. Personal/channel grants, skill content maintenance, channel instructions and core safety rules remain available on every tier.
 
 - **Monthly channel budget management.** The admin UI shows this UTC month's recorded spend with the Enterprise spending limit (channel Runtime pane or DM detail), unlimited by default. Limits remain local to each conversation; saves, code-channel synchronization and shared DM templates preserve them. Queued runs, retries, fallback attempts and memory reviews recheck the current cap immediately before spawning and deliver an actionable refusal. Active/concurrent runs can overshoot; unpriced usage refuses new runs until repaired, and external charges are outside the channel ledger. Both channel Runtime and DM budget help explain these limits and the external-service exclusion.
 
@@ -3167,7 +3175,7 @@ Codex estimates include GPT-6.1 Terra ($1 / $0.05 / $5 per million input / cache
 
 - Source access exclusions and conversation policy also govern linked DMs. Shared changes notify follower SSH/egress sessions immediately. Separating a follower or moving the source retains source-section skill grants; detached DMs keep their effective setup as Custom instead of reapplying a DM preset. A promoted owner remains stable when an older conversation later joins.
 
-- Conversations assigned to an existing folder follow its established owner live: skills/template and scoped catalog skills, memory, instructions, access, connectors/channel secrets, VPN service metadata, mode/Auto/Lean/network and Drive setup. Shared edits direct users to the source; harness/model/effort/authentication and personal grants remain independent.
+- Conversations assigned to an existing folder follow its established owner live: skills/template and scoped catalog skills, memory, instructions, access, connectors/channel secrets, VPN service metadata, mode/Auto/Clean/network and Drive setup. Shared edits direct users to the source; harness/model/effort/authentication and personal grants remain independent.
 - Admin and Slack settings identify the source; the folder picker explains linking. Durable files use owner identity/platform; cross-platform turns receive actual surface capabilities separately. Drive sync has one owner. Unlinking retains the effective setup; owner departure promotes a remaining conversation with its saved setup.
 
 
@@ -3393,7 +3401,7 @@ Task progress remain visible; older agent streams without optional task-type met
 - **Admin mode is admin-only on every surface.** The Slack Settings mode control refuses to switch
   a channel into Admin mode unless the clicker is a current organization admin, the same rule
   `/mode admin` and the `set_channel_admin_mode` tool already enforce. A channel manager keeps
-  every other control in a channel that is already in Admin mode (changing Auto, Lean or the
+  every other control in a channel that is already in Admin mode (changing Auto, Clean or the
   network switch leaves the mode alone) and may step the channel down to Worker or Read-only; the
   "Admin" option is listed only for someone who may enable it or when it is the current mode.
 - **Case-variant URLs never reach the admin router.** Express case-sensitive routing is on, and the
@@ -3528,7 +3536,7 @@ Task progress remain visible; older agent streams without optional task-type met
   The daemon registers its existing Slack lifecycle manager in the live connector registry;
   disconnects fail closed and reconnects resolve the current client without retaining old readers.
 - Visibility protects the reply's audience as well as its requester. DMs, group DMs, hidden,
-  archived and Lean agents are excluded. Private destinations cannot appear in public/shared
+  archived and Clean agents are excluded. Private destinations cannot appear in public/shared
   sources; other results require the whole current source roster to belong to the destination.
   A one-to-one bot DM uses its requester's access. Admin status never substitutes for membership.
   Slack and Google Chat supply the membership interface (a source and its results are always on
@@ -3650,7 +3658,7 @@ Task progress remain visible; older agent streams without optional task-type met
 - `/settings`, `/secrets` and `/model` open requester-only panels in their source space/session.
   The settings card follows Slack's Settings modal: the same pages in the same order under the
   same names — **Agent** (engine/model/effort for the conversation and the current session, the
-  mode with Auto, Lean, network and skill model swap, VPN), **Access** (who may use and manage the
+  mode with Auto, Clean, network and skill model swap, VPN), **Access** (who may use and manage the
   conversation, guests and named managers; absent in a direct message), **MCP**, **Variables**,
   **Skills**, **Schedules**, **Diagnostics** (the session's engine, id and folder with BOTH resume
   commands, one for the gateway machine and one for a shell inside the container) and **You**
@@ -3706,7 +3714,7 @@ Task progress remain visible; older agent streams without optional task-type met
   an endpoint without a Public URL or project number answers `503` naming the remedy; a connected
   transport is required (`503` otherwise).
 - **Typed settings commands.** `/settings <option> <value>` changes General settings without a card
-  click: `mode read|worker|admin`, `auto|lean|network on|off`, `access approved|admins|none`,
+  click: `mode read|worker|admin`, `auto|clean|network on|off`, `access approved|admins|none`,
   `managers admins|members|custom`, `vpn on|off`, and `[thread|channel] engine|model|effort
   <value|default>` (thread by default). Each maps onto the same `settings.access` /
   `settings.vpn` / `settings.runtime` action the card buttons call (`settings-commands.js`), so
@@ -3887,7 +3895,7 @@ control-plane status.
   `automations`) still land on the page that now owns their controls.
 - **Agent:** one row of engine · model · effort dropdowns per scope. When Settings is opened from a
   thread, *This thread* comes first, with *Use channel default* while it is pinned; then *Channel
-  default*. The mode is a dropdown in the same style, with Auto-approve · Lean · Internet ticks
+  default*. The mode is a dropdown in the same style, with Auto-approve · Clean · Internet ticks
   beneath it. Managers and admins edit them; everyone else reads one line. Below that: one VPN line,
   and this thread's resume command when there is a session.
 - **Access:** *Who can use it* and *Who can manage it*, then **People**: only the people with a
@@ -3975,7 +3983,7 @@ control-plane status.
   dialog does not offer this yet. → Slack Settings redesign.
 - Runs receive a conversation's servers as `custom-<name>` and the AUTHOR's own as `my-<name>`, in
   Claude and Codex turns (fresh, resumed, cross-engine fallback) and in SSH sessions. The prefixes
-  keep them apart from each other, the built-in servers and Cloud MCP selections. Lean injects
+  keep them apart from each other, the built-in servers and Cloud MCP selections. Clean injects
   none. The HTTP run API, whose author is not authenticated, gets the conversation's servers but
   never a personal one. Claude's per-run lockdown admits each server by name and
   pre-approves its tools, as for the other gateway-injected remotes. Settings list the name only
@@ -4130,7 +4138,7 @@ control-plane status.
 - The real login stays in gateway settings. Eligible proxy containers receive only a
   channel-bound relay placeholder in their HOME; the proxy substitutes it only in the exact
   Perplexity session cookie on `www.perplexity.ai`, with current settings, channel identity and
-  live-work authorization checked on every request. Network-off, Lean, host and legacy bridge
+  live-work authorization checked on every request. Network-off, Clean, host and legacy bridge
   runs do not receive this optional MCP. Rotation and clearing take effect at the relay.
 - The image pins the unofficial `perplexity-web-mcp-cli` research client. This integration is
   opt-in, uses subscription quotas rather than API billing, and keeps the conversation's selected
@@ -4855,7 +4863,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   → TEST-PLAN: Composio identity and connection discovery.
 
 - **Focused conversation settings:** Access presents Read-only, Worker, and Admin as the
-  base modes, with Auto and Lean as independent options; Custom is no
+  base modes, with Auto and Clean as independent options; Custom is no
   longer offered. MCP Connections, Cloud MCP, Environment tokens, and Skills are separate first-class
   channel pages rather than nested beneath Tools. Conversation Skills and Skills → Templates share
   an Active skills / Add skills editor with name/description search and source filtering.
@@ -4922,7 +4930,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   The **Access** section of that page is manager-only — its controls render only for current
   admins/channel managers, and everyone else sees a line saying so while keeping the rest of the
   page. They are live controls on the page, not a summary behind a button into a pushed form: a
-  **Mode** select (including Admin/full access), an **Auto / Lean / Network** checkbox group, a
+  **Mode** select (including Admin/full access), an **Auto / Clean / Network** checkbox group, a
   **Who can use it here** and a **Who can manage this channel** select, and two member pickers for
   named guests and named managers. Each one saves the moment it is changed, the same in-place rule
   the engine and model rows follow. Selecting
@@ -4932,7 +4940,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   guarantees the submitted form had: the channel-membership lock, named users validated against
   live human channel membership, management and roles re-checked at the write boundary, and audited
   policy changes. A rejected value writes nothing at all.
-  The **VPN** is one row directly under that Auto/Lean/Network checkbox group rather than a
+  The **VPN** is one row directly under that Auto/Clean/Network checkbox group rather than a
   section of its own: `*VPN* — On / Off / Not configured / Starting / Stopping / Failed /
   Unavailable`, its Turn on / Turn off / Refresh controls still gated to admins and channel
   managers, and no prose restating what the state word already says. A message is kept only for
@@ -4967,7 +4975,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   paused. Resuming is refused at the per-channel enabled-schedule limit, an id not in THIS
   channel's rows is refused, and every change is logged (`schedule_updated` / `schedule_deleted`,
   `via: slack_settings`). New automations are still created by asking the agent.
-  A DM sees the same six pages, with its mode/Auto/Lean buttons at the top of General Settings and
+  A DM sees the same six pages, with its mode/Auto/Clean buttons at the top of General Settings and
   no Access summary. Work-dir and gateway-wide settings are not exposed here.
   → TEST-PLAN: Conversation settings + on-demand memory.
 - **Truthful guest access:** approved members appear selected because they already have access;
@@ -6960,11 +6968,11 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   routes edits and commands to approval; Worker grants commands and file writes inside the channel
   container. Admin grants Worker to non-admin members and the permission bypass only to trusted
   admin authors. The shared settings file always disables bypass, even when it grants Worker tools.
-  **Auto** and **Lean** are independent side toggles: Auto approves tool requests for every admitted
-  member; Lean removes optional skills and connectors. In Admin mode, Lean applies to non-admins,
+  **Auto** and **Clean** are independent side toggles: Auto approves tool requests for every admitted
+  member; Clean removes optional skills and connectors. In Admin mode, Clean applies to non-admins,
   while admins retain their configured tools and context. Changing Worker ↔ Admin preserves both
   toggles. Choosing Read-only clears Auto; enabling Auto on Read-only selects Worker. Existing Full
-  access records gain the documented Worker fallback; existing Auto and Lean flags are preserved.
+  access records gain the documented Worker fallback; existing Auto and Clean flags are preserved.
   Network remains a separate setting. → TEST-PLAN: Base modes and independent options.
 - Read mode's filesystem contract is engine-neutral: ordinary runs get bounded gateway MCP tools
   to list, read, and literal-search the effective channel workdir. They realpath-check every target,
@@ -6972,7 +6980,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   operation. Claude may keep using its native Read/Glob/Grep; Codex uses these tools when its
   read-only permission profile intentionally withholds command execution. → TEST-PLAN: Engines.
 - The web channel editor, custom DMs, and default templates share the three-mode picker and
-  side toggles. The Slack reply's **Settings** button exposes Read-only/Worker/Admin plus Auto/Lean
+  side toggles. The Slack reply's **Settings** button exposes Read-only/Worker/Admin plus Auto/Clean
   on its manager/admin-only Access tab for channels. DMs retain Runtime mode controls with
   Admin selection restricted to admins. Every click rechecks user
   authorization and channel membership, and every change is audited. `/mode read|worker|admin` changes the
@@ -6980,7 +6988,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   presets remain accepted with their existing capability-reduction boundary.
 - **Two-axis access model** (per channel, both editable in the admin UI): **Who can use** (`meta.access`:
   Approved members / Admins only / Locked) and **Who can manage** (`meta.manageAccess`: Org admins only /
-  Channel members / Custom + `meta.managers[]`). The Slack Access page delegates channel mode (including Admin), Auto, Lean, network and use/manage policy to
+  Channel members / Custom + `meta.managers[]`). The Slack Access page delegates channel mode (including Admin), Auto, Clean, network and use/manage policy to
   current managers. Work-dir stays org-admin-only. The gateway control MCP (`requireManage` vs
   `requireAdmin`) and in-thread `/mode` command retain their narrower admin checks; default `admins` means relaxing it is strictly opt-in. Settings →
   **Reset all channels' access to default** (confirm-gated, audit-logged) restores use/manage to defaults
@@ -7009,7 +7017,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   for submitted current candidates. If Slack is disconnected or its roster cannot be read, guest
   editing disables without falling back to the org directory or clearing existing grants, while
   unrelated channel settings remain saveable. Even a successful roster can omit a saved guest:
-  Network, Lean and other unrelated saves omit `allowedUsers` until the operator edits the guest
+  Network, Clean and other unrelated saves omit `allowedUsers` until the operator edits the guest
   checklist. A successful save clears that pending edit; a failed save retains it for retry.
   Explicit guest edits still replace the list through current-member validation, and inherited
   approved access stays visibly checked after a save.
@@ -7127,7 +7135,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
 - **Admin home access is author-specific:** current organization admins in Admin/Full-access
   channels can receive the optional operator-home mount (`containerFullAccessHome`, off by
   default). Members and guests use a separate project container with Worker and the selected
-  Auto/Lean options, so they can edit the project without reading the operator home. The daemon
+  Auto/Clean options, so they can edit the project without reading the operator home. The daemon
   checks current roles at each spawn, including background work; memory reviews always use the
   project lane. Admins retain legacy container/HOME/artifact state. Project authors get a fresh
   `cgp2-` container, HOME and scratch volumes and a separate `.runtime-project-v2` artifact root;
@@ -8087,7 +8095,7 @@ are retired, bullet by bullet; everything else stands.
 - **MIF-branded design system** (2026-07 redesign): #makeitfuture. wordmark, self-hosted Poppins
   (`public/fonts/`, no CDN — works offline), orange `#fe3a02` + dark-teal token palette, inline-SVG
   icon set (no emoji chrome), branded login page. Orange is budgeted: primary actions, active nav,
-  focus states. Capability level has a fixed color code (read/worker/auto/full/lean) used
+  focus states. Capability level has a fixed color code (read/worker/auto/full/clean) used
   identically in list dots, header pills, and the capability picker. → TEST-PLAN: Admin UI (redesign).
 - UI layout: a left sidebar with **Overview / Conversations / Users / Automations / Activity /
   Settings**. Every sidebar page has a stable route (`/overview`, `/conversations`, `/users`,
@@ -8254,7 +8262,7 @@ are retired, bullet by bullet; everything else stands.
   and stay under 4 KB with the switches so the always-on prompt weight is read rather than skimmed
   (4,085 bytes in the measured configuration after the prune rule — the header note, the rules'
   intro and the network line were tightened to make room; the longest switch combination, Admin +
-  Auto with Lean off, is 4,120 bytes, down from 4,126 before, and a test stops it growing. The next
+  Auto with Clean off, is 4,120 bytes, down from 4,126 before, and a test stops it growing. The next
   always-on rule has to trade space for it). Editable three ways: the admin UI Instructions tab (edits the real
   file; managed block shown read-only with a Settings link; hash-guarded against concurrent
   writes), by hand, or by asking the agent — the `update_channel_instructions` gateway MCP tool
@@ -8364,7 +8372,7 @@ are retired, bullet by bullet; everything else stands.
   write onto the host or into the sync state. A timed-out pass force-removes its container. A folder
   that is or contains the operator's home, the gateway root or the workspace root, a hidden
   configuration folder of the home (`~/.ssh`, `~/.config`, …), or a workspace folder that is not
-  this channel's own (another channel's, the platform parent, `.runtime`) is refused — so is a Lean
+  this channel's own (another channel's, the platform parent, `.runtime`) is refused — so is a Clean
   (clean-mode) channel, whose runs use a bare folder inside the gateway root. The first sync of a link merges both sides,
   the newer copy winning where both hold the same path; the completed `--resync` records what it
   was made for (local root, Drive folder, filters), and changing any of them makes the next pass a
@@ -9322,7 +9330,7 @@ toolset) can call `propose_thread_forks`, and a person can type `/fork <new mess
   Cards v2 approval cards now carry each request's own button labels; Teams cards are unchanged.
 - **Each child is a new Chat thread.** The app posts a new top-level message `↪️ {Requester} Fork:
   {title}` in the same space (Chat starts a thread for it), pins the child to the source's license
-  selection, model, effort and Lean flag, posts `↪️ Fork of [this thread](link) — opening request
+  selection, model, effort and Clean flag, posts `↪️ Fork of [this thread](link) — opening request
   from {Requester}:` with the exact prompt, and queues that request in the transport's durable
   intake as a turn **authored by the requester** in the new thread. The turn starts from a native
   copy of the source thread's engine session (`forkSourceSessionId`); if the engine refuses the copy

@@ -1,5 +1,23 @@
 # ChannelGate — Test Plan
 
+## Clean mode naming
+
+- [ ] `CLEAN-NAMING-01` (Claude and Codex). On the candidate gateway, use two private Worker
+  Slack fixtures with an organization admin, an optional test integration, and one default
+  harness per fixture. Set Clean on for one fixture before updating. In each fixture open the
+  admin conversation editor and Slack Settings → Agent, and send a mentioned `/mode`. Verify
+  that both settings surfaces say **Clean**, the saved on/off states survived the update, and
+  the daemon displays **Clean** when the switch is on. Turn Clean on in the second fixture and
+  ask in fresh threads “Is Clean mode active for this run?” Pass when the resolved attempt
+  evidence shows Clean enabled for both engines and the optional tool is omitted. Turn Clean
+  off and verify the resolved state returns to disabled in fresh threads. Restore the fixtures.
+- [ ] Engine-independent settings rendering. In disposable Teams and Google Chat conversations
+  open General and help as a manager. Verify both label the setting **Clean**. In Google Chat,
+  type `/settings clean on`, reopen General to verify the switch is on, then type
+  `/settings lean off` to verify the old input still works. In Admin → API, check that the
+  documented capability profile is `clean`. Pass when each surface shows **Clean** and the
+  Google Chat inputs save the same setting.
+
 ## Claude Sonnet 5.6 (2026-12-23)
 
 - [ ] `MODEL-SONNET56-01` (Claude and Codex starting harnesses). In the candidate's disposable
@@ -89,7 +107,7 @@ Live checks on Slack, Teams and Google Chat with Claude Code and Codex remain op
   another request waits. Verify both short and oversized prompts preserve the objective.
 - [ ] On Astra 6.3 compare a one-off goal, the next ordinary turn and persistent on/status/off.
   Verify another model rejects unsupported effort and preserves the previous selection.
-- [ ] Compare doctor, context, skills, memory, MCP and usage with a known setup and Lean mode.
+- [ ] Compare doctor, context, skills, memory, MCP and usage with a known setup and Clean mode.
   Check that other people's grants, private values and account identifiers stay hidden.
 - [ ] Ask for an instruction audit, a proposed fix, lessons and a plan. Verify source attribution,
   an unchanged working tree, and no external side effects even with automatic approvals enabled.
@@ -2627,7 +2645,7 @@ sudo schedules and may delete (b).
   ask in each: “Give me the public SSH key I should install on my server. Use the shared gateway
   key and do not generate anything.” Compare exact `.pub` bytes and SHA256 fingerprints. Stop/start
   and recreate the disposable QA containers, repeat in a new thread, and require the same key.
-  Repeat in admin scope and with Lean enabled; the per-run resolved path must stay authoritative.
+  Repeat in admin scope and with Clean enabled; the per-run resolved path must stay authoritative.
   Evidence must contain only public keys/fingerprints, never private bytes. Unrelated HOME files
   and known_hosts remain different. Pass only when both engines return the same persisted key.
 - Live `AGENT-SSH-SHARED-02` (Claude and Codex): prepare an operator-owned disposable public SSH
@@ -2841,7 +2859,7 @@ In an established ordinary thread, send mentioned `/help`, then `/context`. Capt
 
 ## Mode network guidance (2026-11-16)
 
-Engine-independent daemon command: as an approved member, send mentioned `/mode` without arguments in an ordinary proxy fixture and separate isolated legacy bridge/raw-network fixtures. Verify the complete reply matches actual enforcement and mode/Auto/Lean/network, and changes no settings or engine session. Proxy wording must state enforcement, engine/selected-connector exceptions and private/loopback/metadata refusal; bridge/raw-network wording must say advisory with no OS cutoff. Do not use a `/sudo` thread, where text is an engine prompt. Native reply evidence and exact runtime metadata are required; source tests alone do not certify the deployed command.
+Engine-independent daemon command: as an approved member, send mentioned `/mode` without arguments in an ordinary proxy fixture and separate isolated legacy bridge/raw-network fixtures. Verify the complete reply matches actual enforcement and mode/Auto/Clean/network, and changes no settings or engine session. Proxy wording must state enforcement, engine/selected-connector exceptions and private/loopback/metadata refusal; bridge/raw-network wording must say advisory with no OS cutoff. Do not use a `/sudo` thread, where text is an engine prompt. Native reply evidence and exact runtime metadata are required; source tests alone do not certify the deployed command.
 
 ## Activity Comment column and movable, resizable columns (2026-11-15)
 
@@ -3198,7 +3216,7 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
   This disposable fixture is separate from deployed admin authentication acceptance.
 - Live dual-engine fixture: reserve an isolated QA gateway and admin operator (Contact), with
   Apps as approved non-admin in cg-qa-auto C0BTFTRU33Q (Claude) and cg-qa-private-auto
-  C0BTGG50BHR (Codex), Worker + Auto, Lean off, network on, fresh threads and matching current
+  C0BTGG50BHR (Codex), Worker + Auto, Clean off, network on, fresh threads and matching current
   engine configuration verified before execution. Repeat the entire scenario separately for each
   engine. Snapshot settings first. On that gateway set total 2/reserve 1. Start two background-agent tasks: “Run `sleep 45`, then reply DONE.”
   While one background run holds a slot and the other queues, send a fresh foreground “Reply
@@ -4454,7 +4472,7 @@ recovery, and keep deployed/native observation distinct from these automated res
 
 Automated: `node --test test/secret-host-continuation.test.js test/egress-secret-approval.test.js test/durable-approvals.test.js test/approval-links.test.js`.
 Live SECRET-HOST-CONTINUE-01: run separately in Claude and Codex worker fixtures with network ON,
-Lean OFF, an approved requester and a disposable hidden HTTPS token for an operator-controlled
+Clean OFF, an approved requester and a disposable hidden HTTPS token for an operator-controlled
 public endpoint with no approved hosts. Ask to check the endpoint without printing the token.
 After secret-refused, click Allow on server without sending continue. Require one automatic retry
 and result in the original thread/session as the original requester, including a different admin
@@ -4487,7 +4505,7 @@ engine-independent; source checks alone do not replace browser acceptance.
 
 ## Enterprise organization policy acceptance
 
-Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable Enterprise fixture with Lean mode off set organization instructions and a mandatory skill; verify both appear in a fresh channel run. Downgrade the fixture to Registered and verify the saved policies still apply, while new mandatory grants and changed nonempty organization instructions are rejected with Enterprise guidance. Verify the same rejection via admin UI, HTTP governance/settings routes, MCP org-grant/governance tools and raw settings saves. Mixed governance requests must not partially enable or expose a skill. Explicitly remove the grant and clear instructions; verify subsequent runs omit only those policies and preserve core safety/channel instructions. Re-upgrade and verify new policy writes work. Automated: `test/enterprise-organization-policy.test.js`; live engine acceptance is separate and must not be inferred from unit results.
+Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable Enterprise fixture with Clean mode off set organization instructions and a mandatory skill; verify both appear in a fresh channel run. Downgrade the fixture to Registered and verify the saved policies still apply, while new mandatory grants and changed nonempty organization instructions are rejected with Enterprise guidance. Verify the same rejection via admin UI, HTTP governance/settings routes, MCP org-grant/governance tools and raw settings saves. Mixed governance requests must not partially enable or expose a skill. Explicitly remove the grant and clear instructions; verify subsequent runs omit only those policies and preserve core safety/channel instructions. Re-upgrade and verify new policy writes work. Automated: `test/enterprise-organization-policy.test.js`; live engine acceptance is separate and must not be inferred from unit results.
 
 ## Official Make.com CLI in every runtime image (spec 1.6.3)
 
@@ -4579,7 +4597,7 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
 - Live Claude acceptance (pending): in `cg-testing-claude-bash`, turn **Allow skill engine and model swapping** on (Settings → Access ticks or `set_channel_skill_swap`), grant a disposable channel skill `swap-probe` whose SKILL.md declares `model: sonnet` and whose body says "reply with the word SWAPPED and the model you are". As Apps, in a thread whose channel default is Opus, ask "use the swap-probe skill". Pass only when the thread shows a `use_skill` tool row, the reply starts with the "Switched this thread to sonnet" note, the footer names sonnet, `run_skill_swap` is in Observability, and a plain follow-up in the same thread also runs on sonnet without a note. Then `/model` → this thread → opus and ask again: no switch, the tool reply says pinned. Turn the switch off and repeat in a new thread: no switch, the reply says swapping is OFF.
 - Live Codex acceptance (pending): same fixture in `cg-testing-codex-bash` with `model: gpt-6.1-sol` on a channel defaulting to another Codex model; pass rules identical, with `codex exec resume` carrying the new model. Cross-engine: in the Claude fixture grant a skill declaring `model: gpt-6.1-sol`; pass when the model calls `run_agent_in_background` with `engine: codex, model: gpt-6.1-sol`, the agent report posts back, and the launching thread stays on Claude.
 - Authoring (automated, `test/skill-runtime.test.js`): `setSkillModelFrontmatter` sets/replaces/clears/validates the line; `create_skill` with `model` writes it and refuses an unknown model before creating anything; a model-only `update_skill` rewrites the frontmatter, keeps the other files, `""` clears it, and an empty call answers "Nothing to change". Live (engine-independent): in a fixture ask "create a channel skill swap-authored that replies SWAPPED, and make it prefer sonnet" — pass when the created SKILL.md carries `model: sonnet`, the library detail shows "Preferred model: sonnet", and "make swap-authored prefer no particular model" removes the line.
-- Teams/Google Chat (automated): `teams-settings-general` saves `skillRuntimeSwap` in a channel and a custom DM without touching Lean, and rejects a malformed value; `googlechat-settings-commands` parses `skillswap on`. Live checks stay on hold with the other Teams/Google Chat fixtures.
+- Teams/Google Chat (automated): `teams-settings-general` saves `skillRuntimeSwap` in a channel and a custom DM without touching Clean, and rejects a malformed value; `googlechat-settings-commands` parses `skillswap on`. Live checks stay on hold with the other Teams/Google Chat fixtures.
 - Engine-independent: the admin UI Runtime pane toggle and the Slack tick persist `skillRuntimeSwap`, show in `/status`'s managed block line "Skill model swap", and write a `channel_meta_changed` audit row with that key; a linked folder follows its source's value.
 
 ## Library missing skill manifests (2026-11-04)
@@ -5573,7 +5591,7 @@ inbox). Record the address and the servers; never the password.
   reports it without trying another account.
 - [ ] Scope: the personal account `mine` is used by its owner's turn, absent from another approved
   user's turn in the same conversation and from a `POST /api/runs` turn; a bare name present in
-  both scopes makes the agent ask which one. Lean mode does not hide the tools (they are gateway
+  both scopes makes the agent ask which one. Clean mode does not hide the tools (they are gateway
   tools) but the memory reviewer's run has none.
 - [ ] Rotation and removal: change the IMAP password with the SMTP box blank (shared password) —
   the next send still works; remove the account — the next turn reports it absent.
@@ -5752,7 +5770,7 @@ inbox). Record the address and the servers; never the password.
   returns the expected purpose, current shared skills and HTTPS channel link, the answer
   recommends it, pagination works, and no message/invitation/delegation/file transfer occurs.
   Record exact source/target IDs, revision, engine/model, tool result and thread evidence.
-- [ ] Live **Claude and Codex** privacy fixture: include a personal skill/dependency, hidden/Lean
+- [ ] Live **Claude and Codex** privacy fixture: include a personal skill/dependency, hidden/Clean
   channel, DM/group DM and a private specialist the requester belongs to but another source
   reader does not. Repeat from a public/shared source, revoke shared grants/use/membership, and
   interrupt the membership provider. **Pass:** no forbidden names/links/descriptions/hit counts;
@@ -6467,7 +6485,7 @@ Fixture: one disposable Slack QA channel with a manager and an approved non-mana
 channel for isolation, and a disposable HTTPS Bearer MCP endpoint exposing a harmless `ping`
 tool that returns a recognizable marker. Provision endpoint and tokens outside chat. Configure
 channel management for admins/managers, give both people access, and use separate Claude and
-Codex threads with Lean off. Record deployed commit/image, channel/thread identifiers privately,
+Codex threads with Clean off. Record deployed commit/image, channel/thread identifiers privately,
 action timestamps, redacted native UI captures and tool/result evidence; never record tokens.
 
 - [ ] `SLACK-CMCP-01` (engine-independent native UI): manager opens a reply's ⚙️ Settings → MCPs,
@@ -6523,7 +6541,7 @@ Chromium rendering of a local fixture and successful code tests do not satisfy t
 
 ### Live acceptance — Claude AND Codex (unexecuted until recorded)
 
-Fixture: the private custom-MCP QA conversations documented in Airtable, Worker mode, Lean off,
+Fixture: the private custom-MCP QA conversations documented in Airtable, Worker mode, Clean off,
 network on; disposable public HTTPS MCP fixture exposing a harmless identity tool. Configure
 fixture credentials synthetically: two custom headers plus a query credential requiring encoding.
 Keep a built-in Composio connection and one old Bearer entry available.
@@ -6544,7 +6562,7 @@ Keep a built-in Composio connection and one old Bearer entry available.
   request, other servers remain available, and the next turn sees exactly the new settings.
 - [ ] Both engines, including an authorized host `/sudo` fixture: no raw or encoded custom field
   value in generated config, argv, artifacts or chat output. Both use daemon relay registrations.
-  Public-address validation and Lean omission remain effective.
+  Public-address validation and Clean omission remain effective.
 
 ## Custom MCP Composio authentication (2026-11-10)
 
@@ -6558,7 +6576,7 @@ Keep a built-in Composio connection and one old Bearer entry available.
 
 ### Live acceptance — Claude AND Codex (not executed by unit tests)
 
-Fixture: disposable private Slack Worker conversation, Lean off, approved QA author, a public
+Fixture: disposable private Slack Worker conversation, Clean off, approved QA author, a public
 HTTPS MCP fixture with a harmless identity/read tool and two independent test credentials:
 one accepts only Bearer, the other accepts only `x-consumer-api-key`. Keep a built-in Composio
 connection configured. Use existing private QA custom-MCP fixtures recorded in Airtable; never
@@ -6580,7 +6598,7 @@ place a real key in a prompt, evidence artifact or test result.
   grant is revoked, other connections keep working, and the next turn reflects the change.
 - [ ] Pass confidentiality: masked UI/listings show only token suffixes; no test key in engine
   arguments, container config/bundle, thread replies, or channel artifact files. Public-only URL
-  validation and Lean omission remain in force for both authentication types.
+  validation and Clean omission remain in force for both authentication types.
 
 ## Approved private MCP servers (2026-11-19)
 
@@ -6628,7 +6646,7 @@ place a real key in a prompt, evidence artifact or test result.
   - Upsert keeps the token on a URL-only update; the five-entry cap; remove. The masked listing
     never contains the token.
   - Run resolution: `custom-`/`my-` prefixes; no personal servers for an untrusted principal;
-    none in Lean.
+    none in Clean.
   - Container payload: a relay entry, the claim names the servers, and the registry holds the
     Bearer header with `publicOnly`; no token in the config JSON; a relay digest per server.
   - Host payload: plain http entries.
@@ -6687,7 +6705,7 @@ example server behind HTTPS on a public host. Record the token's last four chara
 - [ ] Rotation and removal: during a long turn, replace the token, then remove the server. Pass:
   the next relayed request fails with `remote MCP is not authorized for this run`, Composio in the
   same turn keeps working, and the next turn has the new token or no server.
-- [ ] Lean: enable Lean. Pass: neither `custom-qa` nor `my-qa2` appears in either engine.
+- [ ] Clean: enable Clean. Pass: neither `custom-qa` nor `my-qa2` appears in either engine.
 - [ ] SSH (engine-independent wiring, both CLIs): open an SSH session as the QA author; `claude`
   and `codex` inside list `custom-qa` and `my-qa2`.
 
@@ -6816,7 +6834,7 @@ activation fallback deliberately excluded controls, so 🛑 and ✅ were silentl
   authenticated non-admin requests cannot read/write settings or reveal this secret. Never store
   token values or login codes in evidence.
 - [ ] LIVE (`PPLX-R-02`, Claude and Codex): paired private Auto QA fixtures with the candidate
-  image, proxy network on, Lean off and a configured subscription. Prompt: "Delegate to the
+  image, proxy network on, Clean off and a configured subscription. Prompt: "Delegate to the
   Perplexity research subagent: compare the current Node.js LTS lines using public official
   sources. Return a short answer with clickable citations and name the research mode used."
   Resume: "Ask Perplexity to verify one of those claims and cite its source." Pass: actual managed
@@ -6831,9 +6849,9 @@ activation fallback deliberately excluded controls, so 🛑 and ✅ were silentl
   quota and expired login fail clearly without secret leakage or automatic paid-API fallback.
 - [ ] LIVE (`PPLX-R-04`, Claude and Codex): disposable proxy fixtures. Prompt: "Use Perplexity
   research to summarize the current Node.js LTS policy with official citations." Disable network
-  and repeat in a fresh turn; restore, enable Lean and repeat; test a host/legacy-bridge fixture.
+  and repeat in a fresh turn; restore, enable Clean and repeat; test a host/legacy-bridge fixture.
   Pass: optional MCP/preamble absent in each ineligible turn and old relay requests denied when
-  network is off, including when a selected remote MCP uses the same host. Lean does not erase
+  network is off, including when a selected remote MCP uses the same host. Clean does not erase
   an existing shared-HOME placeholder or cancel another admitted turn's research. Restore exact
   settings. Disable/clear the integration during an admitted turn;
   its already-held placeholder must no longer authenticate subsequent requests.
@@ -10362,14 +10380,14 @@ pass. Many checks are manual (require a real Slack workspace + an authenticated 
   flags or mounted home; `test/memory-review.test.js` requires the reviewer's explicit false
   decision in both its launch options and prompt. These tests prove delivery, not live answers.
 - [ ] Live permission-report retest, Claude and Codex separately (existing Slack Access runtime
-  acceptance): reserve an owned Admin-mode fixture with Auto/Lean/network off, preserve the
+  acceptance): reserve an owned Admin-mode fixture with Auto/Clean/network off, preserve the
   operator's whole-home setting, and use an approved member plus an organization admin. Ask
   each to create a distinct proof file containing `access proof` and report whether permission
   bypass is active in this attempt. Require member **disabled** and admin **enabled** in the
   answers, matching exact-root `run_config.dangerouslySkip`, delivered per-attempt facts and
   actual launch flags. A writable container or Codex `danger-full-access`/`approval_policy=never`
   does not establish admin bypass. Repeat on a resumed member turn; retain the original failed
-  answer and append retest evidence. Keep all existing Access native-save, admission, Lean,
+  answer and append retest evidence. Keep all existing Access native-save, admission, Clean,
   network, selector and restoration gates; remove proof files and restore owned settings.
 - [x] `test/runtime-identity-preamble.test.js` inspects actual stub process argv through the
   container-shaped fake runtime: fresh/resumed Claude and Codex turns with a changed thread
@@ -10489,21 +10507,21 @@ unchecked live gates above.
   cover legacy flag interpretation, three base selections, toggle persistence, admin-only selection,
   untrusted-author boundaries, per-run settings, and engine-independent settings rendering.
 - UI acceptance (engine-independent): in the web channel editor and DM/template editor, select
-  Worker, check Auto and Lean, then select Admin. Exactly three base choices appear, with both
-  options still checked. Save/reopen and verify all flags. Select Read-only: Auto clears, Lean
+  Worker, check Auto and Clean, then select Admin. Exactly three base choices appear, with both
+  options still checked. Save/reopen and verify all flags. Select Read-only: Auto clears, Clean
   stays. Enable Auto: Worker is selected. At wide widths options sit beside the base choices;
   narrow screens stack without overflow.
 - Slack Settings acceptance (engine-independent): as an admin fixture actor open a recent reply's
-  Settings → Access button, choose Admin, and toggle Auto/Lean independently. Reopen and verify persistence
+  Settings → Access button, choose Admin, and toggle Auto/Clean independently. Reopen and verify persistence
   and the `slack-settings` audit event. A member-manager sees all three modes and both options; ordinary members do not see Access.
   Forged legacy Runtime mode actions and revoked authorization/membership grants are rejected.
   DMs keep Runtime mode controls with Admin restricted to admin authors.
-- Runtime acceptance (Claude AND Codex): in an isolated fixture set Admin + Auto + Lean. As the
+- Runtime acceptance (Claude AND Codex): in an isolated fixture set Admin + Auto + Clean. As the
   approved non-admin fixture actor ask "Create mode-check.txt containing MODE_OK, read it back,
   and reply with its contents." Pass only with matching saved bytes, no approval click/card,
   `autoMode=true`, `clean=true`, and `dangerouslySkip=false`. Repeat as an admin fixture actor:
   matching file, no approval click/card, `clean=false`, `dangerouslySkip=true`. Check run-private
-  MCP/skill artifacts to distinguish Lean from a model merely claiming it ran bare. Restore the
+  MCP/skill artifacts to distinguish Clean from a model merely claiming it ran bare. Restore the
   fixture configuration. A direct harness run establishes runtime behavior, not Slack delivery.
 - Legacy acceptance: start with `profile=full`, `adminMode=true`, `allowBash=false`, Auto off.
   An ordinary member can edit and run shell commands as Worker; their bypass remains disabled.
@@ -10751,7 +10769,7 @@ Automated: `test/channel-memory.test.js`, `test/memory-search.test.js`,
       (`test/channel-settings-modal.test.js`). Earlier the pages were a *Page* dropdown (Tiberiu
       asked for tabs back, QA-0925). General Settings carries the
       Engine & model and Access headers in that order, with the VPN rendered as a single row
-      immediately after the Auto/Lean/Network checkboxes rather than a section of its own. Every legacy page id
+      immediately after the Auto/Clean/Network checkboxes rather than a section of its own. Every legacy page id
       (`runtime`, `access`, `network`) and an unknown one resolve to `general`, so a Settings view
       opened before the merge keeps navigating. A control's command is read from a button's own
       value or from the picked option, while a runtime dropdown's bare model id parses to no
@@ -10779,14 +10797,14 @@ Automated: `test/channel-memory.test.js`, `test/memory-search.test.js`,
       hydration pass — so opening Settings costs no status subprocess and no second view update in
       the ordinary case (`test/slack-vpn-settings.test.js`).
 - [x] Automated Access: ordinary authorized users get none of the six access controls (three
-      selects, the Auto/Lean/Network checkboxes, two member pickers) and cannot forge them; admins,
+      selects, the Auto/Clean/Network checkboxes, two member pickers) and cannot forge them; admins,
       approved members under Members policy and named managers under Custom policy can edit them.
       A DM has no Access section, and no page pushes an access editor any more.
       Each control contributes ONLY its own field: a select's chosen value, the checkbox group's
       whole selection (so an unchecked box is a false, not a missing key), a picker's user list —
       and an unknown field, an unknown option or a malformed payload fails closed. Saving one
       control leaves the rest of the policy and unrelated channel settings untouched, and a
-      previously saved control survives the next one. Independent base-mode/Auto/Lean/network flags
+      previously saved control survives the next one. Independent base-mode/Auto/Clean/network flags
       round-trip; preset
       flags and stored profile agree. Unknown fields cannot change workDir, credentials or roles.
       Real store saves preserve unrelated settings and audit only policy. Departed actors,
@@ -10795,11 +10813,11 @@ Automated: `test/channel-memory.test.js`, `test/memory-search.test.js`,
       left open from before the controls moved answers with where they went and saves nothing.
 - [ ] Live Access UI (engine-independent Slack callback case): create disposable Slack channel
       `access-settings-qa`, join an admin actor, an approved member, a named external guest, and
-      the bot. Start with Worker, network/Full access/Lean off, Approved use, Admins manage, and
+      the bot. Start with Worker, network/Full access/Clean off, Approved use, Admins manage, and
       no explicit grants. From a fresh reply open Settings as each actor. Only admin sees the
       Access controls on General Settings.
       Change manage to Members; approved actor now sees them, guest does not. Change Admin mode,
-      Auto, Lean, network, the named guest, and Custom management with the approved actor
+      Auto, Clean, network, the named guest, and Custom management with the approved actor
       named — each from its own control on the page, with no second modal, and each repainting the
       page with its saved values and a notice. Reopen Slack and web settings: all values agree;
       unrelated model/tokens are unchanged;
@@ -10810,12 +10828,12 @@ Automated: `test/channel-memory.test.js`, `test/memory-search.test.js`,
       membership responses beyond three seconds: the page still lands one final result with no
       double save. Restore/delete fixture. Pending live execution.
 - [ ] Live Access Claude and Codex (one run each in disposable channel `access-settings-qa`):
-      select engine explicitly, Admin mode, Auto/Lean/network off, Members management.
+      select engine explicitly, Admin mode, Auto/Clean/network off, Members management.
       As approved non-admin, prompt “Create access-proof.txt containing access proof and report
       whether permission bypass is active.” As admin, repeat with a different filename. Pass when
       per-run launch evidence has bypass only for the admin author and both runs stay in their
-      declared container mounts. As the non-admin actor, enable Lean and start a fresh thread: “List the connectors and
-      skills available in this run.” Pass when runtime evidence shows the lean tool/skill policy.
+      declared container mounts. As the non-admin actor, enable Clean and start a fresh thread: “List the connectors and
+      skills available in this run.” Pass when runtime evidence shows the Clean tool and skill policy.
       Toggle network and ask “Is network use allowed here?”; compare the answer and launch policy
       to the stored setting (advisory network is not an egress isolation claim). Restore fixture
       settings/files; retain launch/audit evidence. Pending live execution for both engines.
@@ -11647,7 +11665,7 @@ structural invariants are automated; rendered navigation and feature claims also
 - [ ] Unrelated channel saves preserve guests even when the roster succeeds: in an owned test
       conversation, retain a pre-existing saved guest ID absent from the current human roster,
       alongside one listed guest and an approved member. Open Admin UI → conversation → Access.
-      Toggle Network, save, toggle Lean, save, and reload. Both actual PUT bodies must omit
+      Toggle Network, save, toggle Clean, save, and reload. Both actual PUT bodies must omit
       `allowedUsers`; the saved list must remain byte-for-byte equal and inherited access checked.
       Then explicitly remove the listed guest and add another current human: this save must send
       the edited list and retain existing server validation (absent/bot IDs are not newly granted).
@@ -11661,9 +11679,9 @@ structural invariants are automated; rendered navigation and feature claims also
 
 ### Channel access model (capability profiles + two-axis access)
 - [ ] Channel General tab shows a **Capability profile** dropdown (Read-only/Worker/Autonomous/Full
-      access/Lean/Custom) with help text; picking a preset hides the raw flag checkboxes; **Custom** reveals them.
+      access/Clean/Custom) with help text; picking a preset hides the raw flag checkboxes; **Custom** reveals them.
 - [ ] Saving a preset persists the right flags (Full → `adminMode`; Worker → `allowBash`; Autonomous →
-      `allowBash+autoMode`; Lean → `cleanMode`) and re-provisions `.claude/settings.json` accordingly.
+      `allowBash+autoMode`; Clean → `cleanMode`) and re-provisions `.claude/settings.json` accordingly.
 - [ ] A preset overrides a stale flag sent in the same save (preset is authoritative); Custom keeps the sent flags.
 - [ ] A pre-existing channel (no stored `profile`) shows the correct preset derived from its flags.
 - [ ] **Who can use** (Approved/Admins/Locked) is editable per channel and changes who may talk.
@@ -11679,7 +11697,7 @@ structural invariants are automated; rendered navigation and feature claims also
 - [ ] **Retired 2026-10-07:** the admins-only default. New non-DM channels default **Who can manage**
       to approved members; a channel whose stored value is `admins` (or a row with no value) still
       refuses non-admins until opted in (`test/secrets-tool.test.js`, `test/mcp-control-plane-approval.test.js`).
-- [ ] Network toggle is hidden in Read-only/Lean; visible for Worker/Autonomous/Full.
+- [ ] Network toggle is hidden in Read-only/Clean; visible for Worker/Autonomous/Full.
 - [ ] Advanced disclosure holds memory/refuse-org-tokens/work-dir/engine/model/effort; all still save.
 - [ ] Settings → **Reset all channels' access to default**: confirm dialog; resets use→org default + manage→admins,
       clears custom guest + manager lists on every channel, leaves capability/skills/tokens untouched; logs
@@ -14998,7 +15016,7 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       the developer's own token and `composio-agent` the channel's, the run environment written as
       single-quoted `export` lines a POSIX shell reproduces byte for byte (reserved names filtered
       like a turn's), an access-only credentials file whose keys are exactly token/expiry/scopes/
-      plan/tier (never `refreshToken`) and the account record merged into Claude's config; a Lean
+      plan/tier (never `refreshToken`) and the account record merged into Claude's config; a Clean
       channel prepares an empty payload; a failed login file puts the token in the environment
       and says so; a failed turn file removes the others (the wrapper needs all three); release
       keeps the files while the developer has another session, drops them on their last, and
@@ -17633,7 +17651,7 @@ Documentation-only, engine-independent: no gateway runtime or Microsoft grants c
   are distinct. Reserve private Claude and Codex Worker/Auto fixtures with separate workspaces;
   record exact channel IDs, links and current privacy/membership/settings in the private QA case
   before dispatch. Pin the intended engine and restore its prior selection afterward. Auto on,
-  Lean off, network on, container runtime. An approved member and an organization admin use
+  Clean off, network on, container runtime. An approved member and an organization admin use
   separate legitimate SSH keys and grants, with actual author IDs recorded. An operator sets up SSH and a
   disposable legacy-history/role fixture; an ordinary requester cannot complete setup alone.
   Seed harmless legacy project transcripts and preserve source hashes; close old project writers

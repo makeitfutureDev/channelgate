@@ -331,20 +331,22 @@ test("the managed block states this conversation's mode and network switch, in b
 
   const off = channelSwitchesNote({ allowBash: true });
   assert.match(off, /Mode: \*\*worker\*\*/);
+  assert.match(off, /Clean: \*\*off\*\*/);
   assert.match(off, /Network: \*\*off\*\*/, "an off switch is SAID, not implied by silence");
   assert.match(off, /NOT meant to use the internet/);
   // Honest, not a lie the first successful request would expose: the container is not cut off.
   assert.ok(off.includes(NETWORK_ADVISORY_NOTE), "the advisory caveat is the shared phrase");
   assert.match(off, /that is not permission/i);
 
-  const on = channelSwitchesNote({ autoMode: true, allowNetwork: true, engine: "claude" });
+  const on = channelSwitchesNote({ autoMode: true, cleanMode: true, allowNetwork: true, engine: "claude" });
   assert.match(on, /Mode: \*\*worker\*\*/);
   assert.match(on, /Auto: \*\*on\*\*/);
+  assert.match(on, /Clean: \*\*on\*\*/);
   assert.match(on, /Network: \*\*on\*\*/);
   assert.doesNotMatch(on, /NOT meant to use the internet/);
 
   // And it actually rides the block every channel folder receives — clean mode included, since a
-  // lean channel still has to know what it may do.
+  // clean channel still has to know what it may do.
   for (const meta of [{ allowBash: true }, { allowBash: true, cleanMode: true }]) {
     const block = gatewayInstructionsBlock(meta);
     assert.equal(splitGatewayBlock(block).found, true);
@@ -440,7 +442,7 @@ test("the managed block carries the hard rules a run must never get wrong", () =
   const owned = gatewayInstructionsBlock({ allowBash: true, cleanMode: true });
   assert.ok(Buffer.byteLength(owned, "utf8") < 4096, `managed block is ${Buffer.byteLength(owned, "utf8")} bytes — keep it under 4 KB`);
   // The budget above is measured in one representative configuration. The longest switch lines
-  // (Admin + Auto, Lean off) already push the worst case slightly past 4 KB; it must not grow.
+  // (Admin + Auto, Clean off) already push the worst case slightly past 4 KB; it must not grow.
   const keys = ["adminMode", "allowBash", "autoMode", "cleanMode", "allowNetwork", "isDM"];
   let worst = 0;
   for (let mask = 0; mask < 1 << keys.length; mask++) {

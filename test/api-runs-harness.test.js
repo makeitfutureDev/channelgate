@@ -52,6 +52,22 @@ test("harness aliases engine and preserves existing callers and per-run pinning"
   }
 });
 
+test("the Run API accepts Clean and the legacy preset with the same effect", async () => {
+  const f = await fixture();
+  const { applyRunOverrides } = await import("../src/gateway/run.js");
+  const run = (mode) => startApiRun({ message: "Review changes", channel: f.channelId, mode, driver: noEngine });
+  for (const mode of ["clean", "lean"]) {
+    const started = await run(mode);
+    assert.equal(started.ok, true, started.error);
+    const effective = applyRunOverrides({ allowBash: true, autoMode: true }, getApiJob(started.jobId).overrides);
+    assert.deepEqual([effective.cleanMode, effective.allowBash, effective.autoMode], [true, false, false]);
+  }
+  const rejected = await run("missing");
+  assert.equal(rejected.code, 400);
+  assert.match(rejected.error, /read, worker, auto, full, clean/);
+  assert.doesNotMatch(rejected.error, /\blean\b/i);
+});
+
 test("invalid or conflicting harness names are refused before reserving a job", async () => {
   const f = await fixture();
   let started = 0;

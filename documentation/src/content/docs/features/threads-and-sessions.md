@@ -28,7 +28,7 @@ Open **Settings → General** to inspect both the channel defaults and the threa
 
 Use [conversation forks](/docs/features/conversation-forks) to branch an eligible completed Claude or Codex container session into another Slack thread. The source history remains intact, while both threads still share the workspace.
 
-Use [context and compaction](/docs/features/context-and-compaction) to inspect the last turn’s context estimate or compact an eligible Claude session. [Thread Clean](/docs/features/lean-context) deliberately starts a bare context boundary and has its own session reset rules.
+Use [context and compaction](/docs/features/context-and-compaction) to inspect the last turn’s context estimate or compact an eligible Claude session. [Clean mode for a thread](/docs/features/lean-context) deliberately starts a bare context boundary and has its own session reset rules.
 
 ## Know what carries forward
 

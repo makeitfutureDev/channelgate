@@ -1191,14 +1191,14 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
               "Set with `/mode read|worker|admin` (admin):\n" +
               "• *read* — read-only; other tools ask for approval\n" +
               "• *worker* — commands and file writes inside the channel container\n" +
-              "Auto and Lean are separate options in Settings.\n" +
+              "Auto and Clean are separate options in Settings.\n" +
               "• *admin* — full tools for admins; Worker plus selected options for other members\n" +
               `_${modeNetworkGuidance(meta)}_`
           );
           return;
         }
         if (!MODES.includes(arg)) {
-          await reply("Mode must be one of: `read`, `worker`, `admin`. Set Auto and Lean in Settings.");
+          await reply("Mode must be one of: `read`, `worker`, `admin`. Set Auto and Clean in Settings.");
           return;
         }
         // `admin` (Full access, sandbox off) is org-admin-only; the safe modes honor "who can
@@ -1223,7 +1223,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         await logChannelPolicyChange({ channelId: event.channel, slug: entry.slug, actor: event.user, before: replaced, after: moded, source: "slack-command" });
         await reply(
           `✅ Mode set to *${arg}* (${modeLabel(meta)}) for this channel — applies to new turns.` +
-            (arg === "admin" ? "\nAdmins get full tools; other members get Worker with the selected Auto and Lean options. The channel container remains the boundary." : "")
+            (arg === "admin" ? "\nAdmins get full tools; other members get Worker with the selected Auto and Clean options. The channel container remains the boundary." : "")
         );
       }
       return;

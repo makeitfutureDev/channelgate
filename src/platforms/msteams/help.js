@@ -70,7 +70,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
     { id: 'settings', title: 'Settings, connections & access', sections: [
       { title: 'Make it yours', rows: [
         '`/settings` opens a private popup for this conversation. **General** manages conversation defaults, session overrides, and Read-only, Worker or Admin mode.',
-        '**Auto** approves tool requests. **Lean** omits optional skills and connectors. **Allow network** is a separate switch. Changes follow your current permissions.',
+        '**Auto** approves tool requests. **Clean** omits optional skills and connectors. **Allow network** is a separate switch. Changes follow your current permissions.',
         'Use `/model` to choose the harness: Claude Code or Codex. Where a harness has several licenses — ones an admin added, or a dedicated Codex login set in the admin UI → Channel Runtime — the same picker and `/license` choose which to run on; when a license cannot answer, the turn moves to the next one you selected. **Resume** shows the available terminal command.',
       ] },
       { title: 'Variables & connections', rows: [

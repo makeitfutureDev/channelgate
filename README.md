@@ -133,7 +133,7 @@ catalog, including edge cases and links to regression coverage.
   run subsequent admin messages directly on the gateway host as the daemon OS user. The thread is
   admin-only until `/sudo off`; other senders are rejected before work starts. This deliberately
   removes the container boundary for that thread, so use it only for trusted host operations.
-- **Read-only, Worker and Admin modes:** choose the base permission level. Auto review and Lean
+- **Read-only, Worker and Admin modes:** choose the base permission level. Auto review and Clean
   context are separate options; permission bypass requires both an admin author and Admin mode.
   Each attempt tells the assistant whether its actual launch has admin permission bypass;
   the channel's Admin label and writable container tools do not establish that permission.
@@ -182,7 +182,7 @@ catalog, including edge cases and links to regression coverage.
   usage reporting, Git publishing and optional
   GitHub synchronization support repeatable team workflows. Import from GitHub, folders or peer
   gateways, and expose the catalog through its MCP endpoint. See the [skills guide](./docs/SKILLS.md).
-- **Lean context:** start with reduced optional context and integrations when a task needs a
+- **Clean mode:** start with reduced optional context and integrations when a task needs a
   simpler workspace; the gateway's operating guide remains available.
 
 ### Files, documents, voice and video

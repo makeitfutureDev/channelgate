@@ -11,7 +11,7 @@ In the admin interface, open **Conversations**, select a conversation, and use i
 
 | Setting or tab | Purpose |
 | --- | --- |
-| Access | Read-only, Worker, or Admin mode; Auto, Lean, network, user and manager policies |
+| Access | Read-only, Worker, or Admin mode; Auto, Clean, network, user and manager policies |
 | MCP Connections | Conversation-level shared connections and token fallback preferences |
 | Cloud MCP | Additional servers or app groups selected separately for each harness |
 | Environment | Write-only variables for this conversation |

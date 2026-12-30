@@ -128,9 +128,9 @@ gateway applies them; explicitly exempt tools do not receive a human-approval re
 - Authoring, proposals, usage, sources, publishing and the organization tier: `references/skills.md`.
 
 ## Channel modes (permissions)
-The three base modes are **Read-only**, **Worker**, and **Admin**. **Auto** and **Lean** are separate
+The three base modes are **Read-only**, **Worker**, and **Admin**. **Auto** and **Clean** are separate
 options beside the mode picker in the web editor and under the Slack reply's Settings button.
-Auto approves tool requests for every authorized author. Lean runs without optional skills and
+Auto approves tool requests for every authorized author. Clean runs without optional skills and
 connectors; in Admin mode it applies to non-admins while admins keep full context. Switching
 Worker/Admin preserves these options. Choosing Read-only clears Auto; enabling Auto selects Worker.
 These channel modes do not leave the container. The separate organization-admin-only Slack
@@ -144,7 +144,7 @@ These channel modes do not leave the container. The separate organization-admin-
   this same session on the preferred model (sticky for the thread, below a person's `/model` pin),
   "delegate" means `run_agent_in_background` with the given `engine`/`model`. Off by default.
 - `set_channel_admin_mode` (admin) — for **admin authors**, every tool without prompts
-  (`--dangerously-skip-permissions`). Non-admin authors get Worker with the selected Auto/Lean options. Still inside the
+  (`--dangerously-skip-permissions`). Non-admin authors get Worker with the selected Auto/Clean options. Still inside the
   container — see "Admin access & the container" below.
 - `query_channel_database` — read the current channel's database through its prepared VPN.
   First check `get_channel_vpn_status`; the service must be connected and Network on. Operations:
@@ -273,10 +273,10 @@ identical absolute path ONLY for a current organization admin's run in an Admin/
 channel. It includes other channels' folders and memory, repositories, gateway configuration,
 logs, metadata and credential stores. Container-engine storage stays masked. This does not
 mount the whole host filesystem or provide host root access. The switch is gateway-wide and
-no MCP tool can flip it; Auto, Lean or a claimed role cannot enable the grant.
+no MCP tool can flip it; Auto, Clean or a claimed role cannot enable the grant.
 
 **Non-admin members and guests see only project mounts, including in Admin mode.** They get
-Worker with the channel's Auto/Lean options in a separate project container. It has its own
+Worker with the channel's Auto/Clean options in a separate project container. It has its own
 HOME, temporary volumes, credential artifacts and native job state, so neither the operator home
 nor admin credentials are exposed. Claude/Codex channel conversation files, the project folder
 and channel memory are shared across authorized roles; `/sudo` host history remains private. Each
@@ -450,7 +450,7 @@ thread* and a `claude`/`codex` directive write). Each dropdown saves on pick and
 next turn; an unset field shows what it inherits, and a pinned thread has a **Follow channel
 default** button. Cloud MCP is visible and editable only by current admins.
 A separate **Access** tab is visible only to admins and current channel managers. It edits mode,
-Admin/full access, Auto, Lean, network, who may use/manage the channel, and named guests/managers. Manager
+Admin/full access, Auto, Clean, network, who may use/manage the channel, and named guests/managers. Manager
 policy applies to this entire page; changing Full access still leaves run-time bypass admin-author-only.
 Every interaction re-checks agent access and channel membership. This console does not grant
 admin rights or change the permissions required by separate gateway control tools.

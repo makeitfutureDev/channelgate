@@ -9,7 +9,7 @@ Access templates provide a repeatable starting configuration. An administrator c
 
 Open **Settings → Access templates** in your instance's admin interface. Review the new-channel template and the separate direct-message templates for users and administrators.
 
-A template can include the mode's underlying flags, Auto, Lean, network access, selected MCP tools, skills, and engine/model defaults. These selections do not approve a person or bypass conversation membership and access checks.
+A template can include the mode's underlying flags, Auto, Clean, network access, selected MCP tools, skills, and engine/model defaults. These selections do not approve a person or bypass conversation membership and access checks.
 
 ## Channels and direct messages differ
 

@@ -15,7 +15,7 @@ const selects = {
   manageAccess: [["Org admins only", "admins"], ["Approved channel members", "members"], ["Named managers", "custom"]],
 };
 const labels = { mode: "Mode", access: "Who can use it here", manageAccess: "Who can manage this channel" };
-const flags = [["Auto — automatically approve tool requests", "autoMode"], ["Lean — bare model without skills or connectors", "cleanMode"], ["Network — tell the engine network use is allowed", "allowNetwork"], ["Skill model swap — a skill's preferred engine/model may take over the turn", "skillRuntimeSwap"]];
+const flags = [["Auto — automatically approve tool requests", "autoMode"], ["Clean — bare model without skills or connectors", "cleanMode"], ["Network — tell the engine network use is allowed", "allowNetwork"], ["Skill model swap — a skill's preferred engine/model may take over the turn", "skillRuntimeSwap"]];
 const userLists = [["allowedUsers", "Guest access — named users"], ["managers", "Named managers (when selected above)"]];
 
 // The catalogs the Settings page renders its rows from. Exported rather than duplicated there so
@@ -144,7 +144,7 @@ export function accessSettingsPatch(meta, form, actor) {
   // Admin mode is the posture every approval card relies on (permission prompts off for admin
   // authors), so only an organization admin may switch a channel INTO it — the same rule `/mode
   // admin` and the `set_channel_admin_mode` tool enforce. A manager may still leave it, and may
-  // change Auto/Lean in a channel that is already in Admin mode: keeping the current mode is not
+  // change Auto/Clean in a channel that is already in Admin mode: keeping the current mode is not
   // enabling it.
   const canEnableAdmin = actor.isAdminUser === true || channelMode(meta) === "admin";
   const patch = {

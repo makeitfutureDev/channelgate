@@ -38,7 +38,7 @@ test("only admins and current managers edit access: mode on Agent, policy and me
       ...view.blocks.map((block) => block.accessory).filter(Boolean),
       ...view.blocks.flatMap((block) => block.elements || []),
     ].filter((element) => String(element.action_id || "").startsWith(ACCESS_FIELD_PREFIX));
-    // Agent: the mode dropdown and the Auto/Lean/Internet checkboxes, editable only by a manager.
+    // Agent: the mode dropdown and the Auto/Clean/Internet checkboxes, editable only by a manager.
     const agent = buildChannelSettingsView({ access: meta, mode: meta, isDM: Boolean(meta.isDM) }, state, { ...options, tab: "agent" });
     assert.deepEqual(controls(agent).map((element) => element.type).sort(), expected ? ["checkboxes", "static_select"] : []);
     if (!expected && !meta.isDM) assert.match(JSON.stringify(agent), /Managers and admins change the mode/);

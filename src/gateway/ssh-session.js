@@ -443,7 +443,7 @@ async function prepareCodexSessionFiles({ target, engine, userDir, integrations,
   });
   const secretBundlePath = !clean && Object.values(bundle).some(Boolean) ? path.join(userDir, "codex-secrets.json") : "";
   if (secretBundlePath) writePrivate(secretBundlePath, JSON.stringify(bundle));
-  else rmSync(path.join(userDir, "codex-secrets.json"), { force: true }); // Lean: no stale tokens
+  else rmSync(path.join(userDir, "codex-secrets.json"), { force: true }); // Clean: no stale tokens
   const headerHelpers = [];
   const args = buildCodexArgs({
     prompt: "", sessionId: "", isNewSession: true, cwd: target.workDir || "/", dangerouslySkip: false, writable: true, clean,

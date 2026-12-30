@@ -23,7 +23,7 @@ An authorized read of a scenario is distinct from changing or running it. Workfl
 
 ## Troubleshoot missing tools
 
-Check the endpoint/key pair, the selected credential scope, server health, and current engine support. Lean suppresses these optional connections. Managed header-bearing remote servers are relayed by the daemon in containers so their real credentials do not need to appear in a per-run file.
+Check the endpoint/key pair, the selected credential scope, server health, and current engine support. Clean suppresses these optional connections. Managed header-bearing remote servers are relayed by the daemon in containers so their real credentials do not need to appear in a per-run file.
 
 This integration is optional. Configure the intended Make server explicitly.
 

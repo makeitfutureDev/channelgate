@@ -50,6 +50,15 @@ test('typed commands change settings through the shared policy and report the ou
   assert.equal(f.posts.length, 0, 'a typed change posts no card');
 });
 
+test('Clean settings accept the published command and the old spelling', async () => {
+  const f = await fixture();
+  await f.command('/settings clean on');
+  assert.equal((await getChannelMeta(f.entry.slug)).cleanMode, true);
+  await f.command('/settings lean off');
+  assert.equal((await getChannelMeta(f.entry.slug)).cleanMode, false);
+  assert.match(parseSettingsCommand('lean maybe').error, /Use `\/settings clean on\|off`/);
+});
+
 test('typed commands keep the manager check', async () => {
   const f = await fixture({ admin: false });
   await f.command('/settings network on');
@@ -65,7 +74,10 @@ test('the /settings card lists the typed commands', async () => {
   const typed = f.posts[0].card.sections.at(-1);
   assert.equal(typed.header, 'Typed commands');
   assert.deepEqual([typed.collapsible, typed.uncollapsibleWidgetsCount], [true, 1]);
-  assert.match(JSON.stringify(typed.widgets[1]), /settings auto on\|off/);
+  const instructions = JSON.stringify(typed.widgets[1]);
+  assert.match(instructions, /settings auto on\|off/);
+  assert.match(instructions, /settings clean on\|off/);
+  assert.doesNotMatch(instructions, /settings lean/);
 });
 
 test('event shape names keys and types only, never values', () => {

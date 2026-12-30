@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: the conversation's **Clean** switch uses the same name as thread Clean in settings,
+  help, and diagnostics. Google Chat accepts `/settings clean on|off`. Existing commands and
+  Run API presets using `lean` still work.
+
 - Updated: channel containers ship Claude Code 2.1.355 with native Claude Opus 5.6 support.
 
 - Added: Claude Sonnet 5.6 is selectable in ChannelGate's Claude model pickers, with Anthropic's

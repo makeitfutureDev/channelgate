@@ -25,6 +25,6 @@ Check which calendar accounts are already connected for my identity. Use my work
 
 Discovery should use Composio's read-only search-tool inventory before a connection-management action. A new authorization flow is a state change and requires a request to connect the service. Matching service owners do not authorize substituting user and agent identities.
 
-Lean suppresses optional Composio injection. Engine adapters must support the supplied MCP definition, and managed sessions remain authorized by the run capability. SDK provisioning does not override provider scopes, conversation permissions, or the intended identity for sends and writes.
+Clean suppresses optional Composio injection. Engine adapters must support the supplied MCP definition, and managed sessions remain authorized by the run capability. SDK provisioning does not override provider scopes, conversation permissions, or the intended identity for sends and writes.
 
 Related: [accounts](/docs/features/connected-accounts), [connections configuration](/docs/configuration/connections), [licensing](/docs/features/licensing), and [account controls](/docs/controls/accounts-and-secrets).

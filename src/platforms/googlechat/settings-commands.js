@@ -9,7 +9,7 @@ const ACCESS = {
   access: { field: 'access', values: ['approved', 'admins', 'none'] },
   managers: { field: 'manageAccess', values: ['admins', 'members', 'custom'] },
   auto: { field: 'autoMode', values: ['on', 'off'] },
-  lean: { field: 'cleanMode', values: ['on', 'off'] },
+  clean: { field: 'cleanMode', values: ['on', 'off'] },
   network: { field: 'allowNetwork', values: ['on', 'off'] },
   skillswap: { field: 'skillRuntimeSwap', values: ['on', 'off'] },
 };
@@ -19,7 +19,7 @@ const RUNTIME = { harness: 'engine', engine: 'engine', model: 'model', effort: '
 
 export const GOOGLE_CHAT_SETTINGS_COMMANDS = [
   '`/settings mode read|worker|admin`',
-  '`/settings auto on|off` · `/settings lean on|off` · `/settings network on|off` · `/settings skillswap on|off`',
+  '`/settings auto on|off` · `/settings clean on|off` · `/settings network on|off` · `/settings skillswap on|off`',
   '`/settings access approved|admins|none` · `/settings managers admins|members|custom`',
   '`/settings vpn on|off`',
   '`/settings [thread|channel] harness|model|effort <value|default>` (thread is the default)',
@@ -32,7 +32,8 @@ export function parseSettingsCommand(text) {
   const words = String(text || '').trim().split(/\s+/).filter(Boolean);
   const usage = message => ({ error: `${message}\n\n${GOOGLE_CHAT_SETTINGS_USAGE}` });
   if (!words.length || /^(help|\?)$/i.test(words[0])) return usage('Typed settings commands:');
-  const key = words[0].toLowerCase();
+  const option = words[0].toLowerCase();
+  const key = option === 'lean' ? 'clean' : option;
   if (ACCESS[key]) {
     const value = String(words[1] || '').toLowerCase();
     if (words.length !== 2 || !ACCESS[key].values.includes(value)) return usage(`Use \`/settings ${key} ${ACCESS[key].values.join('|')}\`.`);

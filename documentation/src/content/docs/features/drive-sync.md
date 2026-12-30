@@ -32,7 +32,7 @@ Any admitted user can request an on-demand pass for the already linked current c
 
 Agent instructions, skills, MCP configuration, memory, secrets, key files, Git metadata, worktrees, dependency trees, and symlinks are excluded in both directions. Add more workspace-specific exclusions through a root `.driveignore` file.
 
-A temporary sync container sees only the approved workspace and its required protected sync state. Broad roots, another channel's workspace, the operator home, and Lean-mode workspaces are refused. Editing a Drive document cannot plant managed instructions through this path.
+A temporary sync container sees only the approved workspace and its required protected sync state. Broad roots, another channel's workspace, the operator home, and Clean-mode workspaces are refused. Editing a Drive document cannot plant managed instructions through this path.
 
 Inspect the last-pass result: a working connection test does not prove every sync completed. Changes to the local root, Drive link, or filters trigger a fresh reconciliation. Keep independent backups for data that must survive accidental deletions.
 
