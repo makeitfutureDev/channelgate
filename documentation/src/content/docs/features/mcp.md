@@ -29,7 +29,7 @@ The Qwen licenses share Claude's Cloud MCP selections because they run the same 
 
 ## Troubleshoot a missing tool
 
-Check the effective engine, conversation grant, saved credential, and server health. Read/search discovery should establish what the selected identity actually has connected before creating a new authorization flow. Lean deliberately suppresses optional connections, so check it before concluding an integration is disconnected.
+Check the effective engine, conversation grant, saved credential, and server health. Read/search discovery should establish what the selected identity actually has connected before creating a new authorization flow. Clean deliberately suppresses optional connections, so check it before concluding an integration is disconnected.
 
 The ordinary container's outbound requests follow network policy; header-bearing managed remote connections can be relayed by the daemon without placing their credentials in the container. This is not a grant to unrelated host tools.
 

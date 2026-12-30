@@ -32,4 +32,4 @@ For eligible credentials, the egress proxy gives the container a placeholder and
 
 Personal protected placeholders pause when another person's work is live in the same conversation. Secret removal or revocation takes effect at the proxy. Known values are redacted from replies and job output, but a usable credential still carries its provider permissions: grant the minimum needed at that service.
 
-Lean suppresses optional environment-secret injection in ordinary runs. Related: [environment variables](/docs/configuration/environment-variables), [network policy](/docs/configuration/network-policy), and [engine authentication](/docs/configuration/engine-authentication).
+Clean suppresses optional environment-secret injection in ordinary runs. Related: [environment variables](/docs/configuration/environment-variables), [network policy](/docs/configuration/network-policy), and [engine authentication](/docs/configuration/engine-authentication).

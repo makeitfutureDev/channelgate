@@ -19,7 +19,7 @@ Administrators configure **Settings → Access & security → Container runtime*
 | --- | --- |
 | Legacy open network (no egress proxy) | Off; normal containers have no direct network and use the gateway proxy |
 | Withhold readable variables | On for new installs; unruled readable variables are withheld in proxy mode |
-| Conversation Allow network | Independent of Read-only, Worker, Admin, Auto, and Lean |
+| Conversation Allow network | Independent of Read-only, Worker, Admin, Auto, and Clean |
 | Secret Used on hosts | Limits where protected credentials are swapped; does not itself enable network access |
 
 The proxy refuses private, loopback, and cloud-metadata destinations. Raw-socket access such as SSH or database protocols requires operator-declared destinations. Public network access does not mean unrestricted access to private infrastructure.

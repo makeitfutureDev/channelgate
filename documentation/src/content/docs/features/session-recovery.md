@@ -25,7 +25,7 @@ A session created inside a container is stored in that container's engine home. 
 
 Send `/resume <command or session id>` in the destination thread. Adoption checks the engine and the session's working directory. The eligible session must belong to this conversation's workspace. Stop a running turn before replacing its session.
 
-A Lean thread cannot adopt an ordinary session with tools and connector context that its own runtime excludes. The gateway asks you to turn off the thread's clean selection first when that is required.
+A Clean thread cannot adopt an ordinary session with tools and connector context that its own runtime excludes. The gateway asks you to turn off the thread's clean selection first when that is required.
 
 ## Understand automatic recovery
 

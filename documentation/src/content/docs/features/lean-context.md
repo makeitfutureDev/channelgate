@@ -1,17 +1,17 @@
 ---
-title: Lean mode and thread Clean
+title: Clean mode for conversations and threads
 description: Run with a reduced prompt by omitting optional connectors, skills, and injected context.
 ---
 
-Lean is a conversation option independent of Read-only, Worker, Admin, Auto, and network access. It reduces injected context for tasks that do not need the normal integrations or optional skills. The thread command `/clean`, also an organization admin's, applies a related choice to one thread.
+Clean is a conversation option independent of Read-only, Worker, Admin, Auto, and network access. It reduces injected context for tasks that do not need the normal integrations or optional skills. The thread command `/clean`, also an organization admin's, applies a related choice to one thread.
 
-## Enable Lean for a conversation
+## Enable Clean for a conversation
 
-An organization admin changes **Lean** in the conversation's settings, the admin dashboard or by typing `/lean channel`; this includes a person's own direct message. In an Admin conversation, Lean applies to ordinary authors; an administrator's foreground turn retains the full context under the gateway's admin exception. Inspect the resolved runtime note for the current attempt rather than assuming a saved switch always produces the same payload.
+An organization admin changes **Clean** in the conversation's settings, the admin dashboard or by typing `/clean-mode channel`; this includes a person's own direct message. In an Admin conversation, Clean applies to ordinary authors; an administrator's foreground turn retains the full context under the gateway's admin exception. Inspect the resolved runtime note for the current attempt rather than assuming a saved switch always produces the same payload.
 
-An effective Clean turn omits injected MCP servers, including gateway control and optional connected apps, optional granted skills, per-author token injection, and injected memory context. The mandatory operating guide and engine baseline capabilities can remain.
+An effective Clean turn omits injected MCP servers, skills, credentials, the gateway operating guide, and injected memory context. The engine receives the request in its clean workspace.
 
-Missing tools in this mode are deliberate omissions. Turning Lean off restores normal selection on a later turn; it does not establish that every possible account is configured.
+Missing tools in this mode are deliberate omissions. Turning Clean off restores normal selection on a later turn; it does not establish that every possible account is configured.
 
 ## Make one thread Clean
 
@@ -31,6 +31,6 @@ Thread Clean also removes gateway provenance and Slack thread-context replay. Mo
 
 ## Keep the permissions distinction clear
 
-Lean changes the supplied context; it does not grant writes, disable network policy, or create direct-host access. Network-off still permits only the configured engine and selected connector routes admitted by the gateway policy. A reduced-context agent cannot call an omitted control MCP tool just because the chat console still has daemon-side controls.
+Clean changes the supplied context; it does not grant writes, disable network policy, or create direct-host access. Network-off still permits only the configured engine and selected connector routes admitted by the gateway policy. A reduced-context agent cannot call an omitted control MCP tool just because the chat console still has daemon-side controls.
 
 Related: [modes and permissions](/docs/features/permissions), [context and compaction](/docs/features/context-and-compaction), and [MCP configuration](/docs/configuration/mcp-servers).

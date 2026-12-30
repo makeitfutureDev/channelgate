@@ -27,4 +27,4 @@ A staged package has no active revision until approved. A removed or excluded pa
 
 Ask “Which skills are active here?” to call `skill_grants` (action `show`). It distinguishes organization grants, the conversation's own grants, its template, channel-section skills, your personal grants, and dependencies. It also reports missing or staged items and estimated context cost.
 
-Lean suppresses optional skills. Related: [grants](/docs/features/skill-grants), [governance](/docs/features/skill-governance), and [skill controls](/docs/controls/skills).
+Clean suppresses optional skills. Related: [grants](/docs/features/skill-grants), [governance](/docs/features/skill-governance), and [skill controls](/docs/controls/skills).

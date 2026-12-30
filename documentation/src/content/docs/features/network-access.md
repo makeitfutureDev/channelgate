@@ -3,7 +3,7 @@ title: Network access
 description: Control public internet access and understand proxy enforcement, connector exceptions, and raw hosts.
 ---
 
-The conversation's **Network** switch controls outbound access during normal container runs. It is independent of Read-only, Worker, Admin, Auto, and Lean. Turning on file writes does not automatically authorize internet access.
+The conversation's **Network** switch controls outbound access during normal container runs. It is independent of Read-only, Worker, Admin, Auto, and Clean. Turning on file writes does not automatically authorize internet access.
 
 ## Enable the access you need
 
