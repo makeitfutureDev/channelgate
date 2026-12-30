@@ -33,4 +33,4 @@ The explicit `/compact` control is unsupported for Codex. Its own session behavi
 
 `/clear` stops work in the thread and drops its session so the next request begins fresh. It also clears associated pending questions and native loops; project files and persistent memory remain.
 
-For an intentionally bare task, use [Lean and thread Clean](/docs/features/lean-context). Toggling thread Clean changes the context boundary and resets the incompatible existing session. For an alternative that should retain eligible history, use [a conversation fork](/docs/features/conversation-forks).
+For an intentionally bare task, use [Clean mode](/docs/features/lean-context). Toggling thread Clean changes the context boundary and resets the incompatible existing session. For an alternative that should retain eligible history, use [a conversation fork](/docs/features/conversation-forks).

@@ -36,7 +36,7 @@ Organization and channel skills are synchronized into the project. Personal gran
 
 Catalog revisions preserve the exact package files and support history and rollback. External source ownership can require a proposal or companion skill instead of an in-place edit. Heavy profiles receive a warning above the default 6,000-token soft context threshold; this is a warning, not a permission or storage limit.
 
-Lean removes optional skill grants. Related: [skill sources](/docs/configuration/skill-sources), [plugins](/docs/features/plugins), and the [complete skills reference](/docs/skills).
+Clean removes optional skill grants. Related: [skill sources](/docs/configuration/skill-sources), [plugins](/docs/features/plugins), and the [complete skills reference](/docs/skills).
 
 ## Find an existing specialist agent
 

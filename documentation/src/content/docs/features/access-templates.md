@@ -9,7 +9,7 @@ Access templates provide a repeatable starting configuration. An administrator c
 
 Open **Conversations → Templates** and choose **New channel template**, **User DM template**, or **Admin DM template**. Each template has its own **Save changes** button.
 
-A template can include the mode's underlying flags, Auto, Lean, network access, selected MCP tools, skills, and engine/model defaults. These selections do not approve a person or bypass conversation membership and access checks.
+A template can include the mode's underlying flags, Auto, Clean, network access, selected MCP tools, skills, and engine/model defaults. These selections do not approve a person or bypass conversation membership and access checks.
 
 ## Channels and direct messages differ
 

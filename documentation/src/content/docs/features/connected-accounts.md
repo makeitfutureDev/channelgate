@@ -31,7 +31,7 @@ Credential forms show configured or masked state and do not prefill saved secret
 
 ## Know the provisioning modes
 
-Standard MCP mode is available without Enterprise entitlement. Enterprise Composio SDK mode is Beta and can provision separate user/channel identities and reusable thread sessions. Lean suppresses optional connectors in ordinary runs.
+Standard MCP mode is available without Enterprise entitlement. Enterprise Composio SDK mode is Beta and can provision separate user/channel identities and reusable thread sessions. Clean suppresses optional connectors in ordinary runs.
 
 Related: [connection settings](/docs/configuration/connections), [MCP](/docs/features/mcp), [secrets](/docs/features/secrets), and [privacy](/docs/privacy).
 

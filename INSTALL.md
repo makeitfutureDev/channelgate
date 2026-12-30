@@ -310,7 +310,7 @@ In the admin UI:
   (named members are admins and approved users the channel admits whatever the setting; on Slack,
   approved people in a channel open to approved members are added to them when they join). Set
   MCPs, skills, working folder, mode, or a channel-wide Composio token as needed. A shared
-  channel's mode, Auto, Lean and network switch are an organization admin's; anyone who may talk
+  channel's mode, Auto, Clean and network switch are an organization admin's; anyone who may talk
   there can change its harness, license, model and effort. The full rules are in
   [the operations runbook](./docs/OPERATIONS.md#who-may-change-a-conversations-settings).
 

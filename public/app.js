@@ -266,7 +266,7 @@ const CONVERSATION_EDITOR_COPY = {
   manageHelp: {
     admins: "Only gateway admins can edit the Slack Access page. Other authorized users can edit the ordinary Settings tabs. (Default.)",
     custom: "Only named channel managers and organization admins can edit Slack Access settings. Edit the named manager list in the channel’s Slack Access settings.",
-    members: "Any approved channel member can edit Slack Access settings: Read-only/Worker/Admin mode, Auto, Lean, network, access policy and named users/managers. Permission bypass still requires an admin author. Work-dir stays admin-only.",
+    members: "Any approved channel member can edit Slack Access settings: Read-only/Worker/Admin mode, Auto, Clean, network, access policy and named users/managers. Permission bypass still requires an admin author. Work-dir stays admin-only.",
   },
   environmentNote: "Write-only: a stored value is never shown again, here or in Slack. To replace one, set it again.",
   instructionsHint: "persistent, never overwritten by the gateway; you can also ask the agent in Slack to add a rule.",

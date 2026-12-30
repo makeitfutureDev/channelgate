@@ -58,7 +58,7 @@ of the authenticated admin UI; they do not create a separate end-user web login.
 
 ## Save effects and limitations
 
-Connections are assembled for each run, so saved token and selection changes apply to subsequent messages without restarting the daemon. Lean mode can suppress optional connectors. A server's appearance in a picker does not prove its login works; test the actual intended identity.
+Connections are assembled for each run, so saved token and selection changes apply to subsequent messages without restarting the daemon. Clean mode can suppress optional connectors. A server's appearance in a picker does not prove its login works; test the actual intended identity.
 
 Only deployment admins change organization defaults. Personal account settings do not grant access to other users' personal connections.
 

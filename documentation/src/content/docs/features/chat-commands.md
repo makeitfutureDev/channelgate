@@ -32,7 +32,7 @@ A message such as “What is the status?” asks the agent about its work instea
 
 ## Settings commands
 
-Each conversation setting the Settings screen shows can also be read or changed by typing its command: `/mode`, `/auto`, `/lean channel`, `/network`, `/vpn [on|off]`, `/workdir`, `/folders`, `/drive`, `/agent-description`, `/agent-examples` and `/agent-hidden`. Bare, a command shows the current value and who may change it; with a value it changes the setting through the same authority checks and audit as the Settings screen, on Slack, Microsoft Teams and Google Chat alike. The agent changes the same settings with [`change_setting`](/docs/controls/conversation-settings).
+Each conversation setting the Settings screen shows can also be read or changed by typing its command: `/mode`, `/auto`, `/clean-mode channel`, `/network`, `/vpn [on|off]`, `/workdir`, `/folders`, `/drive`, `/agent-description`, `/agent-examples` and `/agent-hidden`. Bare, a command shows the current value and who may change it; with a value it changes the setting through the same authority checks and audit as the Settings screen, on Slack, Microsoft Teams and Google Chat alike. The agent changes the same settings with [`change_setting`](/docs/controls/conversation-settings).
 
 ## Use the correct scope
 
