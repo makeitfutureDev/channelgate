@@ -1,5 +1,17 @@
 # ChannelGate — Test Plan
 
+<!-- testplan-archive-note -->
+> **Archived 2026-12-06:** by owner decision, 1,033 open items that predate 0.7.1 moved to
+> [`TEST-PLAN-ARCHIVE.md`](TEST-PLAN-ARCHIVE.md) under the same headings. The rule:
+> an item is old when it is an open `- [ ]` item, with every nested line, in a unit (a `##` or
+> `###` section) whose heading carries no `0.7.1` or `0.7.3` and that is dated 2026-11-24 or
+> earlier or undated (a `###` also counts its `##` section's release, and that section's date
+> when it has none), and that lies in the legacy region: from the first `##` section dated
+> 2026-11-24 or earlier to the end of `TEST-PLAN.md` (the undated sections above it stay).
+> Nothing was executed or passed by the move. To revive an archived item, move it back here
+> with a QA registry case. A new section's heading carries its date or release.
+
+
 ## Clean naming across settings and chat (2026-12-30)
 
 - [ ] `CLEAN-NAMING-01` (Claude and Codex). Use a disposable private channel on each
@@ -17,18 +29,6 @@
 - [x] Automated: the command registry and chat intake regressions cover the canonical
   command and legacy alias, and the settings, mode label and managed instruction tests
   cover Clean readback and the saved flag.
-
-<!-- testplan-archive-note -->
-> **Archived 2026-12-06:** by owner decision, 1,033 open items that predate 0.7.1 moved to
-> [`TEST-PLAN-ARCHIVE.md`](TEST-PLAN-ARCHIVE.md) under the same headings. The rule:
-> an item is old when it is an open `- [ ]` item, with every nested line, in a unit (a `##` or
-> `###` section) whose heading carries no `0.7.1` or `0.7.3` and that is dated 2026-11-24 or
-> earlier or undated (a `###` also counts its `##` section's release, and that section's date
-> when it has none), and that lies in the legacy region: from the first `##` section dated
-> 2026-11-24 or earlier to the end of `TEST-PLAN.md` (the undated sections above it stay).
-> Nothing was executed or passed by the move. To revive an archived item, move it back here
-> with a QA registry case. A new section's heading carries its date or release.
-
 
 ## Reply footer for an unknown model (0.7.3, 2026-12-29)
 
