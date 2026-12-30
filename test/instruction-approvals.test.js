@@ -260,7 +260,7 @@ test("the approved canonical AGENTS sibling is preserved and a changed link targ
 });
 
 // A default work folder's CLAUDE.md is [gateway-managed block] + [the channel's own section]. The
-// gateway regenerates the block on its own (a mode/Auto/Lean/network switch, an update that
+// gateway regenerates the block on its own (a mode/Auto/Clean/network switch, an update that
 // rewords a hard rule, the admin's global instructions), so a durable card must be bound to the
 // section a person reviewed — the channel's own — and not to the gateway's block (QA campaign
 // qa073, SLACK-APPROVAL-CARD-04: a card posted before the 0.7.3 restart was refused after it).

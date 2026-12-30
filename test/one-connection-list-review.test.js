@@ -5,7 +5,7 @@
 // - every write that folds a record in the retired two-list shape names both old lists in an audit
 //   row, not only an audited settings save;
 // - the session's /status resolves the list the way a turn does (the thread's additions and the
-//   asking person's own grants count), and says nothing in Lean mode;
+//   asking person's own grants count), and says nothing in Clean mode;
 // - a thread is never told about them (owner decision 2026-12-09): its own turn, a takeover and a
 //   pinned-harness thread post nothing;
 // - selecting a stored entry again through the gateway tool adds the descriptor it lacked;
@@ -180,7 +180,7 @@ test("the session's /status counts the thread's additions and the asking person'
   assert.ok(line.includes(CLAUDE_UNAVAILABLE.app));
   // Without a session or a person (Slack's channel-level /status): the channel and organization only.
   assert.equal(await availability.conversationConnectionsLine(meta, "claude", { organization: {} }), "");
-  // Lean mode opens no connection, so /status names none — for the conversation and for one thread.
+  // Clean mode opens no connection, so /status names none — for the conversation and for one thread.
   assert.equal(await availability.conversationConnectionsLine({ ...meta, allowedMcps: [codexGithub], cleanMode: true }, "claude", { organization: {} }), "");
   assert.equal(await availability.conversationConnectionsLine(meta, "claude", { ...deps, loadThreadLean: async () => true }), "");
   // A thread whose own settings cannot be read still answers for the conversation's selections.
@@ -241,7 +241,7 @@ test("custom MCP connections reach both harnesses whatever the one list holds, a
       assert.ok(!keysOf(runtime.unavailableConnections).some((key) => key.includes("custom")), `${engine}: never in the availability report`);
     }
     const lean = await buildEngineMcpRuntime({ ...identity, engine, clean: true, allowedMcps: [codexGithub], customMcps });
-    assert.deepEqual(JSON.parse(lean.mcpConfigJson), { mcpServers: {} }, `${engine}: Lean injects none`);
+    assert.deepEqual(JSON.parse(lean.mcpConfigJson), { mcpServers: {} }, `${engine}: Clean injects none`);
   }
 });
 

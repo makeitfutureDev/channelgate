@@ -177,7 +177,7 @@ if (VPN_CHILD) {
 }
 
 for (const platform of PLATFORMS) {
-  test(`${platform}: a person's own direct message offers no Admin mode, no network and no Lean change`, async () => {
+  test(`${platform}: a person's own direct message offers no Admin mode, no network and no Clean change`, async () => {
     testLicenseEnv();
     const c = await conversation(platform, { dm: true, meta: PROFILE_FLAGS.worker });
     const { controls, text } = await card(await c.context());
@@ -185,7 +185,7 @@ for (const platform of PLATFORMS) {
     assert.ok(controls.autoMode, "the owner switches Auto in their own direct message");
     for (const field of ["allowNetwork", "cleanMode", "approvedEngines"]) assert.equal(controls[field], undefined, field);
     // What the owner may not change is one line with its value and the layer's reason.
-    assert.match(text, /Lean: Off — Only organization admins can change that\./);
+    assert.match(text, /Clean: Off — Only organization admins can change that\./);
     assert.match(text, /Allow network: Off — Only organization admins can change that\./);
     assert.match(text, /Approved harnesses \(Enterprise\): All harnesses — Only organization admins can change that\./);
     const accepted = await applyEveryOffer(c);

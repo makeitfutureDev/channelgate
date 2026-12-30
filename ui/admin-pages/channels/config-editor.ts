@@ -1,4 +1,4 @@
-// The editor a conversation template and a custom direct message share: mode, Auto and Lean,
+// The editor a conversation template and a custom direct message share: mode, Auto and Clean,
 // network, Cloud MCP, skill template and skills, harness, model and effort. A port of
 // buildConfigEditor in the legacy public/app.js. A custom direct message also stores a license pool.
 import { h } from "../../kit/dom.ts";
@@ -46,7 +46,7 @@ export function buildConfigEditor(context: EditorContext, cfg: ConversationMeta 
       h("div", null, h("p", { class: "fldlab" }, "Mode"), h("div", { class: "cap-cards cfg-capcards" }, caps)),
       h("div", { class: "mode-options" }, h("p", { class: "fldlab" }, "Special modes"),
         toggleRow(auto, "Auto", "Approve tool requests automatically. Enables Worker in Read-only mode."),
-        toggleRow(clean, "Lean", "Bare model without skills or connectors. In Admin mode, applies to non-admins."))),
+        toggleRow(clean, "Clean", "Bare model without skills or connectors. In Admin mode, applies to non-admins."))),
     profile, admin, bash,
     toggleRow(network, "Network egress", "Allow outbound network requests.", "cfg-network-wrap"),
     h("p", { class: "fldlab cfg-section" }, "Tools"),

@@ -11,7 +11,7 @@
 // (AdminPostureSave.channelPatch), on the record that write replaces.
 //
 // What the layer decides here, as on every other door:
-//   - the mode, Auto and Lean are written by the one mode function (posture.ts posturePatch over
+//   - the mode, Auto and Clean are written by the one mode function (posture.ts posturePatch over
 //     modes.js modeSettingsPatch), so the stored flags are always a coherent set: Read-only clears
 //     Auto, Auto in Read-only selects Worker, a mode asked for by name settles its own flags;
 //   - the network switch and skill model swap are plain switches beside it;
@@ -51,7 +51,7 @@ export function adminPostureChanges(body: Body, record: Meta | null | undefined)
   const profile = typeof body.profile === "string" ? body.profile : "";
   const preset = !BASE[profile] && PRESETS[profile] ? PRESETS[profile] : null;
   let auto = flag(body.autoMode) ? body.autoMode : undefined;
-  let lean = flag(body.cleanMode) ? body.cleanMode : undefined;
+  let clean = flag(body.cleanMode) ? body.cleanMode : undefined;
   let mode = "";
   if (BASE[profile]) mode = profile;
   else if (preset) {
@@ -59,7 +59,7 @@ export function adminPostureChanges(body: Body, record: Meta | null | undefined)
     // were overridden by it before, and still are.
     mode = modeOf(preset);
     auto = Boolean(preset.autoMode);
-    lean = Boolean(preset.cleanMode);
+    clean = Boolean(preset.cleanMode);
   } else if (flag(body.adminMode) || flag(body.allowBash)) {
     // Flags without a mode name: the mode they make, as a turn reads them.
     mode = modeOf({
@@ -71,7 +71,7 @@ export function adminPostureChanges(body: Body, record: Meta | null | undefined)
   const changes: SettingChange[] = [];
   if (mode) changes.push({ key: POSTURE_MODE, value: mode });
   if (auto !== undefined) changes.push({ key: POSTURE_AUTO, value: auto });
-  if (lean !== undefined) changes.push({ key: POSTURE_LEAN, value: lean });
+  if (clean !== undefined) changes.push({ key: POSTURE_LEAN, value: clean });
   if (flag(body.allowNetwork)) changes.push({ key: POSTURE_NETWORK, value: body.allowNetwork });
   if (flag(body.skillRuntimeSwap)) changes.push({ key: POSTURE_SKILL_SWAP, value: body.skillRuntimeSwap });
   // The stored shape is checked first, in the words the editor has always shown (400).

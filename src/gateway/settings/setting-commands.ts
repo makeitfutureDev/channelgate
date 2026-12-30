@@ -1,5 +1,5 @@
 // The typed commands the settings definitions declare (`command` on a definition), generated once
-// for every chat system: `/mode`, `/auto`, `/lean` and `/network` (./posture.ts), `/workdir`,
+// for every chat system: `/mode`, `/auto`, `/clean-mode` and `/network` (./posture.ts), `/workdir`,
 // `/folders` and `/drive` (./workspace.ts), `/agent-description`, `/agent-examples` and
 // `/agent-hidden` (./directory.ts), and `/vpn` (./vpn.ts). Grammar:
 //
@@ -10,8 +10,7 @@
 // who may (./posture.ts), writes the audited record and words a refusal. `channel` may be typed
 // for symmetry with /model and /effort: these settings belong to the whole conversation anyway.
 // A definition may reserve the bare form for a narrower scope this build does not offer yet
-// (`needsScopeWord`: `/lean on` is meant for one thread): that form is refused in words, and only
-// `/lean channel on|off` changes the conversation.
+// (`needsScopeWord`): the conversation changes only when the person supplies `channel`.
 // `default` is refused in words: these settings have no level above the conversation to follow.
 // The value is kept as typed, apart from the surrounding blanks and the scope word: a path or a
 // description may hold two spaces in a row, a list of folders one entry per line. A definition

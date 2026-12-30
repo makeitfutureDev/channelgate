@@ -4,7 +4,7 @@
 // harness or license that takes the turn over. They were two hand-copied object literals, and a
 // fact added to one and not the other only showed when a turn failed over. This test drives the
 // REAL orchestrator against the stub CLIs for a matrix of turns (both directions between Claude
-// and Codex, container and host, a pooled second license, Lean on and off, warm and cold), records
+// and Codex, container and host, a pooled second license, Clean on and off, warm and cold), records
 // the exact object each attempt passed to its adapter, and compares its shape with a recorded one.
 // The recording was made BEFORE the two literals became one builder, so a difference here is a
 // behaviour change of that builder, and the differences the two attempts keep on purpose are
@@ -131,14 +131,14 @@ type Scenario = {
 const SCENARIOS: Scenario[] = [
   { name: "codex to claude, container", from: "codex", to: "claude", preferCold: true },
   { name: "claude to codex, container, warm keep-alive", from: "claude", to: "codex", keepAlive: "600", preferCold: true },
-  { name: "codex to claude, container, Lean", from: "codex", to: "claude", lean: true, preferCold: true },
-  { name: "claude to codex, container, Lean, not asked to start cold", from: "claude", to: "codex", lean: true },
+  { name: "codex to claude, container, Clean", from: "codex", to: "claude", lean: true, preferCold: true },
+  { name: "claude to codex, container, Clean, not asked to start cold", from: "claude", to: "codex", lean: true },
   { name: "codex to a pooled second license, container", from: "codex", to: "pool", preferCold: true },
-  { name: "codex to a pooled second license, container, Lean", from: "codex", to: "pool", lean: true, preferCold: true },
+  { name: "codex to a pooled second license, container, Clean", from: "codex", to: "pool", lean: true, preferCold: true },
   { name: "claude to codex, host", from: "claude", to: "codex", host: true, preferCold: true },
-  { name: "codex to claude, host, Lean", from: "codex", to: "claude", host: true, lean: true, preferCold: true },
+  { name: "codex to claude, host, Clean", from: "codex", to: "claude", host: true, lean: true, preferCold: true },
   { name: "claude answers, container", from: "claude", to: "claude", answers: true, preferCold: true },
-  { name: "codex answers, host, Lean", from: "codex", to: "codex", answers: true, host: true, lean: true },
+  { name: "codex answers, host, Clean", from: "codex", to: "codex", answers: true, host: true, lean: true },
 ];
 
 async function attempts(scenario: Scenario, index: number) {

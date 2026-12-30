@@ -83,7 +83,7 @@ export function startRun(url: string, threads: RunThreads | null): Child {
         ", or ", code("agy"), " (Antigravity, Beta), or a license ID. Must be enabled, configured and approved for this conversation."]],
       [code("engine"), "string", ["Supported alias of ", code("harness"), ". If both are supplied, they must name the same harness."]],
       [[code("model"), " / ", code("effort")], "string", "Per-run model / reasoning-effort override."],
-      [code("mode"), "string", ["Capability profile: ", code("read"), ", ", code("worker"), ", ", code("auto"), ", ", code("full"), ", ", code("lean"), " (aliases ", code("bash"), "→worker, ", code("admin"), "→full)."]],
+      [code("mode"), "string", ["Capability profile: ", code("read"), ", ", code("worker"), ", ", code("auto"), ", ", code("full"), ", ", code("clean"), " (aliases ", code("bash"), "→worker, ", code("admin"), "→full)."]],
       [code("idempotencyKey"), "string", `Any unique-per-request string. A repeat POST with the same key within 15${NBSP}min returns the original job instead of starting a second run. A key is matched only against runs started by a token of the same conversation (the organization-wide key has one key space of its own).`],
     ]),
     desc(code("codex-channel"), " selects ", strong("Codex (channel account)"), " and requires Enterprise plus a Codex account connected to the target conversation. It keeps a separate session from the gateway's ",

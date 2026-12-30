@@ -106,7 +106,7 @@ const controllers = new Map();
 // own claim of the result (claimFinish): whichever comes first wins.
 const liveHandles = new Map();
 
-// `mode` accepts a capability profile (read/worker/auto/full/lean) or the friendly mode aliases.
+// `mode` accepts a capability profile (read/worker/auto/full/clean) or the friendly mode aliases.
 const MODE_ALIASES = { bash: "worker", admin: "full", autonomous: "auto", clean: "lean" };
 function normalizeMode(mode) {
   const m = String(mode || "").trim().toLowerCase();
@@ -673,7 +673,7 @@ async function startApiRunUnchecked(input) {
   const engineOv = harnessOv || legacyEngineOv;
   if (engineOv && !ENGINES.includes(engineOv)) return { ok: false, code: 400, error: `harness (or engine) must be one of: ${ENGINES.join(", ")}` };
   const modeOv = mode ? normalizeMode(mode) : "";
-  if (modeOv === "invalid") return { ok: false, code: 400, error: "mode must be one of: read, worker, auto, full, lean (aliases: bash→worker, admin→full)" };
+  if (modeOv === "invalid") return { ok: false, code: 400, error: "mode must be one of: read, worker, auto, full, clean (aliases: bash→worker, admin→full, lean→clean)" };
   // `licenses`: the more licenses of the named harness this one run may move to when the named
   // license fails — "any", or a list of license ids. It rides with the harness override only.
   let poolOv = "";
@@ -1225,7 +1225,7 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
     }
 
     // The same post-reply memory review a Slack message gets (fire-and-forget; it rate-limits
-    // itself and skips Lean). The reviewer acts as the API principal — it only ever saves memory.
+    // itself and skips Clean). The reviewer acts as the API principal — it only ever saves memory.
     if (!result.licenseRefused) {
       const stored = await getChannelMeta(job.slug).catch(() => null);
       queueMemoryReview({

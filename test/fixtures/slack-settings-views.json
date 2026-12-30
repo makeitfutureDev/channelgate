@@ -510,7 +510,7 @@
        {
         "text": {
          "type": "plain_text",
-         "text": "Lean",
+         "text": "Clean",
          "emoji": true
         },
         "value": "cleanMode"
@@ -1054,7 +1054,7 @@
     "elements": [
      {
       "type": "mrkdwn",
-      "text": "*Mode* · Worker · *Auto-approve* · on · 🔒 Only organization admins change a shared conversation's mode, Auto and Lean."
+      "text": "*Mode* · Worker · *Auto-approve* · on · 🔒 Only organization admins change a shared conversation's mode, Auto and Clean."
      }
     ]
    },
@@ -1063,7 +1063,7 @@
     "elements": [
      {
       "type": "mrkdwn",
-      "text": "*Lean* · off · *Internet* · off · 🔒 Only organization admins can change that."
+      "text": "*Clean* · off · *Internet* · off · 🔒 Only organization admins can change that."
      }
     ]
    },
@@ -1581,7 +1581,7 @@
     "elements": [
      {
       "type": "mrkdwn",
-      "text": "*Lean* · off · *Internet* · off · 🔒 Only organization admins can change that."
+      "text": "*Clean* · off · *Internet* · off · 🔒 Only organization admins can change that."
      }
     ]
    },
@@ -6181,7 +6181,7 @@
     "elements": [
      {
       "type": "mrkdwn",
-      "text": "*Mode* · Worker · *Auto-approve* · on · 🔒 Only organization admins change a shared conversation's mode, Auto and Lean."
+      "text": "*Mode* · Worker · *Auto-approve* · on · 🔒 Only organization admins change a shared conversation's mode, Auto and Clean."
      }
     ]
    },
@@ -6190,7 +6190,7 @@
     "elements": [
      {
       "type": "mrkdwn",
-      "text": "*Lean* · off · *Internet* · off · 🔒 Only organization admins can change that."
+      "text": "*Clean* · off · *Internet* · off · 🔒 Only organization admins can change that."
      }
     ]
    },
@@ -6885,7 +6885,7 @@
     "elements": [
      {
       "type": "mrkdwn",
-      "text": "*Mode* · Worker · *Auto-approve* · on · 🔒 Only organization admins change a shared conversation's mode, Auto and Lean."
+      "text": "*Mode* · Worker · *Auto-approve* · on · 🔒 Only organization admins change a shared conversation's mode, Auto and Clean."
      }
     ]
    },
@@ -6894,7 +6894,7 @@
     "elements": [
      {
       "type": "mrkdwn",
-      "text": "*Lean* · off · *Internet* · off · 🔒 Only organization admins can change that."
+      "text": "*Clean* · off · *Internet* · off · 🔒 Only organization admins can change that."
      }
     ]
    },

@@ -421,7 +421,7 @@ test("the registry fails closed", () => {
   assert.equal(SETTINGS.all().filter((definition) => definition.group === "personal").length, 15);
   assert.deepEqual(SETTINGS.inGroup("runtime").length, 4);
   // The runtime commands stay declared in the command registry (src/gateway/commands.ts).
-  assert.deepEqual(SETTINGS.commands().map((command) => [command.name, command.setting]), [["mode", "posture.mode"], ["auto", "posture.auto"], ["lean", "posture.lean"], ["network", "posture.network"],
+  assert.deepEqual(SETTINGS.commands().map((command) => [command.name, command.setting]), [["mode", "posture.mode"], ["auto", "posture.auto"], ["clean-mode", "posture.lean"], ["network", "posture.network"],
     ["workdir", "workspace.workDir"], ["folders", "workspace.extraFolders"], ["drive", "workspace.driveFolder"],
     ["agent-description", "directory.description"], ["agent-examples", "directory.examples"], ["agent-hidden", "directory.hidden"], ["vpn", "vpn.enabled"]]);
   assert.deepEqual(layer.registry.commands(), [{ name: "memory", aliases: ["mem"], usage: "/memory on|off", setting: MEMORY }]);
@@ -936,7 +936,7 @@ test("the runtime settings: the exact rule of every door at every scope", () => 
   }
 });
 
-test("Lean shows locked to a direct message's owner who is no organization admin, keeping its value; Auto stays theirs", async () => {
+test("Clean shows locked to a direct message's owner who is no organization admin, keeping its value; Auto stays theirs", async () => {
   const { describeSettings } = await import("../src/gateway/settings/service.ts");
   const dm = await fx.directMessage(PEOPLE.owner);
   await patchMeta(dm.slug, { template: "custom", cleanMode: true, autoMode: false });

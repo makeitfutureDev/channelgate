@@ -111,7 +111,7 @@ async function dispatchEveryOffer(entry: { slug: string; channelId: string }, vi
   return accepted;
 }
 
-test("a person's own direct message: no Admin mode, no Internet or Lean box, Auto as the layer says", async () => {
+test("a person's own direct message: no Admin mode, no Internet or Clean box, Auto as the layer says", async () => {
   testLicenseEnv();
   await store.setUser("U_SCREEN_OWNER", { approved: true, isAdmin: false });
   const { entry } = await conversation({ dm: true, owner: "U_SCREEN_OWNER", meta: PROFILE_FLAGS.worker });
@@ -122,11 +122,11 @@ test("a person's own direct message: no Admin mode, no Internet or Lean box, Aut
   assert.equal(boxes.includes("allowNetwork"), false);
   assert.equal(boxes.includes("cleanMode"), false);
   // What the owner may not change is shown with its value and the layer's reason.
-  assert.match(text(view), /\*Lean\* · off · \*Internet\* · off · 🔒 Only organization admins can change that\./);
+  assert.match(text(view), /\*Clean\* · off · \*Internet\* · off · 🔒 Only organization admins can change that\./);
   assert.deepEqual(await dispatchEveryOffer(entry, "U_SCREEN_OWNER", []), ["mode:read", "mode:worker", ...boxes.map((flag) => `flag:${flag}`)]);
 });
 
-test("a direct message left in Admin mode or Lean keeps showing it, and its owner's other boxes still save", async () => {
+test("a direct message left in Admin mode or Clean keeps showing it, and its owner's other boxes still save", async () => {
   testLicenseEnv();
   await store.setUser("U_SCREEN_OWNER2", { approved: true, isAdmin: false });
   const { entry } = await conversation({ dm: true, owner: "U_SCREEN_OWNER2", meta: { ...PROFILE_FLAGS.admin, profile: "admin", cleanMode: true } });
@@ -136,14 +136,14 @@ test("a direct message left in Admin mode or Lean keeps showing it, and its owne
   assert.deepEqual(values(mode), ["read", "worker", "admin"]);
   assert.equal(mode?.initial_option?.value, "admin");
   assert.equal(values(byAction(view, CHANNEL_SETTINGS_DM_FLAGS_ACTION_ID)).includes("cleanMode"), false);
-  assert.match(text(view), /\*Lean\* · on/);
-  // Picking Admin again is no change; every other offer is accepted, and Lean stays on.
+  assert.match(text(view), /\*Clean\* · on/);
+  // Picking Admin again is no change; every other offer is accepted, and Clean stays on.
   const accepted = await dispatchEveryOffer(entry, "U_SCREEN_OWNER2", []);
   assert.ok(accepted.includes("mode:read") && accepted.includes("flag:autoMode"));
   assert.equal((await store.getChannelMeta(entry.slug)).cleanMode, true);
 });
 
-test("selecting Admin immediately after Lean in the same Slack view preserves both options", async () => {
+test("selecting Admin immediately after Clean in the same Slack view preserves both options", async () => {
   testLicenseEnv();
   const admin = "U_SCREEN_FAST";
   await store.setUser(admin, { approved: true, isAdmin: true });
@@ -193,7 +193,7 @@ test("an approved member of a channel reads the mode and access with the layer's
   const { view } = await page(entry, "U_SCREEN_MEMBER");
   assert.equal(elements(view).some((element) => String(element.action_id || "").startsWith(ACCESS_PREFIX)), false);
   assert.ok(text(view).includes(`*Mode* · Worker · *Auto-approve* · on · 🔒 ${SHARED_ADMIN_REFUSAL}`));
-  assert.match(text(view), /\*Lean\* · off · \*Internet\* · off · 🔒 Only organization admins can change that\./);
+  assert.match(text(view), /\*Clean\* · off · \*Internet\* · off · 🔒 Only organization admins can change that\./);
   // A channel has no owner: the reason names its managers only, never a direct message.
   assert.match(text(view), /\*Skill model swap\* · off · 🔒 Only someone who manages this conversation can change that\./);
   assert.doesNotMatch(text(view), /direct message/);

@@ -175,7 +175,7 @@ code a rule touches. Change a rule here first and there in the same change.
   approved. Unknown people are denied everywhere, DMs included; there is no guest and no
   "everyone" mode. A channel may narrow access to `admins` or `none` and never widen it; its named
   members are still only approved people. Who may change access settings is `canManage()`; a
-  shared conversation's mode, Auto, Lean and network switch are an organization admin's alone. The
+  shared conversation's mode, Auto, Clean and network switch are an organization admin's alone. The
   run API caller's `author` is attribution only, never trusted for rank or personal scope.
 - **Mention gating:** answer a DM without a mention; everywhere else require an explicit mention
   of the bot. The only bypasses are the reaction trigger on a thread the bot already engaged, the

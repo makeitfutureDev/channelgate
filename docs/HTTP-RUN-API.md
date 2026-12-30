@@ -216,11 +216,12 @@ license does not list:
 returns 400 naming the effort and what is offered, before a job starts. A reused conversation
 (`conversationKey`) without `model` may hold its own model, so its effort is checked against the
 license's whole list at the start and against the thread's model when its turn starts: a mismatch
-then fails that job with the same message in `error`. Omit `effort` to use the default. `mode` (`read`, `worker`, `auto`, `full`, `lean`;
-`bash`, `admin`, `autonomous` and `clean` are aliases) can only narrow what the conversation
-allows: it never grants Admin mode, shell commands or Auto beyond what the conversation's own
-mode permits, never turns Lean off, and never chooses the runtime or what the container mounts. An unknown `mode` returns
-400.
+then fails that job with the same message in `error`. Omit `effort` to use the default. The
+`mode` values are `read`, `worker`, `auto`, `full` and `clean`. Older `bash`, `admin`,
+`autonomous` and `lean` inputs are aliases. The override can only narrow what the conversation
+allows: it never grants Admin mode, shell commands or Auto beyond the conversation's own mode,
+never turns Clean off, and never chooses the runtime or container mounts. An unknown `mode`
+returns 400.
 
 ### More licenses for one run: `licenses`
 

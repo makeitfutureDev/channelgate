@@ -198,11 +198,11 @@ dialog, the agent's `change_setting`, and the admin dashboard's conversation edi
 offers only what the person may choose there; a setting they cannot change shows its value and
 the reason.
 
-- **Mode, Auto, Lean and Allow network** of a shared conversation are an organization admin's; a
+- **Mode, Auto, Clean and Allow network** of a shared conversation are an organization admin's; a
   channel manager no longer changes them. In a direct message its owner keeps its mode and Auto,
-  except that only an organization admin switches a conversation INTO Admin mode. **Lean** and
+  except that only an organization admin switches a conversation INTO Admin mode. **Clean** and
   **Allow network** are an organization admin's everywhere, a person's own direct message
-  included; a direct message whose Lean is already on stays on until an admin turns it off.
+  included; a direct message whose Clean is already on stays on until an admin turns it off.
   Automation (a schedule, a background agent, a loop) changes none of them.
 - **Harness, license, model and effort** are anyone's who may talk in the conversation, for a
   thread or for the conversation, within the harnesses an admin approved there (`/model`,
@@ -214,7 +214,7 @@ the reason.
 
 **Typed commands on every chat system.** `/help` lists them. On Slack, Microsoft Teams and Google
 Chat alike: `/context`, `/clear`, `/compact`, `/tasks`, `/loop`, `/model`, `/license`,
-`/effort`, `/harnesses`, `/mode`, `/auto`, `/lean channel`, `/network`, `/workdir`, `/folders`,
+`/effort`, `/harnesses`, `/mode`, `/auto`, `/clean-mode channel`, `/network`, `/workdir`, `/folders`,
 `/drive`, `/vpn`, `/agent-description`, `/agent-examples`, `/agent-hidden`, and the personal
 `/my`, `/dashboard` (`/home`), `/call` and `/automation` (bare in an automation post's thread, or
 `/automation <id>`; anything else after it answers the usage). `/stop` and `/status` are typed commands on Teams and
@@ -1063,7 +1063,7 @@ that need those files (the DR scripts' `config/dr/`, `npm run restore`) run on t
 `/sudo` thread. The grant does not provide host root access or the host's process namespace.
 
 Non-admin members use a separate project container even when this switch is on.
-They keep Worker with the channel's Auto/Lean options and cannot read outside the declared
+They keep Worker with the channel's Auto/Clean options and cannot read outside the declared
 project mounts. The daemon checks the author's current admin role at each spawn, including
 background work; revocation removes the grant on the next resolved run. Memory reviews always
 use the project container. Shared project files and channel memory remain visible to admitted

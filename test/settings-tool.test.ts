@@ -7,7 +7,7 @@
 //   4. the thread comes from the capability: no argument aims the tool somewhere else;
 //   5. a refusal is worded, changes nothing and writes no audit row;
 //   6. the conversation's own settings (mode, Auto, network, skill swapping, approved harnesses):
-//      listed per caller, changed by whoever may, Lean excluded, the Admin-mode card, the older
+//      listed per caller, changed by whoever may, Clean excluded, the Admin-mode card, the older
 //      tool names refused with the call to use now, and the gate deciding as the older tools did.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -345,7 +345,7 @@ test("no setting this door offers needs an approval card, and one that did is re
 const MERGED = ["set_channel_admin_mode", "set_channel_bash", "set_channel_network", "set_channel_auto_mode", "set_channel_skill_swap", "set_channel_approved_harnesses", "get_channel_approved_harnesses"];
 // The settings layer's refusals (src/gateway/settings/authority.ts), as change_setting answers them.
 const LAYER_ADMINS = "🚫 Only organization admins can change that. Nothing was changed.";
-const LAYER_SHARED_POSTURE = "🚫 Only organization admins change a shared conversation's mode, Auto and Lean. Nothing was changed.";
+const LAYER_SHARED_POSTURE = "🚫 Only organization admins change a shared conversation's mode, Auto and Clean. Nothing was changed.";
 const LAYER_MANAGERS = "🚫 Only someone who manages this conversation can change that. Nothing was changed.";
 const conversationAudits = (slug: string) => fx.events("channel_meta_changed").filter((row) => row.slug === slug);
 const flagsOf = async (slug: string) => {
@@ -390,7 +390,7 @@ test("list_settings shows this conversation's settings with who may change them,
   assert.match(admin.line("policy.approvedHarnesses"), /harness:codex \(Codex \(any license\)\)/, "an admin sees what could be approved");
   for (const key of ["posture.mode", "posture.auto", "posture.network", "policy.approvedHarnesses"]) assert.doesNotMatch(admin.line(key), /Not changeable/, key);
   assert.match(admin.conversation, /Change one with `change_setting` too \(a switch takes on or off\)\./);
-  // Lean is excluded from this door: not offered at all, to anyone.
+  // Clean is excluded from this door: not offered at all, to anyone.
   assert.equal(admin.line("posture.lean"), "");
 
   const member = await sections(fx.PEOPLE.member);
@@ -489,7 +489,7 @@ test("who may change a conversation's setting: admin, manager, member, the owner
   assert.deepEqual(await flagsOf(place.slug), { adminMode: false, allowBash: true, autoMode: false, allowNetwork: false, cleanMode: false });
 });
 
-test("runtime keys stay a thread's, a conversation's key never writes a thread, and Lean is excluded", async () => {
+test("runtime keys stay a thread's, a conversation's key never writes a thread, and Clean is excluded", async () => {
   const place = await conversation();
   const claims = place.as(fx.PEOPLE.admin);
   const before = await getChannelMeta(place.slug);
@@ -498,10 +498,10 @@ test("runtime keys stay a thread's, a conversation's key never writes a thread, 
   assert.deepEqual(await getChannelMeta(place.slug), before, "a thread's setting is not the conversation's");
   assert.match((await call(claims, "change_setting", { key: "posture.auto", value: "on" })).text, /^✅ Auto mode ON/);
   assert.deepEqual(fx.threadRows(place.slug, String(claims.threadKey)), { effort: "high" }, "the conversation's switch is not the thread's");
-  // Lean: listed, never changed by the agent, for anyone.
+  // Clean: listed, never changed by the agent, for anyone.
   for (const who of [fx.PEOPLE.admin, fx.PEOPLE.member]) {
     const lean = await call(place.as(who), "change_setting", { key: "posture.lean", value: "on" });
-    assert.deepEqual([lean.error, lean.text], [true, "🚫 Lean is changed by an organization admin, in the conversation's settings or by typing /lean channel. Nothing was changed."], who);
+    assert.deepEqual([lean.error, lean.text], [true, "🚫 Clean is changed by an organization admin, in the conversation's settings or by typing /clean-mode channel. Nothing was changed."], who);
   }
   assert.equal((await flagsOf(place.slug)).cleanMode, false);
   // A value the switch cannot take, a mode that is no mode.

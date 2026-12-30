@@ -881,7 +881,7 @@ function runtimeRow(scope, data = {}, state, { reset = false } = {}) {
 }
 
 const MODE_LABELS = Object.freeze({ read: "Read-only", worker: "Worker", admin: "Admin" });
-const FLAG_LABELS = Object.freeze({ autoMode: "Auto-approve", cleanMode: "Lean", allowNetwork: "Internet", skillRuntimeSwap: "Skill model swap" });
+const FLAG_LABELS = Object.freeze({ autoMode: "Auto-approve", cleanMode: "Clean", allowNetwork: "Internet", skillRuntimeSwap: "Skill model swap" });
 // Each checkbox and the setting it changes (src/gateway/settings/posture.ts).
 const FLAG_SETTINGS = Object.freeze({ autoMode: POSTURE_AUTO, cleanMode: POSTURE_LEAN, allowNetwork: POSTURE_NETWORK, skillRuntimeSwap: POSTURE_SKILL_SWAP });
 const MODE_FLAGS_BLOCK_ID = "cg_mode_flags";
@@ -1021,7 +1021,7 @@ function agentPage(snapshot, state, opts) {
     ...runtimeRow("channel", scopes.channel, state),
     ...harnessRows(runtime, opts),
     { type: "divider" },
-    ...(snapshot.workspaceLink ? [context("Mode, Auto, Lean and network follow the source conversation.")] : modeRows(snapshot, state, opts)),
+    ...(snapshot.workspaceLink ? [context("Mode, Auto, Clean and network follow the source conversation.")] : modeRows(snapshot, state, opts)),
     // No service provisioned: one line, no controls. A provisioned one (or one still being read —
     // `vpn` absent until the hydration pass fills it in) gets its state and controls.
     ...(snapshot.workspaceLink ? [] : vpn && vpn.configured === false ? [context("VPN · Not configured")] : vpnRows(snapshot, state)),

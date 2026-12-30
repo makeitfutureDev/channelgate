@@ -145,7 +145,7 @@ test("the session is prepared like a turn: lockdown, MCP payload signed for THIS
   assert.equal(execs[0].args[0], session.sshUsersDir(t), "the wrapper is rendered with the users dir so its SSH branch finds the files");
 });
 
-test("a Lean channel prepares an empty payload and no secrets, like a Lean turn", async () => {
+test("a Clean channel prepares an empty payload and no secrets, like a Clean turn", async () => {
   const t = target("ssh-lean");
   const { deps } = fakes();
   const result = await session.prepareSshSession({ target: t, entry: { slug: "ssh-lean", channelId: "C_LEAN" }, meta: { cleanMode: true }, user, cliBin: "podman", log: { warn() {} } }, deps);

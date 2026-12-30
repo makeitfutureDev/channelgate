@@ -296,7 +296,7 @@ test("a hidden tool answers in words; only a name nothing registers gets the pro
     // `change_setting` is offered to everyone, and its gate refuses those keys to a member in the
     // settings layer's own words, as every other door says them.
     const auto = await client.callTool({ name: "change_setting", arguments: { key: "posture.auto", value: "on" } });
-    assert.equal(bodyText(auto), "🚫 Only organization admins change a shared conversation's mode, Auto and Lean. Nothing was changed.");
+    assert.equal(bodyText(auto), "🚫 Only organization admins change a shared conversation's mode, Auto and Clean. Nothing was changed.");
     const swap = await client.callTool({ name: "change_setting", arguments: { key: "posture.skillSwap", value: "on" } });
     assert.equal(bodyText(swap), "🚫 Only someone who manages this conversation can change that. Nothing was changed.");
     // The older name is refused with the call to use now, whoever asks; the new call then meets the gate.
@@ -431,7 +431,7 @@ test("a warm engine process never serves a list read for another author or anoth
   assert.match(asMember.mcpConfigFingerprint, /\\"toolAudience\\":\\"\\"/);
   await setUser(subject, { approved: true, isAdmin: false, name: "Warm" });
   assert.equal((await turn(subject)).mcpConfigFingerprint, asMember.mcpConfigFingerprint, "and a demotion the one that holds the admin's");
-  // The clean (Lean) payload has no gateway server and so no list to keep.
+  // The clean (Clean) payload has no gateway server and so no list to keep.
   assert.equal((await buildEngineMcpRuntime({ clean: true, engine: "claude" })).mcpConfigFingerprint, JSON.stringify({ mcpServers: {} }));
 
   // The pool itself, with those fingerprints: one thread, an admin's turn, then a member's, then

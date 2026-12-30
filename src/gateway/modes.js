@@ -83,7 +83,7 @@ export function sudoModeMeta(meta = {}) {
   });
 }
 
-// Called inside the atomic settings update; changing a base mode preserves Lean and Auto.
+// Called inside the atomic settings update; changing a base mode preserves Clean and Auto.
 // Read-only clears Auto; enabling Auto on Read-only promotes it to Worker. A surface that submits
 // its whole form (Slack Access, the admin API) sends the STORED Auto value beside the picked mode;
 // that carried-over value is not a request, so beside Read-only only an Auto value that differs
@@ -123,7 +123,7 @@ export function networkLabel(meta = {}, { detail = false } = {}) {
 }
 
 export function modeLabel(meta = {}, opts = {}) {
-  return [LABELS[channelMode(meta)], meta.autoMode ? "Auto" : "", meta.cleanMode ? "Lean" : "", networkLabel(meta, opts)].filter(Boolean).join(" · ");
+  return [LABELS[channelMode(meta)], meta.autoMode ? "Auto" : "", meta.cleanMode ? "Clean" : "", networkLabel(meta, opts)].filter(Boolean).join(" · ");
 }
 
 // Informational /mode replies use the same live enforcement decision as the detailed label.
@@ -161,7 +161,7 @@ export const PROFILE_LABELS = {
   auto: "Autonomous",
   full: "Admin",
   admin: "Admin",
-  lean: "Lean",
+  lean: "Clean",
   custom: "Custom…",
 };
 
@@ -170,7 +170,7 @@ export const PROFILE_HELP = {
   read: "Answers and reads files in this channel's folder. Can't edit or run commands; anything riskier asks you to approve. Safest.",
   worker: "Runs commands and edits files in this channel’s folder only. Enable Auto to approve tool requests automatically.",
   auto: "Like Worker but doesn't stop to ask — auto-approves and keeps going. For trusted, multi-step tasks.",
-  admin: "Admins get all tools without approval prompts. Other members get Worker with the selected Auto and Lean options. Members stay in a separate project container. Settings → Container runtime → Admin channels can access the host home grants that home only to current admin authors; it does not grant host root access.",
+  admin: "Admins get all tools without approval prompts. Other members get Worker with the selected Auto and Clean options. Members stay in a separate project container. Settings → Container runtime → Admin channels can access the host home grants that home only to current admin authors; it does not grant host root access.",
   full: "Every tool, no permission prompts. Only works when an org admin sends the message; otherwise falls back to Worker behaviour. The channel container is still the boundary — unless the gateway's \"Admin channels can access the host home\" switch is on, in which case only current admin authors also reach the gateway user's whole home. Members retain a separate project container. Use only for trusted ops channels.",
   lean: "Bare model — no skills or connectors. Cheapest and fastest, but can't use HubSpot/Gmail/etc.",
   custom: "Set every capability yourself (mode, network, clean).",
@@ -256,7 +256,7 @@ export function accessRequestReply(name, { kind = "", posted = false, pending = 
 }
 
 // ── Who can manage a channel ──────────────────────────────────────────────────
-// "Manage" authorizes the Slack Access page (mode, Full access, Lean, network, use/manage
+// "Manage" authorizes the Slack Access page (mode, Full access, Clean, network, use/manage
 // policy and named users). Engine permission bypass still requires an admin author. Governed by
 // meta.manageAccess (a record without one reads "admins" — config/channel-settings.ts
 // manageAccessOf), so existing

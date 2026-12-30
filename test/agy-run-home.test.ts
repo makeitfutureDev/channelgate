@@ -55,7 +55,7 @@ test("the run's MCP plan becomes agy's mcp_config.json, the capability moved int
   assert.ok(!JSON.stringify(others).includes(CAP), "only the unbridgeable server carries the capability");
 });
 
-test("without a bridge (a host turn) every stdio server keeps its env; Lean is an empty file", () => {
+test("without a bridge (a host turn) every stdio server keeps its env; Clean is an empty file", () => {
   const mapped = home.agyMcpConfig(planJson());
   assert.equal((mapped.config.mcpServers as Record<string, any>).gateway.env.CG_GATEWAY_CAPABILITY, CAP);
   assert.deepEqual(mapped.secrets, {});
@@ -139,7 +139,7 @@ test("createAgyRunHome writes a private home under the artifact dir and sweeps i
   assert.ok(!existsSync(run.home));
 });
 
-test("Lean writes no skill and an empty server list; rules overflow lands in the home", () => {
+test("Clean writes no skill and an empty server list; rules overflow lands in the home", () => {
   const artifactDir = tempDir("cg-agy-home-");
   const skills = path.join(artifactDir, "skills-src");
   mkdirSync(path.join(skills, "mine"), { recursive: true });

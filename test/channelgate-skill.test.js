@@ -139,7 +139,7 @@ test("the bundled skills state 0.7.3's access, sign-in and settings facts", asyn
   assert.doesNotMatch(architecture, /Autonomous:/);
   assert.doesNotMatch(architecture, /leaves `additionalDirectories` empty/);
   assert.match(architecture, /Auto: tool requests are approved automatically/);
-  assert.match(architecture, /Lean and the network switch are an organization admin's everywhere/);
+  assert.match(architecture, /Clean and the network switch are an organization admin's everywhere/);
   assert.match(architecture, /`workspace\.extraFolders`/);
   // An admin is the same on every chat system, with the recorded Teams/Google Chat sender limit.
   assert.match(architecture, /same standing on Slack, Microsoft Teams and Google Chat/);

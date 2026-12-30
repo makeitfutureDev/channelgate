@@ -280,7 +280,7 @@ test("end to end: the hook process over the real control socket, the policy, the
   }
 });
 
-test("arming reads the run's posture: the home guard from the target's mounts, the bypass, Lean with no admitted connection", async () => {
+test("arming reads the run's posture: the home guard from the target's mounts, the bypass, Clean with no admitted connection", async () => {
   const artifactDir = tempDir("cg-agy-arm-");
   const home = createAgyRunHome({ artifactDir, mcpConfigJson: "{}" });
   const base = { runCapability: runCapability({ approvalPosture: { autoMode: false, adminMode: true, allowBash: false } }), secret: SECRET, artifactDir, runHome: home.home, cwd: tempDir(), helper: IMAGE_HELPERS["agy-pretool-hook"], clean: false, autoApprove: false };
@@ -305,7 +305,7 @@ test("arming reads the run's posture: the home guard from the target's mounts, t
   }
 });
 
-// ── The real adapter: arming happens in run(), for a Lean turn as for any other ─────────────────
+// ── The real adapter: arming happens in run(), for a Clean turn as for any other ─────────────────
 
 const registry = await load("../src/engines/registry.js");
 const { buildEngineMcpRuntime } = await load("../src/gateway/run-engine-mcp.js");
@@ -313,7 +313,7 @@ const { createFakeRuntimeBackend, fakeTarget } = await import("./runtime-fake.js
 const FAKE_AGY = fileURLToPath(new URL("./fixtures/agy", import.meta.url));
 const LICENSE = "agy-api-0123beef";
 
-test("the Antigravity adapter arms the hook and reaches its runner for a Lean turn and a normal one; Lean's capability is the hook's alone", async () => {
+test("the Antigravity adapter arms the hook and reaches its runner for a Clean turn and a normal one; Clean's capability is the hook's alone", async () => {
   const template = registry.adapterFor("agy") as Row;
   const dynamicBefore = registry.ENGINE_IDS.filter((id: string) => !registry.engineRegistry.isBuiltin(id)).map((id: string) => registry.adapterFor(id));
   registry.engineRegistry.setDynamic([...dynamicBefore, {
@@ -326,7 +326,7 @@ test("the Antigravity adapter arms the hook and reaches its runner for a Lean tu
     const target = fakeTarget(container, SLUG, {}) as Row;
     const identity = { channelId: CHANNEL, slug: SLUG, authorId: MEMBER, threadKey: THREAD, origin: "slack_foreground", approvalPosture: { autoMode: false, adminMode: false, allowBash: false } };
 
-    // Lean: no MCP server for the model, and a capability whose only toolset is the hook's.
+    // Clean: no MCP server for the model, and a capability whose only toolset is the hook's.
     const lean = await buildEngineMcpRuntime({ clean: true, engine: LICENSE, target, ...identity });
     assert.deepEqual(JSON.parse(lean.mcpConfigJson), { mcpServers: {} });
     const leanClaims = verifyGatewayCapability(lean.gatewayCapability, { secret: SECRET }).claims;
@@ -334,7 +334,7 @@ test("the Antigravity adapter arms the hook and reaches its runner for a Lean tu
     assert.deepEqual([leanClaims.channelId, leanClaims.slug, leanClaims.authorId, leanClaims.threadKey, leanClaims.engine, leanClaims.principalTrusted], [CHANNEL, SLUG, MEMBER, THREAD, LICENSE, true]);
     assert.deepEqual(leanClaims.approvalPosture, identity.approvalPosture);
     assert.deepEqual(await listTools(leanClaims), ["tool_permission_decision"]);
-    // A harness that asks through its settings file and permission tool still gets nothing in Lean.
+    // A harness that asks through its settings file and permission tool still gets nothing in Clean.
     assert.equal((await buildEngineMcpRuntime({ clean: true, engine: "claude", target, ...identity })).gatewayCapability, "");
     assert.equal((await buildEngineMcpRuntime({ clean: true, engine: "codex", target, ...identity })).gatewayCapability, "");
 

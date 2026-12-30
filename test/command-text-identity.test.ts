@@ -64,7 +64,7 @@ test("the shared ingest answers every migrated command exactly as before the reg
 const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /automation, /my, /status, /tasks, /context, /compact, /loop [stop], /btw <question>, /goal, /persistent, /doctor, /memory, /usage, /mcp, /skills, /rewind, /plan, /learn, /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
 // The settings definitions' commands the registry serves since (src/gateway/settings/setting-commands.ts).
 // And `/resume`, `/menu`, `/delete` and `/clean`, Slack's own until 0.7.3.
-const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /resume [command or session id], /menu, /delete (admins: remove my messages in this session and reset it), /clean [off] [message] (admins: run this session bare), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off], "
+const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /resume [command or session id], /menu, /delete (admins: remove my messages in this session and reset it), /clean [off] [message] (admins: run this session bare), /mode [read|worker|admin], /auto [on|off], /clean-mode channel [on|off], /network [on|off], "
   + "/workdir [path|none], /folders [add <path> [ro|rw]|remove <path>|none], /drive [link|off], /agent-description <text>, /agent-examples <one; two; three>, /agent-hidden [on|off], /vpn [on|off].");
 
 test("the shared /help line is generated from the registry and reads as it did", () => {
@@ -118,7 +118,7 @@ const NEW_SLACK_LINES = [
   "• `/clean <message>` — run this thread bare (admin): no MCP servers, skills or gateway context, just the base model and your message; `/clean off` reverts",
   // The settings definitions' typed commands (src/gateway/settings/setting-commands.ts).
   "• `/auto [on|off]` — Auto: Approve the agent's tool requests automatically. Turning it on in Read-only selects Worker. An organization admin changes a channel's; a direct message's owner their own",
-  "• `/lean channel [on|off]` — Lean: Run the bare model, without skills or connectors. Only an organization admin changes it",
+  "• `/clean-mode channel [on|off]` — Clean: Run the bare model, without skills or connectors. Only an organization admin changes it",
   "• `/network [on|off]` — Network: Let the agent reach public internet hosts. Off: only the engine and the conversation's selected connectors. Only an organization admin changes it",
   // The conversation's folders and agent-directory profile (src/gateway/settings/workspace.ts, directory.ts).
   "• `/workdir [path|none]` — Work folder: The folder this conversation's agent works in, mounted read-write into its container: an absolute path to an existing directory inside the allowed root, never one of the gateway's own trees. `none` goes back to the default gateway folder. Applies from the next message. Only an organization admin changes it",
@@ -141,8 +141,8 @@ const REWORDED_SLACK_TEXT = [
   ["• `/context [all]` — last input tokens and optional prompt breakdown", "• `/context` — token usage of the last turn"],
   // /mode is the settings definition's command now, and a channel's mode an organization admin's.
   ["• `/mode [read|worker|admin]` — Mode: What the agent may do here: Read-only (reads, asks before anything else), Worker (commands and file edits in the conversation's container) or Admin (every tool without asking, for organization admins; Worker for everyone else). An organization admin changes a channel's; a direct message's owner their own",
-    "• `/mode [read|worker|admin]` — show or set this channel's base mode; `bash` is an alias for Worker. Managers may change Read-only/Worker; Admin requires an organization admin. Set Auto and Lean separately in Settings"],
-  ["`/mode`, `/auto`, `/lean` and `/network` show the conversation's mode and options (an organization admin changes them; a direct message's owner changes their own mode and Auto).",
+    "• `/mode [read|worker|admin]` — show or set this channel's base mode; `bash` is an alias for Worker. Managers may change Read-only/Worker; Admin requires an organization admin. Set Auto and Clean separately in Settings"],
+  ["`/mode`, `/auto`, `/clean-mode` and `/network` show the conversation's mode and options (an organization admin changes them; a direct message's owner changes their own mode and Auto).",
     "`/mode` shows the channel's tool-access mode."],
   ["• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings); `/model [channel] [harness] [model|default]` sets it by typing: this thread's pin, or with `channel` the conversation's default",
     "• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings)"],
@@ -195,7 +195,7 @@ test("the Slack guide is the one it was, plus the commands Slack gained and the 
   assert.equal(before.split(stopLine).length, 2);
   before = before.replace(stopLine, `${stopLine}\n${REMOVED_SLACK_LINE}`);
   // sha256 of HELP_TEXT as src/slack/help.js spelled it out by hand before its command list was generated.
-  assert.equal(createHash("sha256").update(before).digest("hex"), "2d3a26bec27385a117825972682ed6f8e3a3f0786e5ccc2d87805f1e68484c49");
+  assert.equal(createHash("sha256").update(before).digest("hex"), "f7dff5ad3c1cbbd5bd5128207c9f636e0aafdff6d17fff6d2067e9b924d54e50");
   assert.equal(slackCommandReplyText({ kind: "help", commands: COMMANDS.help("slack-pipeline") }), HELP_TEXT);
 });
 

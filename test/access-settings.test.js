@@ -12,7 +12,7 @@ const { getDb } = await import("../src/db/index.js");
 const actor = { authorId: "UMANAGER", isApprovedUser: true, isAdminUser: false };
 const adminActor = { authorId: "UADMIN", isApprovedUser: true, isAdminUser: true };
 const base = { access: "approved", manageAccess: "members", ...PROFILE_FLAGS.worker };
-// A channel's mode, Auto, Lean and Internet are what an organization ADMIN sets; a channel
+// A channel's mode, Auto, Clean and Internet are what an organization ADMIN sets; a channel
 // manager's form keeps them as stored and changes only who may use and manage the channel.
 const form = { ...accessSettingsSnapshot(base), mode: "admin", autoMode: true, cleanMode: true, allowNetwork: true };
 const managerForm = { ...accessSettingsSnapshot(base) };
@@ -45,7 +45,7 @@ test("only admins and current managers edit access: mode on Agent, policy and me
       ...view.blocks.map((block) => block.accessory).filter(Boolean),
       ...view.blocks.flatMap((block) => block.elements || []),
     ].filter((element) => String(element.action_id || "").startsWith(ACCESS_FIELD_PREFIX));
-    // Agent: the mode dropdown and the Auto/Lean/Internet checkboxes, editable only by an
+    // Agent: the mode dropdown and the Auto/Clean/Internet checkboxes, editable only by an
     // organization admin: a channel manager sees the mode and its options read-only.
     const agent = buildChannelSettingsView({ access: meta, mode: meta, isDM: Boolean(meta.isDM) }, state, { ...options, tab: "agent" });
     const agentControls = controls(agent);
@@ -54,7 +54,7 @@ test("only admins and current managers edit access: mode on Agent, policy and me
     const boxes = agentControls.find((element) => element.type === "checkboxes")?.options.map((entry) => entry.value) || [];
     if (expected && admin) assert.deepEqual(boxes.filter((flag) => flag !== "skillRuntimeSwap"), ["autoMode", "cleanMode", "allowNetwork"]);
     else assert.deepEqual(boxes.filter((flag) => flag !== "skillRuntimeSwap" || !expected), []);
-    if (!(expected && admin) && !meta.isDM) assert.match(JSON.stringify(agent), /Only organization admins change a shared conversation's mode, Auto and Lean/);
+    if (!(expected && admin) && !meta.isDM) assert.match(JSON.stringify(agent), /Only organization admins change a shared conversation's mode, Auto and Clean/);
     // Access: the two policy dropdowns and one Use tick per non-admin member (admins are always in).
     const view = buildChannelSettingsView({ access: meta, mode: meta, isDM: Boolean(meta.isDM), people: members }, state, { ...options, tab: "access" });
     if (meta.isDM) {
@@ -156,7 +156,7 @@ test("a patch built from one control's value still refuses forged fields and kee
   assert.equal(cleared.profile, "admin", "clearing the options does not disturb the base mode");
 });
 
-test("only an organization admin changes a channel's mode, Auto, Lean and Internet; a manager's form keeps them", () => {
+test("only an organization admin changes a channel's mode, Auto, Clean and Internet; a manager's form keeps them", () => {
   // The Settings mode control used to hand Admin mode, and then every posture switch, to any
   // channel manager. A shared conversation's posture is an organization admin's on every door
   // (src/gateway/settings/posture.ts); a manager still edits who may use and manage it.
@@ -165,7 +165,7 @@ test("only an organization admin changes a channel's mode, Auto, Lean and Intern
     /Only administrators can enable Admin mode/);
   assert.equal(accessSettingsPatch(base, form, adminActor).adminMode, true);
   for (const change of [{ mode: "read" }, { autoMode: true }, { cleanMode: true }, { allowNetwork: true }]) {
-    assert.throws(() => accessSettingsPatch(base, { ...managerForm, ...change }, actor), /Only organization admins change this channel's mode, Auto, Lean and Internet/);
+    assert.throws(() => accessSettingsPatch(base, { ...managerForm, ...change }, actor), /Only organization admins change this channel's mode, Auto, Clean and Internet/);
   }
   // Skill model swap stays a manager's.
   assert.equal(accessSettingsPatch(base, { ...managerForm, skillRuntimeSwap: true }, actor).skillRuntimeSwap, true);

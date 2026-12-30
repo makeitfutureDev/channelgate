@@ -67,7 +67,7 @@ const choiceLabels: Record<string, Record<string, string>> = {
   manageAccess: { admins: 'Org admins only', members: 'Approved channel members', custom: 'Named managers' },
 };
 const choiceFields = Object.keys(choiceLabels);
-const labels: Record<string, string> = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Lean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', approvedEngines: 'Approved harnesses (Enterprise) — the harnesses and licenses this conversation may run on', allowedUsers: 'Named members — approved users who can use it whatever the setting above', managers: 'Named managers' };
+const labels: Record<string, string> = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Clean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', approvedEngines: 'Approved harnesses (Enterprise) — the harnesses and licenses this conversation may run on', allowedUsers: 'Named members — approved users who can use it whatever the setting above', managers: 'Named managers' };
 const flagFields = ['autoMode', 'cleanMode', 'allowNetwork', 'skillRuntimeSwap'];
 const namedFields = ['allowedUsers', 'managers'];
 // The approved-harness lock: "all", or the harness and license entries it approves.

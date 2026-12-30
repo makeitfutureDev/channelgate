@@ -32,7 +32,7 @@
 //   9. an MCP tool the channel's lockdown admits (folders.js lockdownMcpToolRefs) → auto_approve;
 //      any other asks.
 //  10. web search and URL fetches with network on → ask.
-// Lean (`posture.clean`) has no approval path, exactly as Claude's Lean run has no permission
+// Clean (`posture.clean`) has no approval path, exactly as Claude's Clean run has no permission
 // tool: whatever would ask is denied.
 // The memory reviewer's run (engines/utility-turn.ts agyUtilityTurn) is decided by its own row set
 // instead (agyReviewerDecision): reads and the one gateway memory save, everything else denied.
@@ -106,7 +106,7 @@ export const HOME_GUARD_REASON = "this channel mounts the operator home; only an
 export const PRIVATE_RUN_FILE_REASON = "this file holds the gateway's own credentials for this run; a run never reads it";
 export const MANAGED_PATH_REASON = "this file decides which tools and servers Antigravity starts; a run never changes it";
 export const NETWORK_OFF_REASON = "network is off in this channel";
-export const LEAN_REASON = "Lean mode has no approval cards; this needs a channel without Lean";
+export const LEAN_REASON = "Approval cards are unavailable in Clean mode. Use a channel with Clean off.";
 
 const AGENT_CONFIG_DIRS = new Set([".agents", ".agent", "_agents", "_agent"]);
 const AGENT_CONFIG_FILES = new Set(["hooks.json", "mcp_config.json"]);
@@ -497,7 +497,7 @@ export interface ArmAgyApprovalHookInput {
   helper: { command: string; args?: readonly string[] };
   /** The admin author's bypass run (the attempt's dangerouslySkip). */
   bypass: boolean;
-  /** Lean. */
+  /** Clean. */
   clean: boolean;
   /** The attempt's autoApprove (false whenever the home guard holds). */
   autoApprove: boolean;

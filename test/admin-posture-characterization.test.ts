@@ -1,5 +1,5 @@
 // What the admin dashboard's conversation editor stores for a conversation's posture (mode, Auto,
-// Lean, network, skill model swap, the legacy capability presets) and its approved-harness lock,
+// Clean, network, skill model swap, the legacy capability presets) and its approved-harness lock,
 // recorded on both save routes: a channel (PUT /channels/:channelId/meta) and a direct message
 // (PUT /dms/:channelId). RECORDED holds, per case and route, the HTTP status, what the body
 // answered, the posture fields stored afterwards and the audit rows.
@@ -58,7 +58,7 @@ const page = (mode: "read" | "worker" | "admin", options: { autoMode?: boolean; 
 const CASES: Case[] = [
   // The editor's own saves.
   { name: "page: Worker", body: page("worker") },
-  { name: "page: Admin with Auto, Lean, network and skill swap", body: page("admin", { autoMode: true, cleanMode: true, allowNetwork: true, skillRuntimeSwap: true }) },
+  { name: "page: Admin with Auto, Clean, network and skill swap", body: page("admin", { autoMode: true, cleanMode: true, allowNetwork: true, skillRuntimeSwap: true }) },
   { name: "page: Read-only from Worker with Auto turns Auto off", stored: { allowBash: true, autoMode: true, profile: "worker" }, body: { ...page("read"), autoMode: true } },
   { name: "page: Read-only with Auto turned on selects Worker", body: { ...page("read"), autoMode: true } },
   { name: "page: Worker from Admin", stored: { adminMode: true, allowBash: true, profile: "admin" }, body: page("worker", { autoMode: true }) },
@@ -79,7 +79,7 @@ const CASES: Case[] = [
   { name: "admin mode off", stored: { adminMode: true, allowBash: true, profile: "admin" }, body: { adminMode: false } },
   { name: "shell access off in Worker", stored: { allowBash: true, profile: "worker" }, body: { allowBash: false } },
   { name: "Auto on", body: { autoMode: true } },
-  { name: "Lean on", body: { cleanMode: true } },
+  { name: "Clean on", body: { cleanMode: true } },
   { name: "skill swap on", body: { skillRuntimeSwap: true } },
   { name: "flags that are not booleans are ignored", stored: { allowBash: true, profile: "worker" }, body: { adminMode: "yes", allowNetwork: 1, autoMode: null } },
   { name: "nothing about posture", stored: { allowBash: true, profile: "worker" }, body: { memory: false } },
@@ -144,7 +144,7 @@ const RECORDED = {
     channel: {"status":200,"body":{"ok":true,"meta":{"profile":"worker","adminMode":false,"allowBash":true,"autoMode":false,"cleanMode":false,"allowNetwork":false,"skillRuntimeSwap":false,"template":"custom","approvedEngines":null}},"stored":{"profile":"worker","adminMode":false,"allowBash":true,"autoMode":false,"cleanMode":false,"allowNetwork":false,"skillRuntimeSwap":false,"template":"custom","approvedEngines":null},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["profile","allowBash"],"changes":{"profile":{"from":"read","to":"worker"},"allowBash":{"from":false,"to":true}}}]},
     dm: {"status":200,"body":{"ok":true},"stored":{"profile":"worker","adminMode":false,"allowBash":true,"autoMode":false,"cleanMode":false,"allowNetwork":false,"skillRuntimeSwap":false,"template":"custom","approvedEngines":null},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["profile","allowBash"],"changes":{"profile":{"from":null,"to":"worker"},"allowBash":{"from":false,"to":true}}}]},
   },
-  "page: Admin with Auto, Lean, network and skill swap": {
+  "page: Admin with Auto, Clean, network and skill swap": {
     channel: {"status":200,"body":{"ok":true,"meta":{"profile":"admin","adminMode":true,"allowBash":true,"autoMode":true,"cleanMode":true,"allowNetwork":true,"skillRuntimeSwap":true,"template":"custom","approvedEngines":null}},"stored":{"profile":"admin","adminMode":true,"allowBash":true,"autoMode":true,"cleanMode":true,"allowNetwork":true,"skillRuntimeSwap":true,"template":"custom","approvedEngines":null},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["profile","adminMode","autoMode","allowBash","allowNetwork","cleanMode","skillRuntimeSwap"],"changes":{"profile":{"from":"read","to":"admin"},"adminMode":{"from":false,"to":true},"autoMode":{"from":false,"to":true},"allowBash":{"from":false,"to":true},"allowNetwork":{"from":false,"to":true},"cleanMode":{"from":false,"to":true},"skillRuntimeSwap":{"from":false,"to":true}}}]},
     dm: {"status":200,"body":{"ok":true},"stored":{"profile":"admin","adminMode":true,"allowBash":true,"autoMode":true,"cleanMode":true,"allowNetwork":true,"skillRuntimeSwap":true,"template":"custom","approvedEngines":null},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["profile","adminMode","autoMode","allowBash","allowNetwork","cleanMode","skillRuntimeSwap"],"changes":{"profile":{"from":null,"to":"admin"},"adminMode":{"from":false,"to":true},"autoMode":{"from":false,"to":true},"allowBash":{"from":false,"to":true},"allowNetwork":{"from":false,"to":true},"cleanMode":{"from":false,"to":true},"skillRuntimeSwap":{"from":false,"to":true}}}]},
   },
@@ -220,7 +220,7 @@ const RECORDED = {
     channel: {"status":200,"body":{"ok":true,"meta":{"profile":"worker","adminMode":false,"allowBash":true,"autoMode":true,"cleanMode":false,"allowNetwork":false,"skillRuntimeSwap":false,"template":"custom","approvedEngines":null}},"stored":{"profile":"worker","adminMode":false,"allowBash":true,"autoMode":true,"cleanMode":false,"allowNetwork":false,"skillRuntimeSwap":false,"template":"custom","approvedEngines":null},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["profile","autoMode","allowBash"],"changes":{"profile":{"from":"read","to":"worker"},"autoMode":{"from":false,"to":true},"allowBash":{"from":false,"to":true}}}]},
     dm: {"status":200,"body":{"ok":true},"stored":{"profile":"worker","adminMode":false,"allowBash":true,"autoMode":true,"cleanMode":false,"allowNetwork":false,"skillRuntimeSwap":false,"template":"custom","approvedEngines":null},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["profile","autoMode","allowBash"],"changes":{"profile":{"from":null,"to":"worker"},"autoMode":{"from":false,"to":true},"allowBash":{"from":false,"to":true}}}]},
   },
-  "Lean on": {
+  "Clean on": {
     channel: {"status":200,"body":{"ok":true,"meta":{"profile":"read","adminMode":false,"allowBash":false,"autoMode":false,"cleanMode":true,"allowNetwork":false,"skillRuntimeSwap":false,"template":"custom","approvedEngines":null}},"stored":{"profile":"read","adminMode":false,"allowBash":false,"autoMode":false,"cleanMode":true,"allowNetwork":false,"skillRuntimeSwap":false,"template":"custom","approvedEngines":null},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["cleanMode"],"changes":{"cleanMode":{"from":false,"to":true}}}]},
     dm: {"status":200,"body":{"ok":true},"stored":{"profile":null,"adminMode":false,"allowBash":false,"autoMode":false,"cleanMode":true,"allowNetwork":false,"skillRuntimeSwap":false,"template":"custom","approvedEngines":null},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["cleanMode"],"changes":{"cleanMode":{"from":false,"to":true}}}]},
   },

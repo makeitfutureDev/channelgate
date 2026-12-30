@@ -19,7 +19,7 @@ const ALL_TOPICS = [
   { title: 'All commands', rows: [
     '`/help`, `/menu` — Show this guide, or this session’s reply menu.',
     '`/settings` — Open Agent, Access, MCP, Variables, Skills, Schedules, Diagnostics and You.',
-    '`/settings <option> <value>` — Change mode, Auto, Lean, network, access, VPN or the harness/license/model/effort by typing it. `/settings help` lists the options.',
+    '`/settings <option> <value>` — Change mode, Auto, Clean, network, access, VPN or the harness/license/model/effort by typing it. `/settings help` lists the options.',
     '`/secrets` — Open Variables. Enter credential values only in the settings window only you can see, or the protected browser page; stored values are never shown or prefilled.',
     '`/files [folder]` — Browse, download, edit eligible text, or upload files with write access. Over the HTTP endpoint connection it opens in a window only you can see.',
     '`/sendfile <path>` — Open a workspace file for download.',
@@ -35,7 +35,7 @@ const ALL_TOPICS = [
     '`/model [channel] [harness] [model|default]` — Change the runtime directly, subject to policy: this session’s, or with `channel` first the conversation’s default.',
     '`/license [channel] [any|name[, name…]|default]` — Where a harness has several licenses: show them, or choose the one this session (with `channel` first: the conversation) runs on and the ones to move to when it fails.',
     '`/harnesses [all|entry[, entry…]]` — Show which harnesses and licenses this conversation may run on. An organization admin sets the list (Enterprise); it must keep the license the conversation runs on.',
-    '`/mode [read|worker|admin]`, `/auto [on|off]`, `/lean channel [on|off]`, `/network [on|off]` — Show the conversation’s mode and options, or change them: an organization admin changes a space’s, the owner of a direct message their own mode and Auto; Lean and network are an organization admin’s everywhere.',
+    '`/mode [read|worker|admin]`, `/auto [on|off]`, `/clean-mode channel [on|off]`, `/network [on|off]` — Show the conversation’s mode and options, or change them: an organization admin changes a space’s, the owner of a direct message their own mode and Auto; Clean and network are an organization admin’s everywhere.',
     '`/workdir [path|none]`, `/folders [add <path> [ro|rw]|remove <path>|none]`, `/drive [link|off]` — Show the conversation’s work folder, additional folders and Google Drive folder, or change them: an organization admin changes them.',
     '`/agent-description <text>`, `/agent-examples <one; two; three>`, `/agent-hidden [on|off]` — Show or change how this space’s agent is described in the agent directory: whoever manages the space changes it.',
     '`/vpn [on|off]` — Where an administrator prepared a VPN for this space: show it, or turn it on or off. Whoever manages the space (in a direct message, its owner; in an older one, an organization admin) changes it; turning it on needs Network on.',
@@ -66,7 +66,7 @@ const ALL_TOPICS = [
   ] },
   { title: 'Settings, connections & access', rows: [
     '`/settings` opens private controls in this conversation. **Agent** manages conversation defaults, session overrides, and Read-only, Worker or Admin mode; **Access** sets who may use and manage the conversation.',
-    '**Auto** approves tool requests. **Lean** omits optional skills and connectors. **Allow network** is a separate switch. Changes follow your current permissions.',
+    '**Auto** approves tool requests. **Clean** omits optional skills and connectors. **Allow network** is a separate switch. Changes follow your current permissions.',
     'Use `/model` to choose the harness: Claude Code or Codex. Where a harness has several licenses — ones an admin added, or a dedicated Codex login set in the admin UI → Channel Runtime — the same picker and `/license` choose which to run on; when a license cannot answer, the turn moves to the next one you selected. **Diagnostics** shows the terminal commands that resume this session.',
     '**Variables**: where the app uses the HTTP endpoint connection, `/secrets` and the reply menu open a settings window (a dialog only you can see) that takes new values; otherwise a protected browser page does. Google Chat cannot mask text input, so never paste tokens or passwords into a message or a card posted in the conversation.',
     'Conversation values override personal values, then organization values. Organization changes are admin-only; hidden secrets may need admin approval for a new server.',
@@ -124,7 +124,7 @@ function topics() {
 
 const ICONS = {
   '/help': 'help', '/settings': 'settings', '/secrets': 'key', '/files': 'folder_open', '/sendfile': 'download',
-  '/status': 'monitoring', '/jobs': 'pending_actions', '/fork': 'call_split', '/model': 'tune', '/license': 'badge', '/harnesses': 'verified_user', '/mode': 'shield', '/auto': 'bolt', '/lean': 'compress', '/network': 'public', '/workdir': 'folder_special', '/agent-description': 'travel_explore', '/effort': 'speed', '/stop': 'stop_circle', '/clear': 'restart_alt',
+  '/status': 'monitoring', '/jobs': 'pending_actions', '/fork': 'call_split', '/model': 'tune', '/license': 'badge', '/harnesses': 'verified_user', '/mode': 'shield', '/auto': 'bolt', '/clean-mode': 'compress', '/network': 'public', '/workdir': 'folder_special', '/agent-description': 'travel_explore', '/effort': 'speed', '/stop': 'stop_circle', '/clear': 'restart_alt',
   '/tasks': 'checklist', '/context': 'data_usage', '/compact': 'compress', '/loop': 'repeat',
 };
 const QUICK_ICONS = ['person', 'groups', 'forum'];

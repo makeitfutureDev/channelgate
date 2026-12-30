@@ -1,9 +1,9 @@
-// What a conversation lets its agent do: its mode (Read-only, Worker, Admin), the Auto and Lean
+// What a conversation lets its agent do: its mode (Read-only, Worker, Admin), the Auto and Clean
 // options, the Allow network switch and skill model swapping. Declared once here, written by the
 // one posture writer below, the same on every door.
 //
 // A mode is a friendly name over stored flags (modes.js): `adminMode`, `allowBash`, and `autoMode`
-// beside them. The writer turns every change of the mode, Auto and Lean into ONE patch through
+// beside them. The writer turns every change of the mode, Auto and Clean into ONE patch through
 // modes.js modeSettingsPatch, the function every door used before the layer, so a mode is always
 // a coherent set of flags (Read-only clears Auto; Auto on Read-only selects Worker) whichever door
 // asked. Network and skill swapping are plain switches beside it.
@@ -42,13 +42,13 @@ export const followsTemplate = (meta: Meta | null | undefined): boolean =>
 const postureOf = (meta: Meta | null | undefined): Meta => project(meta || {});
 
 // ── Who may change them ───────────────────────────────────────────────────────────────────────
-// Owner decision: a shared conversation's mode, Auto, Lean and network switch are an organization
+// Owner decision: a shared conversation's mode, Auto, Clean and network switch are an organization
 // admin's, on every door of every chat system (a channel manager no longer changes them). In a
 // direct message its owner keeps the mode and Auto (today's behaviour, kept until the owner says
 // whether "admin only" covers a person's own direct message), except that only an organization
 // admin switches any conversation INTO Admin mode (owner decision 3). A change that keeps the mode
-// is not one. Lean and the network switch are an organization admin's everywhere, a direct message
-// included (owner decision: Lean is a testing switch). An existing Lean-on direct message stays on
+// is not one. Clean and the network switch are an organization admin's everywhere, a direct message
+// included (owner decision: Clean is a testing switch). An existing Clean-on direct message stays on
 // until an organization admin turns it off. Skill model swap follows the VPN's rule
 // (owner-or-manager-strict): a channel's managers, an organization admin, and in a direct message
 // its owner only when its stored manager rule admits them (an older one without a rule reads as
@@ -64,7 +64,7 @@ const anyParticipant = (): AuthorityRule => "participant";
 export const BY_VOICE = "The voice agent changes only what a thread runs on (harness, license, model and effort). Change this in the conversation's settings or by typing it in the chat.";
 const ADMIN_CARD_WHY = "Switching a conversation into or out of Admin mode through the agent needs an organization admin's approval card.";
 const SKILL_SWAP_ENTERPRISE = `${(ENTERPRISE_FEATURES as Record<string, string>).skillModelRouting} requires an active Enterprise license.`;
-const LEAN_BY_AGENT = "Lean is changed by an organization admin, in the conversation's settings or by typing /lean channel.";
+const CLEAN_BY_AGENT = "Clean is changed by an organization admin, in the conversation's settings or by typing /clean-mode channel.";
 // Through the agent (`change_setting`) the mode and Auto are an organization admin's everywhere,
 // a direct message included: the agent's tools never gave a direct message's owner more than that.
 const MODE_BY_AGENT = "Through the agent only an organization admin changes the mode.";
@@ -84,13 +84,12 @@ const modeDetail = (meta: Meta): string => [
   "• read — read-only; other tools ask for approval",
   "• worker — commands and file writes inside the conversation's container",
   "• admin — every tool without asking for organization admins; Worker with the selected options for everyone else",
-  "Auto, Lean and network are separate options: /auto, /lean channel, /network.",
+  "Auto, Clean and network are separate options: /auto, /clean-mode channel, /network.",
   networkGuidance(meta),
 ].join("\n");
 
-// `/lean on` without the scope word is meant for one thread (the brief's grammar). Lean for one
-// thread is not built yet, so that form refuses instead of quietly changing every thread.
-const LEAN_FOR_ONE_THREAD = "Lean for this thread alone is not available yet. Type /lean channel on or /lean channel off to change it for the whole conversation.";
+// The scope word makes changing the conversation explicit. /clean changes the thread.
+const CLEAN_SCOPE_HELP = "Type /clean-mode channel on or /clean-mode channel off for the whole conversation. Use /clean or /clean off for this thread.";
 
 // ── Reading ───────────────────────────────────────────────────────────────────────────────────
 type Read<V> = { value: V; effective: V; inheritedFrom: "template" | null };
@@ -149,17 +148,17 @@ const auto: SettingDefinition<boolean> = {
   command: { name: "auto", usage: "/auto [on|off]" },
 };
 
-const lean: SettingDefinition<boolean> = {
+const clean: SettingDefinition<boolean> = {
   ...base,
   key: POSTURE_LEAN,
-  label: "Lean",
+  label: "Clean",
   description: "Run the bare model, without skills or connectors.",
   kind: "toggle",
   authority: adminOnly,
-  doors: everyDoor({ tool: { excluded: LEAN_BY_AGENT } }),
+  doors: everyDoor({ tool: { excluded: CLEAN_BY_AGENT } }),
   read: async (ctx) => readPosture(ctx, flag("cleanMode")),
   parse: parseSwitch,
-  command: { name: "lean", usage: "/lean channel [on|off]", needsScopeWord: LEAN_FOR_ONE_THREAD },
+  command: { name: "clean-mode", aliases: ["lean"], usage: "/clean-mode channel [on|off]", needsScopeWord: CLEAN_SCOPE_HELP },
 };
 
 const network: SettingDefinition<boolean> = {
@@ -191,7 +190,7 @@ const skillSwap: SettingDefinition<boolean> = {
   parse: parseSwitch,
 };
 
-export const POSTURE_SETTINGS: readonly SettingDefinition[] = Object.freeze([mode, auto, lean, network, skillSwap].map((definition) => Object.freeze(definition) as unknown as SettingDefinition));
+export const POSTURE_SETTINGS: readonly SettingDefinition[] = Object.freeze([mode, auto, clean, network, skillSwap].map((definition) => Object.freeze(definition) as unknown as SettingDefinition));
 
 // ── The writer ────────────────────────────────────────────────────────────────────────────────
 // The stored flags each setting reads, as a turn reads them.
@@ -214,7 +213,7 @@ export function postureOutcomes(before: Meta, after: Meta): OutcomeDiff[] {
 
 /**
  * The keys to write over `current` for these changes: one modeSettingsPatch for the mode, Auto
- * and Lean, the two switches beside it, and for a template-following direct message the template's
+ * and Clean, the two switches beside it, and for a template-following direct message the template's
  * values made its own. Null when nothing would move.
  */
 export function posturePatch(current: Meta, changes: ReadonlyMap<string, unknown>): Partial<Meta> | null {

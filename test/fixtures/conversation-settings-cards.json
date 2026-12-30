@@ -555,7 +555,7 @@
    },
    {
     "type": "TextBlock",
-    "text": "Mode: Read-only — Only organization admins change a shared conversation's mode, Auto and Lean.",
+    "text": "Mode: Read-only — Only organization admins change a shared conversation's mode, Auto and Clean.",
     "wrap": true
    },
    {
@@ -654,12 +654,12 @@
    },
    {
     "type": "TextBlock",
-    "text": "Auto: Off — Only organization admins change a shared conversation's mode, Auto and Lean.",
+    "text": "Auto: Off — Only organization admins change a shared conversation's mode, Auto and Clean.",
     "wrap": true
    },
    {
     "type": "TextBlock",
-    "text": "Lean: Off — Only organization admins can change that.",
+    "text": "Clean: Off — Only organization admins can change that.",
     "wrap": true
    },
    {
@@ -3464,7 +3464,7 @@
      },
      {
       "type": "TextBlock",
-      "text": "Mode: Read-only — Only organization admins change a shared conversation's mode, Auto and Lean.",
+      "text": "Mode: Read-only — Only organization admins change a shared conversation's mode, Auto and Clean.",
       "wrap": true,
       "spacing": "Small"
      },
@@ -3514,13 +3514,13 @@
      },
      {
       "type": "TextBlock",
-      "text": "Auto: Off — Only organization admins change a shared conversation's mode, Auto and Lean.",
+      "text": "Auto: Off — Only organization admins change a shared conversation's mode, Auto and Clean.",
       "wrap": true,
       "spacing": "Small"
      },
      {
       "type": "TextBlock",
-      "text": "Lean: Off — Only organization admins can change that.",
+      "text": "Clean: Off — Only organization admins can change that.",
       "wrap": true,
       "spacing": "Small"
      },
@@ -7219,7 +7219,7 @@
    },
    {
     "type": "TextBlock",
-    "text": "Mode: Read-only — Only organization admins change a shared conversation's mode, Auto and Lean.",
+    "text": "Mode: Read-only — Only organization admins change a shared conversation's mode, Auto and Clean.",
     "wrap": true
    },
    {
@@ -7318,12 +7318,12 @@
    },
    {
     "type": "TextBlock",
-    "text": "Auto: Off — Only organization admins change a shared conversation's mode, Auto and Lean.",
+    "text": "Auto: Off — Only organization admins change a shared conversation's mode, Auto and Clean.",
     "wrap": true
    },
    {
     "type": "TextBlock",
-    "text": "Lean: Off — Only organization admins can change that.",
+    "text": "Clean: Off — Only organization admins can change that.",
     "wrap": true
    },
    {
@@ -8087,17 +8087,17 @@
      },
      {
       "textParagraph": {
-       "text": "Mode: Read-only — Only organization admins change a shared conversation&#39;s mode, Auto and Lean."
+       "text": "Mode: Read-only — Only organization admins change a shared conversation&#39;s mode, Auto and Clean."
       }
      },
      {
       "textParagraph": {
-       "text": "Auto: Off — Only organization admins change a shared conversation&#39;s mode, Auto and Lean."
+       "text": "Auto: Off — Only organization admins change a shared conversation&#39;s mode, Auto and Clean."
       }
      },
      {
       "textParagraph": {
-       "text": "Lean: Off — Only organization admins can change that."
+       "text": "Clean: Off — Only organization admins can change that."
       }
      },
      {
@@ -10200,17 +10200,17 @@
      },
      {
       "textParagraph": {
-       "text": "Mode: Read-only — Only organization admins change a shared conversation&#39;s mode, Auto and Lean."
+       "text": "Mode: Read-only — Only organization admins change a shared conversation&#39;s mode, Auto and Clean."
       }
      },
      {
       "textParagraph": {
-       "text": "Auto: Off — Only organization admins change a shared conversation&#39;s mode, Auto and Lean."
+       "text": "Auto: Off — Only organization admins change a shared conversation&#39;s mode, Auto and Clean."
       }
      },
      {
       "textParagraph": {
-       "text": "Lean: Off — Only organization admins can change that."
+       "text": "Clean: Off — Only organization admins can change that."
       }
      },
      {
@@ -12433,7 +12433,7 @@
    },
    {
     "type": "TextBlock",
-    "text": "Mode: Read-only — Only organization admins change a shared conversation's mode, Auto and Lean.",
+    "text": "Mode: Read-only — Only organization admins change a shared conversation's mode, Auto and Clean.",
     "wrap": true
    },
    {
@@ -12532,12 +12532,12 @@
    },
    {
     "type": "TextBlock",
-    "text": "Auto: Off — Only organization admins change a shared conversation's mode, Auto and Lean.",
+    "text": "Auto: Off — Only organization admins change a shared conversation's mode, Auto and Clean.",
     "wrap": true
    },
    {
     "type": "TextBlock",
-    "text": "Lean: Off — Only organization admins can change that.",
+    "text": "Clean: Off — Only organization admins can change that.",
     "wrap": true
    },
    {
@@ -13311,17 +13311,17 @@
      },
      {
       "textParagraph": {
-       "text": "Mode: Read-only — Only organization admins change a shared conversation&#39;s mode, Auto and Lean."
+       "text": "Mode: Read-only — Only organization admins change a shared conversation&#39;s mode, Auto and Clean."
       }
      },
      {
       "textParagraph": {
-       "text": "Auto: Off — Only organization admins change a shared conversation&#39;s mode, Auto and Lean."
+       "text": "Auto: Off — Only organization admins change a shared conversation&#39;s mode, Auto and Clean."
       }
      },
      {
       "textParagraph": {
-       "text": "Lean: Off — Only organization admins can change that."
+       "text": "Clean: Off — Only organization admins can change that."
       }
      },
      {

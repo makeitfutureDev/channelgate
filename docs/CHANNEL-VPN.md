@@ -32,11 +32,11 @@ After the operator completes setup below, use any of these controls:
   schedule, background work or a loop).
 - In the admin web UI, open the channel and use **VPN** beside **Network**. Changes save immediately.
 - In Slack, open the channel's **⚙️ Settings → General Settings**; the **VPN** row sits under the
-  Auto/Lean/Network switches, with **Turn on** / **Turn off** / **Refresh**.
+  Auto/Clean/Network switches, with **Turn on** / **Turn off** / **Refresh**.
 
 Channel managers and organization admins may switch it; in a direct message its owner may when
 its stored manager rule admits them (an older direct message without one reads as admins-only).
-Admitted members may read its status. The **Network** switch it depends on, like **Lean**, is an
+Admitted members may read its status. The **Network** switch it depends on, like **Clean**, is an
 organization admin's alone, on every door.
 Tool calls retain the gateway's normal control-plane approval policy. Every mutation rechecks
 current access at the effect boundary. The web interface requires an active admin session.

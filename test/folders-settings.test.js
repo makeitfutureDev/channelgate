@@ -217,7 +217,7 @@ test("no generated settings file carries a bare gateway server rule, in any mode
   assert.equal(namespacesFor([{ namespace: "mcp__gateway" }]).includes("mcp__gateway"), false);
 });
 
-// The exact allow list of the shared settings file, pinned for the three modes x Auto x Lean. A
+// The exact allow list of the shared settings file, pinned for the three modes x Auto x Clean. A
 // rule that appears or disappears in any cell fails here and is reviewed as a policy change.
 test("the allow list is exactly the mode's tools, the whole-server rules and the named gateway tools", async () => {
   const wholeServers = ["mcp__composio-user", "mcp__composio-agent", "mcp__make-toolbox"];
@@ -232,7 +232,7 @@ test("the allow list is exactly the mode's tools, the whole-server rules and the
       const label = `${mode} auto=${autoMode} lean=${cleanMode}`;
       const settings = await buildSettings({ _slug: "claude-exact-allow", ...flags, autoMode, cleanMode, allowedMcps: [] });
       // Read mode without Auto is the one cell with no shell: it gets the narrow memory writes
-      // instead (channel memory is off in Lean).
+      // instead (channel memory is off in Clean).
       const shellGranted = mode !== "read" || autoMode;
       const expected = [...read, ...(shellGranted ? shell : cleanMode ? [] : memory), ...(cleanMode ? [] : [...wholeServers, ...named])];
       assert.deepEqual(settings.permissions.allow, expected, label);

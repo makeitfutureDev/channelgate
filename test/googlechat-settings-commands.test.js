@@ -26,6 +26,10 @@ async function fixture({ admin = true } = {}) {
 
 test('parser maps typed settings to the guarded card actions and rejects anything else', () => {
   assert.deepEqual(parseSettingsCommand('auto on'), { action: 'settings.access', data: { field: 'autoMode', access_autoMode: 'on' } });
+  const cleanOn = { action: 'settings.access', data: { field: 'cleanMode', access_cleanMode: 'on' } };
+  assert.deepEqual(parseSettingsCommand('clean on'), cleanOn);
+  assert.deepEqual(parseSettingsCommand('lean on'), cleanOn);
+  assert.match(parseSettingsCommand('lean maybe').error, /\/settings clean on\|off/);
   assert.deepEqual(parseSettingsCommand('Mode Read'), { action: 'settings.access', data: { field: 'mode', access_mode: 'read' } });
   assert.deepEqual(parseSettingsCommand('managers members'), { action: 'settings.access', data: { field: 'manageAccess', access_manageAccess: 'members' } });
   assert.deepEqual(parseSettingsCommand('skillswap on'), { action: 'settings.access', data: { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'on' } });

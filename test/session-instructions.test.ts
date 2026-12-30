@@ -156,7 +156,7 @@ test("every attempt states Mode and Auto for THIS attempt", () => {
   assert.match(postureSwitchesNote(undefined, undefined), /Mode and Auto for this attempt are unknown/);
   const note = runtimeAccessPreamble({ backend: "host" }, { clean: true, allowNetwork: false, dangerouslySkip: false, mode: "admin", autoMode: true });
   const order = ["Mode for THIS attempt: **admin**", "Clean mode for this attempt", "Network policy for THIS attempt"].map((line) => note.indexOf(line));
-  assert.ok(order.every((at) => at > 0) && order[0] < order[1] && order[1] < order[2], "beside the Lean and network lines");
+  assert.ok(order.every((at) => at > 0) && order[0] < order[1] && order[1] < order[2], "beside the Clean and network lines");
 });
 
 // ── Through the run path ─────────────────────────────────────────────────────────────────────
@@ -190,7 +190,7 @@ function settings() {
 }
 
 for (const lean of [false, true]) {
-  test(`Claude, Lean ${lean ? "on" : "off"}: a switch turned off mid-thread reaches the resumed session once`, async () => {
+  test(`Claude, Clean ${lean ? "on" : "off"}: a switch turned off mid-thread reaches the resumed session once`, async () => {
     settings();
     const { entry, turn, set } = await conversation(lean ? "LEAN" : "PLAIN", "claude", { cleanMode: lean });
     const first = await turn("reply ok");
@@ -199,17 +199,17 @@ for (const lean of [false, true]) {
     assert.match(String(first.context.prompt), /Auto for THIS attempt: \*\*on\*\*/);
     const file = first.context.runtime.instructionFile;
     assert.equal(file, path.join(first.context.cwd, "CLAUDE.md"));
-    if (lean) assert.match(file, /clean-workspaces/, "a Lean turn's file is in its Lean workspace");
+    if (lean) assert.match(file, /clean-workspaces/, "a Clean turn's file is in its Clean workspace");
     assert.equal(instructions.recordedInstructionsDigest(entry.slug, first.context.session.id), (await instructions.readInstructionsSnapshot(file)).digest, "recorded at session start");
 
     await set({ autoMode: false });
-    const second = await turn("what are the values of Mode, Auto, Lean and Network?");
+    const second = await turn("what are the values of Mode, Auto, Clean and Network?");
     assert.equal(second.context.session.fresh, false, "precondition: the thread resumes its session");
     assert.equal(second.context.session.id, first.context.session.id);
     const prompt = String(second.context.prompt);
     assert.ok(prompt.includes(REFRESH), "the resumed session is told the instructions changed");
     assert.match(prompt, /BEGIN CURRENT GATEWAY INSTRUCTIONS -----\n<!-- GATEWAY-INSTRUCTIONS:START -->[\s\S]*- Auto: \*\*off\*\*[\s\S]*----- END CURRENT GATEWAY INSTRUCTIONS/);
-    assert.match(prompt, new RegExp(`- Lean: \\*\\*${lean ? "on" : "off"}\\*\\*`));
+    assert.match(prompt, new RegExp(`- Clean: \\*\\*${lean ? "on" : "off"}\\*\\*`));
     assert.match(prompt, /Auto for THIS attempt: \*\*off\*\*/);
     assert.ok(prompt.indexOf(REFRESH) < prompt.indexOf("[Gateway container access for THIS attempt]"), "the per-attempt facts come after it");
 

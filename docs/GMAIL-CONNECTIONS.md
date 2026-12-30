@@ -49,7 +49,7 @@ Only your authenticated runs receive your connection. The server name is
 `my-gmail-<connection id>`; its instructions identify the account and alias. Say which alias you
 mean when several accounts could answer. Connection ownership protects credentials; an answer
 posted in a shared chat is visible to that chat's participants. Use your direct message for
-private mail work. Personal direct connections are omitted from Lean and untrusted run-API
+private mail work. Personal direct connections are omitted from Clean and untrusted run-API
 requests. Read mode also restricts Gmail to read tools even for a write-enabled account.
 
 When Google requires a response, ChannelGate posts a notice in the thread. Open your own

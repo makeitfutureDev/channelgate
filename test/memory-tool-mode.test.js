@@ -47,14 +47,14 @@ async function memoryCalls(client) {
 }
 
 for (const engine of ["claude", "codex"]) {
-  test(`${engine}: trusted admin in Admin + saved Lean can search, read and save memory`, async (t) => {
+  test(`${engine}: trusted admin in Admin + saved Clean can search, read and save memory`, async (t) => {
     const { client, cwd, slug } = await fixture(t, engine);
     const [search, read, save] = await memoryCalls(client);
     assert.match(search, /MEMORY.md.*Friday/is);
     assert.match(read, /meetings happen Friday/);
     assert.match(save, /✅ Memory updated/);
     assert.match(await readFile(path.join(cwd, "MEMORY.md"), "utf8"), /release checklists/);
-    assert.equal((await getChannelMeta(slug)).cleanMode, true, "effective context never changes saved Lean");
+    assert.equal((await getChannelMeta(slug)).cleanMode, true, "effective context never changes saved Clean");
   });
 
   for (const options of [
@@ -63,7 +63,7 @@ for (const engine of ["claude", "codex"]) {
     { memory: false },
     { principal: "agent", toolset: "agent-message" },
   ]) {
-    test(`${engine}: Lean memory stays disabled for ${JSON.stringify(options)}`, async (t) => {
+    test(`${engine}: Clean memory stays disabled for ${JSON.stringify(options)}`, async (t) => {
       const { client, cwd } = await fixture(t, engine, options);
       const before = await readFile(path.join(cwd, "MEMORY.md"), "utf8");
       for (const result of await memoryCalls(client)) assert.match(result, /memory is disabled/i);
@@ -77,7 +77,7 @@ for (const engine of ["claude", "codex"]) {
     for (const result of await memoryCalls(client)) assert.match(result, /memory is disabled/i);
   });
 
-  test(`${engine}: API admin context uses the same Admin + Lean exception`, async (t) => {
+  test(`${engine}: API admin context uses the same Admin + Clean exception`, async (t) => {
     const { client } = await fixture(t, engine, { principal: "api" });
     const [search, read, save] = await memoryCalls(client);
     assert.match(search, /MEMORY.md.*Friday/is);
@@ -85,7 +85,7 @@ for (const engine of ["claude", "codex"]) {
     assert.match(save, /✅ Memory updated/);
   });
 
-  test(`${engine}: reduced memory reviewer still honors saved Lean`, async (t) => {
+  test(`${engine}: reduced memory reviewer still honors saved Clean`, async (t) => {
     const { client } = await fixture(t, engine, { admin: false, toolset: "memory-review" });
     const tools = (await client.listTools()).tools.map((tool) => tool.name);
     assert.deepEqual(tools, ["update_channel_memory"]);

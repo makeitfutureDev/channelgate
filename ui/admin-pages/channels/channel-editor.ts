@@ -101,7 +101,7 @@ export function renderChannelEditor(context: EditorContext, ch: ChannelRow, rere
       h("div", null, h("p", { class: "fldlab" }, "Mode"), h("div", { class: "cap-cards ch-capcards" }, caps)),
       h("div", { class: "mode-options" }, h("p", { class: "fldlab" }, "Special modes"),
         toggleRow(auto, "Auto", "Automatically approve tool requests for all members. Enables Worker when Read-only is selected."),
-        toggleRow(clean, "Lean", "Bare model without skills or connectors. In Admin mode, applies to non-admins."))),
+        toggleRow(clean, "Clean", "Bare model without skills or connectors. In Admin mode, applies to non-admins."))),
     profile, profileHelp, admin, bash,
     h("div", { class: "grid grid-2" }, field("Who can use it here", access, accessHelp), field("Who can manage this channel", manage, manageHelp)),
     toggleRow(network, "Network", copy.networkNote, "ch-network-wrap"),
@@ -135,7 +135,7 @@ export function renderChannelEditor(context: EditorContext, ch: ChannelRow, rere
   const emailHost = h("div", { class: "ch-email-accounts" });
   const connectionsPane = h("div", { class: "subpane", dataset: { pane: "connections" } },
     inventory,
-    h("p", { class: "hint" }, "Shared accounts for this conversation. Each person's personal accounts are listed on their user page. Save key changes before refreshing. Lean mode can omit connections during a run."),
+    h("p", { class: "hint" }, "Shared accounts for this conversation. Each person's personal accounts are listed on their user page. Save key changes before refreshing. Clean mode can omit connections during a run."),
     h("div", { class: "tok-fields" },
       h("label", { class: "field" },
         h("span", null, "Shared Composio token (", h("code", null, "composio"), "; personal ", h("code", null, "composio-user"), " stays available)"),

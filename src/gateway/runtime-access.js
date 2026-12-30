@@ -53,7 +53,7 @@ function cleanModeNote(clean) {
   return "Clean mode for this attempt is unknown because the resolved run mode was not supplied. Do not infer it from missing tools alone.";
 }
 
-// The conversation's Mode and Auto switches as THIS attempt runs them, beside the Lean and network
+// The conversation's Mode and Auto switches as THIS attempt runs them, beside the Clean and network
 // lines. A resumed Claude Code session keeps the instruction file's managed block from the turn it
 // started on (engines/contract.js `resumeKeepsInstructions`), so without this a switch changed
 // mid-thread was answered with its old value; the per-attempt fact supersedes that copy.
@@ -70,7 +70,7 @@ export function postureSwitchesNote(mode, autoMode, { shellReads = false, heldRe
   return `Mode for THIS attempt: **${mode}** — ${MODE_NOTES[mode]}. Auto for THIS attempt: **${autoMode ? "on" : "off"}** — ${autoNote(autoMode)}. `
     + (mode === "read" && !autoMode ? `${shellReads ? READ_ONLY_SHELL_READS : READ_ONLY_FILE_TOOLS} ` : "")
     + (heldReadOnly
-      ? "This request is held read-only and without skills or connectors whatever this conversation's switches are: the Mode, Auto and Lean values in the gateway instructions are the conversation's own and still apply to its other turns, not to this one. These facts supersede them for this request."
+      ? "This request is held read-only and without skills or connectors whatever this conversation's switches are: the Mode, Auto and Clean values in the gateway instructions are the conversation's own and still apply to its other turns, not to this one. These facts supersede them for this request."
       : "These are this conversation's current switches; they supersede earlier turns and any earlier copy of the gateway instructions in this session.");
 }
 

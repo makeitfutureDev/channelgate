@@ -1,12 +1,12 @@
-// QA FT-02-A (0.7.3, both engines): a Lean conversation's instruction file held only the channel's
-// seed — the gateway's managed block (the do-not-edit note, the Mode/Auto/Lean/Network switches and
-// the hard rules) was missing. A Lean turn runs in the conversation's Lean workspace under the
+// QA FT-02-A (0.7.3, both engines): a Clean conversation's instruction file held only the channel's
+// seed — the gateway's managed block (the do-not-edit note, the Mode/Auto/Clean/Network switches and
+// the hard rules) was missing. A Clean turn runs in the conversation's Clean workspace under the
 // runtime root (cleanWorkspaceFolder), and that folder fell to the custom-project branch of
 // ensureInstructionFiles: a create-once copy of the channel's instructions, or of the admin's
 // global instructions when the channel had none, never refreshed. Claude reads that file as
 // --append-system-prompt-file and Codex through its AGENTS.md link, so neither engine got the rules
-// that "ride clean mode too". The Lean workspace is now block-managed like the default workspace,
-// with the block Lean is owed: switches and hard rules, never the global instructions.
+// that "ride clean mode too". The Clean workspace is now block-managed like the default workspace,
+// with the block Clean is owed: switches and hard rules, never the global instructions.
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -23,7 +23,7 @@ const GLOBAL = "Organization-wide rule: GLOBAL-LEAN-PROBE.";
 const read = (dir: string) => readFileSync(path.join(dir, "CLAUDE.md"), "utf8");
 
 // The admin's global instructions are an Enterprise setting; set them for the whole file so every
-// case proves they reach a non-Lean run and never a Lean one.
+// case proves they reach a non-Clean run and never a Clean one.
 testLicenseEnv({ tier: "enterprise" });
 saveSettings({ agentsInstructions: GLOBAL });
 test.after(() => {
@@ -32,36 +32,36 @@ test.after(() => {
 });
 
 function assertLeanBlock(content: string, label: string) {
-  assert.equal(splitGatewayBlock(content).found, true, `${label}: the Lean file carries the managed block`);
+  assert.equal(splitGatewayBlock(content).found, true, `${label}: the Clean file carries the managed block`);
   assert.match(content, /This conversation's switches/, label);
-  assert.match(content, /Lean: \*\*on\*\*/, label);
+  assert.match(content, /Clean: \*\*on\*\*/, label);
   assert.match(content, /Hard rules \(not optional\)/, label);
-  assert.doesNotMatch(content, /GLOBAL-LEAN-PROBE/, `${label}: Lean never carries the admin's global instructions`);
+  assert.doesNotMatch(content, /GLOBAL-LEAN-PROBE/, `${label}: Clean never carries the admin's global instructions`);
 }
 
-test("a Lean conversation's workspace file carries the managed block, for both engines, and follows the switches", async () => {
+test("a Clean conversation's workspace file carries the managed block, for both engines, and follows the switches", async () => {
   const slug = "lean-block-probe";
-  const meta: Meta = { name: "Lean block probe", allowedMcps: [], allowBash: true, cleanMode: true };
+  const meta: Meta = { name: "Clean block probe", allowedMcps: [], allowBash: true, cleanMode: true };
   const { cwd } = await ensureChannelFolder(slug, meta);
-  assert.equal(cwd, cleanWorkspaceFolder(slug, undefined), "a Lean turn runs in the Lean workspace");
+  assert.equal(cwd, cleanWorkspaceFolder(slug, undefined), "a Clean turn runs in the Clean workspace");
   let content = read(cwd);
   assertLeanBlock(content, "first turn");
   assert.match(content, /Mode: \*\*worker\*\*/);
   assert.match(content, /Network: \*\*off\*\*/);
-  assert.match(splitGatewayBlock(content).rest, /^\s*# Lean block probe/, "the channel's seed stays below the block");
+  assert.match(splitGatewayBlock(content).rest, /^\s*# Clean block probe/, "the channel's seed stays below the block");
   // Codex reads AGENTS.md in the cwd: the same file through the mirror link.
   assert.equal(lstatSync(path.join(cwd, "AGENTS.md")).isSymbolicLink(), true);
   assert.equal(readlinkSync(path.join(cwd, "AGENTS.md")), "CLAUDE.md");
-  // Lean leaves memory out: no memory skill is materialized beside the file.
+  // Clean leaves memory out: no memory skill is materialized beside the file.
   assert.equal(existsSync(path.join(cwd, ".claude", "skills", "channel-memory")), false);
 
-  // The default workspace (a non-Lean run's) is unchanged: Lean off and the global instructions in.
+  // The default workspace (a non-Clean run's) is unchanged: Clean off and the global instructions in.
   const defaultContent = read(workspaceFolder(slug, undefined));
   assert.equal(splitGatewayBlock(defaultContent).found, true);
-  assert.match(defaultContent, /Lean: \*\*off\*\*/);
+  assert.match(defaultContent, /Clean: \*\*off\*\*/);
   assert.match(defaultContent, /GLOBAL-LEAN-PROBE/);
 
-  // A later switch change reaches the Lean file on the next turn, like the default folder's block.
+  // A later switch change reaches the Clean file on the next turn, like the default folder's block.
   await ensureChannelFolder(slug, { ...meta, autoMode: true, allowNetwork: true });
   content = read(cwd);
   assertLeanBlock(content, "after a switch change");
@@ -70,7 +70,7 @@ test("a Lean conversation's workspace file carries the managed block, for both e
   assert.equal((content.match(/GATEWAY-INSTRUCTIONS:START/g) || []).length, 1, "refreshed in place, never stacked");
 });
 
-test("an existing block-less Lean file is migrated: generated text replaced, a person's rule kept", async () => {
+test("an existing block-less Clean file is migrated: generated text replaced, a person's rule kept", async () => {
   // What the old create-once branch wrote for a channel without its own instructions: the global
   // instructions. It is generated boilerplate and is dropped for the seed.
   const leaked = "lean-legacy-global";
@@ -95,22 +95,22 @@ test("an existing block-less Lean file is migrated: generated text replaced, a p
   assert.match(splitGatewayBlock(withRule).rest, /Always answer in French\.\n$/);
 });
 
-test("a /clean thread in a non-Lean conversation gets the Lean block; the shared default folder keeps its own", async () => {
+test("a /clean thread in a non-Clean conversation gets the Clean block; the shared default folder keeps its own", async () => {
   const slug = "lean-thread-probe";
-  const channelMeta: Meta = { name: "Lean thread probe", allowedMcps: [], adminMode: true, allowBash: true };
+  const channelMeta: Meta = { name: "Clean thread probe", allowedMcps: [], adminMode: true, allowBash: true };
   const { cwd } = await ensureChannelFolder(slug, channelMeta, { runMeta: { ...channelMeta, cleanMode: true } });
   assert.equal(cwd, cleanWorkspaceFolder(slug, undefined));
   const content = read(cwd);
   assertLeanBlock(content, "/clean thread");
   assert.match(content, /Mode: \*\*admin\*\*/);
   const defaultContent = read(workspaceFolder(slug, undefined));
-  assert.match(defaultContent, /Lean: \*\*off\*\*/);
+  assert.match(defaultContent, /Clean: \*\*off\*\*/);
   assert.match(defaultContent, /GLOBAL-LEAN-PROBE/);
 });
 
-test("update_channel_instructions on a Lean conversation keeps the Lean file's managed block", async () => {
+test("update_channel_instructions on a Clean conversation keeps the Clean file's managed block", async () => {
   const slug = "lean-update-probe";
-  const meta: Meta = { name: "Lean update probe", allowedMcps: [], cleanMode: true };
+  const meta: Meta = { name: "Clean update probe", allowedMcps: [], cleanMode: true };
   await ensureChannelFolder(slug, meta);
   const { path: file } = await updateChannelInstructions(slug, meta, { text: "Keep replies short." });
   assert.equal(file, path.join(cleanWorkspaceFolder(slug, undefined), "CLAUDE.md"));

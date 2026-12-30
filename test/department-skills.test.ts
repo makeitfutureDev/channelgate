@@ -185,7 +185,7 @@ test("a person of the department gets its always active skills on their own path
     const { userSkills } = lists.skillGrantLists(await runGrants(author, untrusted), { clean: false });
     assert.deepEqual(userSkills, [], `${author || "no author"}${untrusted ? " (untrusted)" : ""}`);
   }
-  // Lean offers nothing beyond the gateway's own skills, as for every other tier.
+  // Clean offers nothing beyond the gateway's own skills, as for every other tier.
   assert.deepEqual(lists.skillGrantLists(await runGrants("U_DS_MEM"), { clean: true }).userSkills, []);
   // Approval lost: no standing, no skills; restored: back on the next turn.
   await setUser("U_DS_MEM", { approved: false });

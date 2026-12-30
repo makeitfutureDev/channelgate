@@ -59,7 +59,7 @@ test("no change, a fresh record and the other person's own turn say nothing they
   assert.doesNotMatch(anonymous, /mine/);
 });
 
-test("the turn's offer splits personal grants from thread grants, and Lean offers nothing", () => {
+test("the turn's offer splits personal grants from thread grants, and Clean offers nothing", () => {
   assert.deepEqual(turnSkillOffer({ authorId: "U_A", sharedSkills: ["org"], userSkills: ["mine", "thread-skill"], threadSkills: ["thread-skill"], clean: false }),
     { owner: "U_A", shared: ["org", "thread-skill"], personal: ["mine"] });
   assert.deepEqual(turnSkillOffer({ authorId: "", sharedSkills: ["org"], userSkills: ["x"], clean: false }), { owner: "", shared: ["org"], personal: [] });

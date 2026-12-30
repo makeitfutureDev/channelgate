@@ -5,7 +5,7 @@
 // harness switch silently read the other list. These tests pin the one list down: how records in
 // the retired shape read and are rewritten, the audit row that names both old lists, each
 // adapter's report of what it cannot open (shown on /status and the doors, never posted), the doors, a Claude to
-// Codex failover, a pinned-harness thread, and the behaviour that must not move (Lean mode, the
+// Codex failover, a pinned-harness thread, and the behaviour that must not move (Clean mode, the
 // Composio identities, the Make toolbox).
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -389,12 +389,12 @@ test("the gateway tools list and remove from the one list whichever harness runs
 
 // ── What must not move ──────────────────────────────────────────────────────────────────────
 
-test("Lean mode, the Composio identities and the Make toolbox behave exactly as before", async () => {
+test("Clean mode, the Composio identities and the Make toolbox behave exactly as before", async () => {
   const list = [codexGithub, claudeLinear];
   for (const engine of ["claude", "codex"]) {
     const lean = await buildEngineMcpRuntime({ clean: true, engine, allowedMcps: list });
-    assert.deepEqual(JSON.parse(lean.mcpConfigJson), { mcpServers: {} }, `${engine}: Lean injects nothing`);
-    assert.deepEqual(lean.unavailableConnections, [], `${engine}: Lean reports nothing`);
+    assert.deepEqual(JSON.parse(lean.mcpConfigJson), { mcpServers: {} }, `${engine}: Clean injects nothing`);
+    assert.deepEqual(lean.unavailableConnections, [], `${engine}: Clean reports nothing`);
   }
   const identity = { channelId: "C_ONE_LIST_PIN", slug: "one-list-pin", authorId: "U_ONE_LIST", threadKey: "9.000", origin: "slack_foreground" };
   for (const engine of ["claude", "codex"]) {

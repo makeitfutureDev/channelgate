@@ -50,7 +50,7 @@ for (const engine of ["claude", "codex"]) {
     const { instructions, tools } = await payload(engine, "full");
     assert.ok(tools.includes("list_settings") && tools.includes("change_setting"), "a member is offered both tools the route names");
     assert.ok(instructions.includes(SETTINGS_ROUTING), "the route is in the instructions every turn receives");
-    assert.match(instructions, /this conversation's settings \(mode, Auto, Lean, network, work folder, additional folders, Drive, VPN, agent directory profile\), this thread's harness, license, model or effort, or the requester's own, call list_settings or change_setting/);
+    assert.match(instructions, /this conversation's settings \(mode, Auto, Clean, network, work folder, additional folders, Drive, VPN, agent directory profile\), this thread's harness, license, model or effort, or the requester's own, call list_settings or change_setting/);
     assert.match(instructions, /the switches in the instructions are not the full list/);
     // SETTINGS-FOLD-01: another folder is the work-folder setting, never a shell `cd`.
     // Only a lasting move: "work in src/ for this task" must not rewrite the conversation's work folder.
@@ -76,7 +76,7 @@ test("toolsets that cannot change a setting never carry the route", async () => 
   }
 });
 
-test("the managed block points settings at list_settings / change_setting, Lean included", () => {
+test("the managed block points settings at list_settings / change_setting, Clean included", () => {
   for (const meta of [{}, { allowBash: true }, { cleanMode: true }, { adminMode: true, autoMode: true }, { isDM: true }]) {
     const block = gatewayInstructionsBlock(meta);
     // SETTINGS-CONV-KEYS-04: the switch list is not the answer to "which settings does this conversation have?".

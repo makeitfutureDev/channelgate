@@ -24,7 +24,7 @@ const selects = {
   manageAccess: [["Org admins only", "admins"], ["Approved channel members", "members"], ["Named managers", "custom"]],
 };
 const labels = { mode: "Mode", access: "Who can use it here", manageAccess: "Who can manage this channel" };
-const flags = [["Auto — automatically approve tool requests", "autoMode"], ["Lean — bare model without skills or connectors", "cleanMode"], ["Network — tell the engine network use is allowed", "allowNetwork"], ["Skill model swap — a skill's preferred engine/model may take over the turn", "skillRuntimeSwap"]];
+const flags = [["Auto — automatically approve tool requests", "autoMode"], ["Clean — bare model without skills or connectors", "cleanMode"], ["Network — tell the engine network use is allowed", "allowNetwork"], ["Skill model swap — a skill's preferred engine/model may take over the turn", "skillRuntimeSwap"]];
 const userLists = [["allowedUsers", "Named members — approved users who can use it whatever the setting above"], ["managers", "Named managers (when selected above)"]];
 
 // The catalogs the Settings page renders its rows from. Exported rather than duplicated there so
@@ -119,7 +119,7 @@ export function accessFormChanges(form) {
 }
 
 const ADMIN_ONLY = { [POSTURE_MODE]: "Only administrators can enable Admin mode." };
-const POSTURE_ADMIN_ONLY = "Only organization admins change this channel's mode, Auto, Lean and Internet.";
+const POSTURE_ADMIN_ONLY = "Only organization admins change this channel's mode, Auto, Clean and Internet.";
 
 // What a save of this form would store, checked the way the layer checks it, for a preview and
 // for the early answer of the Settings page. The values are validated in Slack's own shape; who

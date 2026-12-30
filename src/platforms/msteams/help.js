@@ -48,7 +48,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/model [channel] [harness] [model|default]` — Change this session’s runtime, or with `channel` first the conversation’s default.',
         '`/license [channel] [any|name[, name…]|default]` — Show this session’s licenses, or choose the one it runs on and its fallbacks (`channel` first: the conversation’s).',
         '`/harnesses [all|entry, …]` — What this conversation may run on; an admin changes it.',
-        '`/mode`, `/auto`, `/lean`, `/network` — Show or set mode and options; `/workdir /folders /drive` the folders, `/agent-description /agent-examples /agent-hidden` the directory entry; `/vpn [on|off]` a prepared VPN.',
+        '`/mode`, `/auto`, `/clean-mode`, `/network` — Show or set mode and options; `/workdir /folders /drive` the folders, `/agent-description /agent-examples /agent-hidden` the directory entry; `/vpn [on|off]` a prepared VPN.',
         '`/effort [channel] [level|default]` — Show or change this session’s reasoning effort, or with `channel` first the conversation’s default.',
         '`/goal <task>` · `/persistent [on|off|status]` · `/btw <question>` · `/plan <task>` · `/learn`',
         '`/doctor [instructions|prompt-audit|fix|context|skills]` · `/context all` · `/memory` · `/usage` · `/mcp` · `/skills` · `/rewind [N]`',
@@ -80,7 +80,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
     { id: 'settings', title: 'Settings, connections & access', sections: [
       { title: 'Make it yours', rows: [
         '`/settings` opens a private popup for this conversation. **General** manages conversation defaults, session overrides, and Read-only, Worker or Admin mode.',
-        '**Auto** approves tool requests. **Lean** omits optional skills and connectors. **Allow network** is a separate switch. Changes follow your current permissions.',
+        '**Auto** approves tool requests. **Clean** omits optional skills and connectors. **Allow network** is a separate switch. Changes follow your current permissions.',
         'Use `/model` to choose the harness: Claude Code or Codex. Where a harness has several licenses, the same picker and `/license` choose which to run on and which to move to when one cannot answer. **Resume** shows the available terminal command.',
       ] },
       { title: 'Variables & connections', rows: [
