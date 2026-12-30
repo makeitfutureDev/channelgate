@@ -1,4 +1,4 @@
-// A conversation's posture (mode, Auto, Lean, network, skill model swap), its access settings and
+// A conversation's posture (mode, Auto, Clean, network, skill model swap), its access settings and
 // its approved harnesses, as the settings layer declares and writes them
 // (src/gateway/settings/posture.ts, access.ts, policy.ts): the whole door matrix, who may change
 // each, and what the one writer of each group stores.
@@ -82,7 +82,7 @@ test("who may change each: the posture is an admin's (a DM's owner keeps its mod
   assert.equal(rule("posture.mode", "admin", "admin"), "owner-or-admin");
   assert.equal(rule("posture.mode", "admin", "read"), "owner-or-admin");
   assert.equal(rule("posture.auto", false, true), "owner-or-admin");
-  // Lean and the network switch are an organization admin's everywhere, a direct message included.
+  // Clean and the network switch are an organization admin's everywhere, a direct message included.
   for (const key of ["posture.lean", "posture.network"]) {
     assert.equal(rule(key, false, true), "admin", key);
     assert.equal(rule(key, true, false), "admin", key);
@@ -125,7 +125,7 @@ test("a form that carries the stored mode beside one switch writes only that swi
   okOf(await change(at, form(true), admin));
   let stored = await metaOf(at.slug);
   assert.equal(stored.cleanMode, true);
-  assert.equal(stored.profile ?? null, null, "ticking Lean does not write the mode");
+  assert.equal(stored.profile ?? null, null, "ticking Clean does not write the mode");
   okOf(await change(at, form(false), admin));
   stored = await metaOf(at.slug);
   assert.deepEqual([stored.cleanMode, stored.profile ?? null, stored.allowBash, stored.adminMode], [false, null, true, false], "unticking it neither");
@@ -147,7 +147,7 @@ test("the carried mode still settles its flags when they differ, beside a switch
   assert.deepEqual([(await metaOf(stale.slug)).profile, (await metaOf(stale.slug)).cleanMode], ["worker", true]);
 });
 
-test("only an organization admin changes a channel's mode, Auto, Lean and network; a manager keeps skill swap", async () => {
+test("only an organization admin changes a channel's mode, Auto, Clean and network; a manager keeps skill swap", async () => {
   const at = await fx.channel({ adminMode: false, allowBash: true, autoMode: false, cleanMode: false });
   const manager = doorOf("menu", person(PEOPLE.manager)), admin = doorOf("menu", person(PEOPLE.admin));
   const refused = refusalOf(await change(at, [{ key: "posture.mode", value: "admin" }], manager));
@@ -157,7 +157,7 @@ test("only an organization admin changes a channel's mode, Auto, Lean and networ
     const no = refusalOf(await change(at, [{ key, value }], manager));
     assert.deepEqual([no.code, no.key, no.needs], ["authority", key, "owner-or-admin"], key);
     // Worded for a shared conversation: nobody there owns it.
-    assert.equal(no.text, "Only organization admins change a shared conversation's mode, Auto and Lean.", key);
+    assert.equal(no.text, "Only organization admins change a shared conversation's mode, Auto and Clean.", key);
   }
   for (const key of ["posture.lean", "posture.network"]) {
     const no = refusalOf(await change(at, [{ key, value: true }], manager));
@@ -259,18 +259,20 @@ test("the settings' typed commands show and change the posture through the layer
       return said.join("\n");
     };
     assert.match(await say(PEOPLE.member, "mode", ""), /^Mode: Worker\. Change it with \/mode/);
-    assert.match(await say(PEOPLE.manager, "auto", "on"), /^Nothing was changed: Only organization admins change a shared conversation's mode, Auto and Lean\.$/);
+    assert.match(await say(PEOPLE.manager, "auto", "on"), /^Nothing was changed: Only organization admins change a shared conversation's mode, Auto and Clean\.$/);
     assert.equal((await metaOf(at.slug)).autoMode, false);
     assert.match(await say(PEOPLE.manager, "mode", "admin"), /^Nothing was changed: Only organization admins/);
     assert.match(await say(PEOPLE.admin, "auto", "channel on"), /^✅ Auto is now on for this conversation/);
     assert.equal((await metaOf(at.slug)).autoMode, true);
     assert.match(await say(PEOPLE.admin, "auto", "on"), /^Auto is already on\./);
     assert.match(await say(PEOPLE.admin, "lean", "default"), /has no default to follow/);
-    // `/lean on` is meant for one thread, which this build does not offer: it changes nothing.
-    assert.match(await say(PEOPLE.admin, "lean", "on"), /^Nothing was changed: Lean for this thread alone is not available yet\. Type \/lean channel on/);
+    // Changing Clean for the conversation requires the scope word.
+    assert.match(await say(PEOPLE.admin, "lean", "on"), /^Nothing was changed: Type \/clean-mode channel on/);
     assert.equal(Boolean((await metaOf(at.slug)).cleanMode), false);
-    assert.match(await say(PEOPLE.admin, "lean", "channel on"), /^✅ Lean is now on for this conversation/);
-    assert.match(await say(PEOPLE.admin, "lean", "channel off"), /^✅ Lean is now off/);
+    assert.match(await say(PEOPLE.admin, "clean-mode", "channel on"), /^✅ Clean is now on for this conversation/);
+    assert.equal((await metaOf(at.slug)).cleanMode, true);
+    assert.match(await say(PEOPLE.admin, "lean", "channel off"), /^✅ Clean is now off/);
+    assert.equal((await metaOf(at.slug)).cleanMode, false);
     // A bare /mode says what each mode does and whether the network switch is enforced here.
     const shown = await say(PEOPLE.member, "mode", "");
     assert.match(shown, /\nNow: Worker · Auto/);
@@ -307,8 +309,8 @@ test("a direct message's owner who is no organization admin cannot turn the netw
   assert.match(await typed(PEOPLE.admin, "off"), /^✅ Network is now off/);
 });
 
-// ── Lean in a person's own direct message ────────────────────────────────────────────────────
-test("a direct message's owner who is no organization admin cannot change Lean, on any door; an admin can, and the agent never does", async () => {
+// ── Clean in a person's own direct message ────────────────────────────────────────────────────
+test("a direct message's owner who is no organization admin cannot change Clean, on any door; an admin can, and the agent never does", async () => {
   const { COMMANDS } = await import("../src/gateway/commands.ts");
   const dm = await fx.directMessage(PEOPLE.owner);
   await patch(dm.slug, { template: "custom", cleanMode: false });
@@ -329,7 +331,7 @@ test("a direct message's owner who is no organization admin cannot change Lean, 
       assert.equal(Boolean((await metaOf(dm.slug)).cleanMode), !value, "nothing stored");
     }
   }
-  // A Lean-on direct message stays on, and the owner still changes its mode and Auto beside it.
+  // A Clean-on direct message stays on, and the owner still changes its mode and Auto beside it.
   await patch(dm.slug, { cleanMode: true });
   okOf(await change(dm, [{ key: "posture.auto", value: true }, { key: "posture.lean", value: true }], doorOf("menu", person(PEOPLE.owner))));
   assert.deepEqual([(await metaOf(dm.slug)).autoMode, (await metaOf(dm.slug)).cleanMode], [true, true]);
@@ -338,12 +340,12 @@ test("a direct message's owner who is no organization admin cannot change Lean, 
   okOf(await change(dm, [{ key: "posture.lean", value: true }], doorOf("menu", person(PEOPLE.admin))));
   okOf(await change(dm, [{ key: "posture.lean", value: false }], doorOf("admin", { accountId: "admin-console", principal: "admin-console", trusted: true })));
   assert.equal(Boolean((await metaOf(dm.slug)).cleanMode), false);
-  assert.match((await typed(PEOPLE.admin, "channel on"))[0], /^✅ Lean is now on for this conversation/);
+  assert.match((await typed(PEOPLE.admin, "channel on"))[0], /^✅ Clean is now on for this conversation/);
   assert.equal((await metaOf(dm.slug)).cleanMode, true);
-  // The agent's tools never change Lean, for an organization admin either.
+  // The agent's tools never change Clean, for an organization admin either.
   const tool = refusalOf(await change(dm, [{ key: "posture.lean", value: false }], doorOf("tool", person(PEOPLE.admin, { origin: "slack_foreground" }))));
   assert.equal(tool.code, "door");
-  assert.match(tool.text, /^Lean is changed by an organization admin/);
+  assert.match(tool.text, /^Clean is changed by an organization admin/);
   assert.equal((await metaOf(dm.slug)).cleanMode, true);
 });
 

@@ -24,7 +24,7 @@
 //   5. The catalog. Admin-selected servers are stored per harness (a different key and a different
 //      catalog for each: the operator's own Claude Code or Codex configuration), so the SAME server
 //      has to be selected for each harness. The matrix selects one equally named server for both.
-//   6. Lean. Claude gets an empty server map; Codex gets no `mcp_servers.*` override at all.
+//   6. Clean. Claude gets an empty server map; Codex gets no `mcp_servers.*` override at all.
 //   7. An untrusted principal's personal identity is withheld upstream (run-integrations.js); the
 //      JSON builder re-checks `principalTrusted`, the argv builder has no such input.
 import test from "node:test";
@@ -180,7 +180,7 @@ test("the plan names each server once, with the transport both serializers emit"
   const kinds = (isolated) => Object.fromEntries(planMcpServers({ ...inputs, isolated }).entries.map((entry) => [entry.name, entry.kind]));
   assert.deepEqual(kinds(true), { gateway: "gateway", "composio-user": "relay", "composio-agent": "relay", "make-toolbox": "relay", "custom-linear": "relay" });
   assert.deepEqual(kinds(false), { gateway: "gateway", "composio-user": "relay", "composio-agent": "relay", "make-toolbox": "http", "custom-linear": "relay" });
-  // Lean: nothing at all, the gateway server included.
+  // Clean: nothing at all, the gateway server included.
   assert.deepEqual(planMcpServers({ ...inputs, clean: true, isolated: true }), { entries: [], relayed: {}, rejected: [] });
   // No personal identity for a principal the run did not authenticate, even if a token is passed.
   assert.ok(!planMcpServers({ ...inputs, principalTrusted: false, isolated: true }).entries.some((entry) => entry.name === "composio-user"));

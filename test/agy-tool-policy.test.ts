@@ -1,6 +1,6 @@
 // The decision behind every Antigravity tool call (src/gateway/agy-tool-policy.ts): the table, the
 // files a run never changes (a link included), the network switch the admin bypass cannot lift,
-// the tools that are always refused, Claude's names for what is remembered, Lean, and the guard
+// the tools that are always refused, Claude's names for what is remembered, Clean, and the guard
 // that keeps a request the engine's own stream did not report from leaving a remembered grant.
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
@@ -198,7 +198,7 @@ test("the overflow file the policy lets a run read is the one the run home write
   assert.equal(path.dirname(AGY_RULES_OVERFLOW_FILE), path.dirname(AGY_HOOK_CAPABILITY_FILE));
 });
 
-test("Lean has no approval path: whatever would ask is refused", () => {
+test("Clean has no approval path: whatever would ask is refused", () => {
   for (const [tool, args] of [["run_command", { CommandLine: "ls" }], ["write_file", { Path: "a" }], ["search_web", { query: "q" }], ["call_mcp_tool", { ServerName: "s", ToolName: "t" }]] as const) {
     const answer = decide(LEAN, tool, args);
     assert.equal(answer.decision, "deny", tool);

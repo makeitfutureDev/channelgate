@@ -52,7 +52,7 @@ Read only the references needed for the request:
   conversation going with `continue_agent_conversation` until the result is in (10 messages max).
 - Persistent facts, standing rules, compact catalog recall, search/read, writes, or the background
   reviewer: [channel memory](references/channel-memory.md).
-- Conversation settings and who may change them (mode, Auto, Lean, network, folders, VPN,
+- Conversation settings and who may change them (mode, Auto, Clean, network, folders, VPN,
   connections), background agents/jobs, schedules, attachments, chat-platform behavior, progress,
   or operational status: [conversation operations](references/conversation-operations.md).
 - Creating a gated folder manually or composing `claude -p` with strict MCP configuration:

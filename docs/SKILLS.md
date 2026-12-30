@@ -216,7 +216,7 @@ All executable artifacts remain inside the channel's mounted artifact directory.
 use content-addressed snapshots verified against catalog bytes on each run; personal packages use
 run-private paths removed at completion. An update changes the warm-process fingerprint. Revoking
 a grant removes its native directories, skill catalog, and MCP definitions from the next run;
-previously read text remains in the conversation history, as with ordinary skills. Lean
+previously read text remains in the conversation history, as with ordinary skills. Clean
 supplies no plugin grants. A plugin's raw MCP files are never an ambient engine configuration.
 
 See the plugin acceptance cases in `TEST-PLAN.md` and the disposable fixtures under

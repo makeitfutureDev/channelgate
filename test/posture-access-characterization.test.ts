@@ -137,7 +137,7 @@ test("the network and skill-swap tools store their own switch and nothing else",
 
 // ── Who may switch a conversation into Admin mode, per door ──────────────────────────────────
 // Before the settings layer a channel manager changed the mode (except entering Admin), Auto,
-// Lean and the network switch from Slack's form; now those are an organization admin's.
+// Clean and the network switch from Slack's form; now those are an organization admin's.
 test("Slack Access form: a manager changes none of the posture; an admin changes all of it", () => {
   const manager = { authorId: "U_MANAGER", isAdminUser: false, isApprovedUser: true };
   const admin = { authorId: "U_ADMIN", isAdminUser: true, isApprovedUser: true };

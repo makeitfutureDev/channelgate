@@ -126,7 +126,7 @@ test("preparation writes the channel's shared plugin and the developer's own gra
   assert.equal(existsSync(path.join(dirB, skills.SSH_CLAUDE_PLUGINS_FILE)), false);
 });
 
-test("the grant lists follow a turn's rule: shared and personal grants, none in Lean, kept for an admin in an Admin channel", async () => {
+test("the grant lists follow a turn's rule: shared and personal grants, none in Clean, kept for an admin in an Admin channel", async () => {
   await setUser(devA.id, { approved: true, skills: ["user-a"] });
   const meta = { skills: ["shared"] };
   const ordinary = await skills.sessionSkillLists({ meta, authorId: devA.id });

@@ -102,7 +102,7 @@ test("Codex: argv unchanged under the limit; above it `-` takes the prompt's pla
   assert.equal(buildCodexArgs({ ...base, prompt: "short", personalSkills: skills }).at(-1), "-");
   const handover = codexPromptHandover({ prompt: "short", personalSkills: skills });
   assert.ok(handover.stdin?.startsWith("[Current personal skill grants") && handover.stdin.endsWith("short"));
-  assert.equal(buildCodexArgs({ ...base, prompt: "short", personalSkills: skills, clean: true }).at(-1), "short", "Lean carries no catalog");
+  assert.equal(buildCodexArgs({ ...base, prompt: "short", personalSkills: skills, clean: true }).at(-1), "short", "Clean carries no catalog");
 });
 
 // A fake runtime child whose stdin the test reads back.

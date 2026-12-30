@@ -210,7 +210,7 @@ test("Agent holds this thread's and the channel's runtime rows, the mode and the
   assert.ok(threadRow > 0 && threadRow < channelRow);
   assert.equal(byActionId(view, "cg_channel_settings_access_field_mode").type, "static_select", "mode is a dropdown in the same style");
   assert.equal(byActionId(view, "cg_channel_settings_access_field_flags").type, "checkboxes");
-  assert.deepEqual(byActionId(view, "cg_channel_settings_access_field_flags").options.map((entry) => entry.text.text), ["Auto-approve", "Lean", "Internet", "Skill model swap"]);
+  assert.deepEqual(byActionId(view, "cg_channel_settings_access_field_flags").options.map((entry) => entry.text.text), ["Auto-approve", "Clean", "Internet", "Skill model swap"]);
   // `vpn` absent = a provisioned service still being read; an unprovisioned one is one plain line.
   assert.match(text, /VPN\* — Checking status/);
   assert.match(rendered(buildChannelSettingsView({ ...snapshot, vpn: { configured: false, state: "unconfigured" } }, state, { tab: "agent" })), /VPN · Not configured/);

@@ -183,7 +183,7 @@ export function agentSection(ctx) {
             instructions.readOnly = l.features?.organizationInstructions !== true;
             $("organization-instructions-entitlement").textContent = instructions.readOnly
                 ? "Enterprise is required to add or edit organization instructions. Saved instructions remain active; you can clear them explicitly. Channel instructions and core safety rules remain available."
-                : "Organization defaults follow the existing channel and Lean-mode rules. Saved instructions remain active if the license is downgraded.";
+                : "Organization defaults follow the existing channel and Clean-mode rules. Saved instructions remain active if the license is downgraded.";
         },
     };
 }

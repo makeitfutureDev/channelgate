@@ -1,5 +1,5 @@
 // The admin dashboard's posture keys through the settings layer (src/web/admin-posture-door.ts):
-// the conversation editor's mode, Auto, Lean, network switch, skill model swap and approved
+// the conversation editor's mode, Auto, Clean, network switch, skill model swap and approved
 // harnesses are written by the layer's writers on behalf of the signed-in admin session, as the
 // same one audited write of the form; a session whose person is no longer an organization admin
 // is refused before anything is written. And the membership lock (src/platforms/membership-lock.ts)
@@ -76,7 +76,7 @@ const KEYS: { name: string; stored?: Json; body: Json; expect: Json; keys: strin
     expect: { profile: "worker", adminMode: false, allowBash: true, autoMode: true, cleanMode: false, allowNetwork: false, skillRuntimeSwap: false } },
   { name: "Read-only clears Auto", stored: { profile: "worker", allowBash: true, autoMode: true }, body: { profile: "read" }, keys: ["allowBash", "autoMode", "profile"],
     expect: { profile: "read", adminMode: false, allowBash: false, autoMode: false, cleanMode: false, allowNetwork: false, skillRuntimeSwap: false } },
-  { name: "Lean", body: { cleanMode: true }, keys: ["cleanMode"],
+  { name: "Clean", body: { cleanMode: true }, keys: ["cleanMode"],
     expect: { profile: "read", adminMode: false, allowBash: false, autoMode: false, cleanMode: true, allowNetwork: false, skillRuntimeSwap: false } },
   { name: "the network switch", body: { allowNetwork: true }, keys: ["allowNetwork"],
     expect: { profile: "read", adminMode: false, allowBash: false, autoMode: false, cleanMode: false, allowNetwork: true, skillRuntimeSwap: false } },

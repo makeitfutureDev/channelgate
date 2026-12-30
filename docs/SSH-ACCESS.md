@@ -304,7 +304,7 @@ session gets:
   `channel-memory`, the channel's custom agents, and YOUR personal skill grants — passed to
   `claude` as `--plugin-dir`s (the turn's content-addressed `gateway-shared-skills` plugin, and a
   `gateway-user-grants` plugin in your own session directory that no other developer's session
-  names; it is removed with your session files). A Lean channel gets only the gateway's own
+  names; it is removed with your session files). A Clean channel gets only the gateway's own
   skills, as its turns do, except for an organization admin in an Admin channel. A changed grant
   reaches the next `claude` you start, like a new MCP server. Not delivered: plugin packages
   (granted `.claude-plugin` / `.codex-plugin` packages, whose hooks and servers load only on an

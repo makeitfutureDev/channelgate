@@ -2,6 +2,10 @@
 
 ## 0.7.3 — in development
 
+- Renamed Lean to **Clean** across Settings, the dashboards, chat help and diagnostics.
+  Use `/clean-mode channel` for the conversation and `/clean` for the current thread.
+  Existing settings and the old command keep working.
+
 - Fixed reply footers showing the license name when the model is unknown. They now show the harness name.
 
 - Fixed spoken channel switches after opening a numbered thread. A caller can say a digit or spell

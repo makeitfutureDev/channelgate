@@ -551,7 +551,7 @@
       }
     }
   },
-  "codex to claude, container, Lean": {
+  "codex to claude, container, Clean": {
     "primary": {
       "artifactDir": "<text#1>",
       "claudeOauthToken": "",
@@ -823,7 +823,7 @@
       }
     }
   },
-  "claude to codex, container, Lean, not asked to start cold": {
+  "claude to codex, container, Clean, not asked to start cold": {
     "primary": {
       "artifactDir": "<text#1>",
       "claudeOauthToken": "sk-ant-oat01-test-suite",
@@ -1381,7 +1381,7 @@
       }
     }
   },
-  "codex to a pooled second license, container, Lean": {
+  "codex to a pooled second license, container, Clean": {
     "primary": {
       "artifactDir": "<text#1>",
       "claudeOauthToken": "",
@@ -1939,7 +1939,7 @@
       }
     }
   },
-  "codex to claude, host, Lean": {
+  "codex to claude, host, Clean": {
     "primary": {
       "artifactDir": null,
       "claudeOauthToken": "",
@@ -2354,7 +2354,7 @@
       }
     }
   },
-  "codex answers, host, Lean": {
+  "codex answers, host, Clean": {
     "primary": {
       "artifactDir": null,
       "claudeOauthToken": "",

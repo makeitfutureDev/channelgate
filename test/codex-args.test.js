@@ -969,7 +969,7 @@ test("an SSH session's Codex overrides carry the telemetry switch into the inter
 
 // ── The argv snapshot matrix ───────────────────────────────────────────────────
 // The whole argv, recorded, for a matrix of the inputs that shape it: mode (read / worker / admin)
-// × Auto × network × fresh / resume / fork, plus Lean, ephemeral, Composio (token and SDK, present
+// × Auto × network × fresh / resume / fork, plus Clean, ephemeral, Composio (token and SDK, present
 // and absent), Make, custom MCPs, the optional MCP policy, skills, attachments, model and effort,
 // a provider license and the channel's own Codex login, on a container and on a sudo host. Moving
 // the builder must not change one flag, value or position; any diff here is a failure.

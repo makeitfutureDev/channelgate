@@ -76,7 +76,7 @@ test("a delivered turn queues the memory review with Slack's eligibility rules",
     meta: { memory: true }, userText: "always answer in German", savedInTurn: false, fetchTranscript,
   });
 
-  // A /clean thread is Lean, and Lean means memory off: the review module then refuses it.
+  // A /clean thread is Clean, and Clean means memory off: the review module then refuses it.
   hooks.queueTurnMemoryReview({ ...base, threadClean: true, savedInTurn: true }, queue);
   assert.deepEqual(queued[1].meta, { memory: true, cleanMode: true });
   assert.equal(queued[1].savedInTurn, true);

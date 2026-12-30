@@ -452,7 +452,7 @@ test("the managed block carries the hard rules a run must never get wrong", () =
   const owned = gatewayInstructionsBlock({ allowBash: true, cleanMode: true });
   assert.ok(Buffer.byteLength(owned, "utf8") < 4096, `managed block is ${Buffer.byteLength(owned, "utf8")} bytes — keep it under 4 KB`);
   // The budget above is measured in one representative configuration. The longest switch lines
-  // (Admin + Auto, Lean off) already push the worst case slightly past 4 KB; it must not grow.
+  // (Admin + Auto, Clean off) already push the worst case slightly past 4 KB; it must not grow.
   const keys = ["adminMode", "allowBash", "autoMode", "cleanMode", "allowNetwork", "isDM"];
   let worst = 0;
   for (let mask = 0; mask < 1 << keys.length; mask++) {

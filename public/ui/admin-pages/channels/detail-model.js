@@ -179,8 +179,8 @@ export const MODE_PREVIEW_FLAGS = {
 };
 export const PROFILE_HELP = {
     read: "Reads files. Edits and commands need approval. Selecting Read-only turns Auto off.",
-    worker: "Runs commands and edits files in this channel’s folder only. Auto approves tool requests automatically; Lean removes optional skills and connectors.",
-    admin: "Admins get all tools without approval prompts. Other members get Worker with the selected Auto and Lean options. Confined to the channel folder unless “Admin channels can access the host home” is enabled in Settings → Container runtime. That setting adds the home mount only to trusted admin runs in Admin channels; other members retain their project mounts. It does not grant host root access.",
+    worker: "Runs commands and edits files in this channel’s folder only. Auto approves tool requests automatically; Clean removes optional skills and connectors.",
+    admin: "Admins get all tools without approval prompts. Other members get Worker with the selected Auto and Clean options. Confined to the channel folder unless “Admin channels can access the host home” is enabled in Settings → Container runtime. That setting adds the home mount only to trusted admin runs in Admin channels; other members retain their project mounts. It does not grant host root access.",
 };
 export const ACCESS_HELP = {
     approved: "Anyone on the org's approved list who is a member of this channel can talk to the bot here. (Default.)",

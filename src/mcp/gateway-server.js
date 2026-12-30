@@ -972,7 +972,7 @@ export const DM_ASK_ROUTING = "Reaching another channel: in the person's OWN dir
  * conversation have?" from that list, ran a `cd` for "work in <folder> from now on" and saved "describe
  * this channel's agent as …" as a channel instruction (SETTINGS-CONV-KEYS-04, SETTINGS-FOLD-01 / -06).
  */
-export const SETTINGS_ROUTING = "Settings: to read or change this conversation's settings (mode, Auto, Lean, network, work folder, additional folders, Drive, VPN, "
+export const SETTINGS_ROUTING = "Settings: to read or change this conversation's settings (mode, Auto, Clean, network, work folder, additional folders, Drive, VPN, "
   + "agent directory profile), this thread's harness, license, model or effort, or the requester's own, call list_settings or change_setting; "
   + "the switches in the instructions are not the full list. Moving this conversation to another folder for good (\"work in <folder> from now on\") is change_setting `workspace.workDir`, never a `cd`; "
   + "describing what this agent handles is `directory.description`, never a channel instruction.";

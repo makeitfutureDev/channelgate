@@ -142,7 +142,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   path in `additionalDirectories` except the mounted additional folders and, in the admin variant,
   the operator home), the
   marker-guarded managed block in `CLAUDE.md` (`AGENTS.md` is a symlink to it: the channel's
-  Mode/Auto/Lean/Network switches, the hard rules, the admin's global instructions), the
+  Mode/Auto/Clean/Network switches, the hard rules, the admin's global instructions), the
   `channel-memory` protocol and the granted catalog skills materialized as REAL files under
   `.claude/skills/` with `.agents/skills -> ../.claude/skills` for Codex. Conflicting local entries
   are archived under the runtime root's `skill-backups/` before replacement. The engine hooks
@@ -150,7 +150,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   while its background subagents run, and Antigravity's PreToolUse hook (`hooks/agy-pretool.ts`,
   image helper `agy-pretool-hook`) that asks the daemon about every Antigravity tool call.
 - `src/gateway/guide.js` + `gateway-usage/` — the **`gateway-usage` skill**, the chat operating
-  manual injected into EVERY channel folder each run (all modes, Lean included), resolved for the
+  manual injected into EVERY channel folder each run (all modes, Clean included), resolved for the
   channel's platform: `platforms/<id>/<name>.md` overlays the shared `references/<name>.md`, the
   adapter's `guideDrop` removes files for absent capabilities, `{{PLATFORM}}`/`{{PLATFORM_ID}}`/
   `{{CONTAINER_ACCESS}}` are substituted at materialization. The default ships in git (the
@@ -175,13 +175,13 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   the settings pages and never posted in a thread)
   and plugin-package servers mapped onto explicitly selected connections, plus the custom MCP
   connections people add by URL + Bearer token (`custom-mcps.js` rules, `custom-mcp-store.js`
-  writes; relayed with a per-dial public-address check, `src/mcp/public-fetch.js`). Lean injects nothing.
+  writes; relayed with a per-dial public-address check, `src/mcp/public-fetch.js`). Clean injects nothing.
   Slack beyond the gateway's own bot tools is the **Composio** Slack toolkit — there is no
   separate hosted Slack MCP. Composio SDK mode is Enterprise-only (`src/ee/`).
 - `src/gateway/modes.js` — the three base modes `read` (Read-only), `worker` (shell + file
   writes) and `admin` (Worker for members; `--dangerously-skip-permissions` only for a trusted
   admin author), the two independent options **Auto** (`autoMode`: tool requests auto-approved)
-  and **Lean** (`cleanMode`: no skills or connectors, the harness's own built-in skills included; an admin author in an Admin channel
+  and **Clean** (`cleanMode`: no skills or connectors, the harness's own built-in skills included; an admin author in an Admin channel
   keeps full context), the orthogonal network switch (enforced by the egress proxy), plus `isAuthorized()` (who may
   talk) and `canManage()` (who may change a channel's access settings). A mode is a TOOL preset;
   what the container mounts is decided by the runtime backend alone.
@@ -202,8 +202,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   transaction what was planned on and the rule each moved setting's direction has then), and
   the rule that only `{ configured }` ever leaves it of a secret. A session that is working
   refuses nothing: the change is stored and the result says when it applies (`working`).
-  `posture.ts` (mode, Auto, Lean, network, skill model swap: a shared conversation's first four
-  are an organization admin's, a direct message's mode, Auto and Lean its owner's, the network
+  `posture.ts` (mode, Auto, Clean, network, skill model swap: a shared conversation's first four
+  are an organization admin's, a direct message's mode, Auto and Clean its owner's, the network
   switch and entering Admin mode always an admin's; one coherent mode function writes them), `access.ts` (who may use and manage a
   conversation, its named members and managers: a manager's, checked against the current human
   members) and `policy.ts` (the approved-harness lock: an admin's) declare the rest of a
@@ -216,7 +216,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   message) and `vpn.ts` (`vpn.enabled`, whose value lives in the host VPN service: its writer's
   plan is EXTERNAL, `service.ts` `WriterPlan.external`, carried out by the one VPN control with
   its own lock, checks and audit). A definition's `command` becomes a typed command on every chat
-  system (`setting-commands.ts`: `/mode`, `/auto`, `/lean channel`, `/network`, `/workdir`,
+  system (`setting-commands.ts`: `/mode`, `/auto`, `/clean-mode channel`, `/network`, `/workdir`,
   `/folders`, `/drive`, `/agent-description`, `/agent-examples`, `/agent-hidden`, `/vpn`). The
   admin dashboard's conversation editor reaches the same layer through its own doors:
   `src/web/admin-posture-door.ts` (mode, options, network, skill model swap, approved harnesses),
@@ -1057,7 +1057,7 @@ rules are complete in `AGENTS.md` and are not repeated here.
   login files (replaced by rename on every refresh) a tmpfs over their directory with its other
   entries bound back — and `ensureUp` rebuilds a running container whose mask a host-side rename
   detached. Non-admin members use a separate project
-  container, retain Worker with the selected Auto/Lean options, and cannot read the operator
+  container, retain Worker with the selected Auto/Clean options, and cannot read the operator
   home, other channels or admin engine histories. The daemon checks the author's current role
   when resolving each foreground or background spawn; metadata, prompt text and a stored job's
   claimed role cannot grant a mount. Admins retain the legacy container/HOME/artifact lane;
@@ -1337,7 +1337,7 @@ rules are complete in `AGENTS.md` and are not repeated here.
   own card for its managers instead (`channel-access-approvals.js`;
   `src/gateway/access-requests.ts` picks). Who may change a channel's
   access settings is `canManage()` (`meta.manageAccess`: admins, members, or a named list); a
-  shared conversation's mode, Auto, Lean and network switch are an organization admin's alone
+  shared conversation's mode, Auto, Clean and network switch are an organization admin's alone
   (`src/gateway/settings/posture.ts`). This is authorization only; dangerous permissions still require an admin author **and** an admin-mode
   channel, and the run-API caller's `author` is never trusted for either (the run API KEY is: its
   runs act as the admin `api` principal, never as the named author, and get no personal scope).

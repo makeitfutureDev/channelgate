@@ -70,7 +70,7 @@ export function capKey(meta = {}) {
 }
 // "Worker · Auto · approved-domain network", as the legacy list said it.
 export function capLabel(meta = {}) {
-    const base = [PROFILE_LABEL[profileOf(meta)], meta.autoMode ? "Auto" : "", meta.cleanMode ? "Lean" : ""].filter(Boolean).join(" · ");
+    const base = [PROFILE_LABEL[profileOf(meta)], meta.autoMode ? "Auto" : "", meta.cleanMode ? "Clean" : ""].filter(Boolean).join(" · ");
     if (meta.adminMode)
         return `${base} · unrestricted network`;
     if (!meta.allowNetwork)

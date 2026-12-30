@@ -47,7 +47,7 @@ const RUNTIME_ROOT: Readonly<Record<string, Entry>> = Object.freeze({
   backups: { kind: "excluded", why: "the encrypted backup blobs themselves and usage-repair snapshots" },
   "update-backups": { kind: "excluded", why: "this machine's per-update rollback snapshots (copies of config and .env)" },
   logs: { kind: "excluded", why: "log files and background-job output; the event history is in gateway.db" },
-  "clean-workspaces": { kind: "excluded", why: "Lean runs' bare work folders: work files, like the visible workspace" },
+  "clean-workspaces": { kind: "excluded", why: "Clean runs' bare work folders: work files, like the visible workspace" },
   "skill-backups": { kind: "excluded", why: "local skill files archived on this machine before the gateway replaced them" },
   services: { kind: "excluded", why: "channel VPN service state bound to this host (profile revisions, fingerprint key, supervisor bundle); configure the service again after a restore" },
   // A systemd install (HOME = the runtime root).

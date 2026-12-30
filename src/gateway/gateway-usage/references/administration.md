@@ -195,10 +195,10 @@ is open to everyone.
   person sends their message again; the refused one is not replayed.
 
 ## Channel modes (permissions)
-The three base modes are **Read-only**, **Worker**, and **Admin**. **Auto** and **Lean** are separate
+The three base modes are **Read-only**, **Worker**, and **Admin**. **Auto** and **Clean** are separate
 options beside the mode picker in the web editor and in the conversation's Settings on every chat
 system.
-Auto approves tool requests for every authorized author. Lean runs without optional skills and
+Auto approves tool requests for every authorized author. Clean runs without optional skills and
 connectors; in Admin mode it applies to non-admins while admins keep full context. Switching
 Worker/Admin preserves these options. Choosing Read-only clears Auto; enabling Auto selects Worker.
 In Read-only, list, search and read files with your own file tools, not a shell command (a shell
@@ -207,20 +207,19 @@ Where your only file reader is your shell, run in a read-only sandbox that refus
 reads, read with read-only shell commands instead; each attempt's access facts say which applies.
 These channel modes do not leave the container. The separate organization-admin-only Slack
 `/sudo` thread control described below deliberately does.
-**Who changes them:** a shared conversation's mode, Auto, Lean and network switch are an
-organization admin's, on every door (Settings, the typed `/mode`, `/auto`, `/lean` and
+**Who changes them:** a shared conversation's mode, Auto, Clean and network switch are an
+organization admin's, on every door (Settings, the typed `/mode`, `/auto`, `/clean-mode` and
 `/network`, the tools below); a channel manager no longer changes them. The owner of a direct
 message changes their own mode and Auto, except that only an organization admin switches any
-conversation into Admin mode; Lean and the network switch are an organization admin's everywhere. Through the agent (`change_setting`)
+conversation into Admin mode; Clean and the network switch are an organization admin's everywhere. Through the agent (`change_setting`)
 the mode, Auto and the network switch are an organization admin's in every conversation, a direct message included. Skill model swap stays with a channel manager and, in a direct message, with its owner when it admits them as its manager (in an older direct message, an organization admin's), as the VPN. A run nobody started (a
 schedule, a background agent, a loop tick, a memory review) never changes any of them, and a
 voice call refuses in words. A refusal ("Nothing was changed: …") is the answer: relay it, do not
 retry another way.
-- `/mode [read|worker|admin]`, `/auto [on|off]`, `/lean channel [on|off]`, `/network [on|off]` —
+- `/mode [read|worker|admin]`, `/auto [on|off]`, `/clean-mode channel [on|off]`, `/network [on|off]` —
   typed by a person on Slack, Microsoft Teams or Google Chat: with no value, show it; with one,
-  change it. Lean for one thread is not available through `/lean` (`/lean on` without `channel`
-  changes nothing); `/clean` does that, on every chat system, and like Lean it is an
-  organization admin's alone: anyone else's `/clean`, `/clean off` or `/clean <message>` is
+  change it. Use `/clean` for one thread on any chat system. Only an organization admin
+  can use it: anyone else's `/clean`, `/clean off` or `/clean <message>` is
   refused and runs nothing. A thread an admin made clean stays clean for everyone's later
   messages until an admin sends `/clean off`.
 - The agent changes the conversation's switches with `change_setting` and reads them with
@@ -235,7 +234,7 @@ retry another way.
   Asking for the mode the conversation already has changes nothing and posts no card.
 - `posture.auto` on/off (organization admins) — autonomous: permission prompts auto-approved, folder
   writable. Needed for `run_in_background`.
-- `posture.lean` is never the agent's: tell the person to use Settings or `/lean channel`.
+- Tell an organization admin to use Settings or `/clean-mode channel` to change Clean.
 - `posture.skillSwap` on/off (managers) — **Allow skill engine and model swapping**: a skill that
   declares `model:` in its SKILL.md may take the turn over when it is USED. Its materialized copy
   asks you to call `use_skill` first; follow that reply literally — "stop" means the gateway resumes
@@ -243,7 +242,7 @@ retry another way.
   "delegate" means `run_agent_in_background` with the given `engine`/`model`. Off by default.
 - `posture.mode` `admin` — for **admin authors**, every tool without prompts
   (`--dangerously-skip-permissions`; Codex full access), on Slack, Teams and Google Chat alike: who
-  is an admin is decided only by the gateway's user records. Non-admin authors get Worker with the selected Auto/Lean options. Still inside the
+  is an admin is decided only by the gateway's user records. Non-admin authors get Worker with the selected Auto/Clean options. Still inside the
   container — see "Admin access & the container" below.
 - `query_channel_database` — read the current channel's database through its prepared VPN.
   First check the VPN with `list_settings` (`vpn.enabled` and its status); the service must be connected and Network on. Operations:
@@ -428,11 +427,11 @@ at all (their directory is masked and its other entries are bound back, so a log
 the host cannot bring the file back). Session histories beside those login files stay visible;
 an entry created there after the container started appears when the container is next rebuilt. SQLite databases in those directories are not visible, a new top-level entry you write there is lost at the next rebuild, and an atomic rename over a top-level file there fails; write such files in a subdirectory (projects/, sessions/) or elsewhere. Any Antigravity or Google Cloud sign-in the operator made on the host is masked too (Antigravity's `antigravity-oauth-token`, `~/.config/antigravity/` and global `mcp_config.json`; gcloud's Application Default Credentials and account credentials); its conversations and configurations stay visible. Read gateway settings, guide overrides, the MCP catalog and licenses through
 the gateway tools, never by opening those files. This does not mount the whole host filesystem
-or provide host root access. The switch is gateway-wide and no MCP tool can flip it; Auto, Lean
+or provide host root access. The switch is gateway-wide and no MCP tool can flip it; Auto, Clean
 or a claimed role cannot enable the grant.
 
 **Non-admin members see only project mounts, including in Admin mode.** They get
-Worker with the channel's Auto/Lean options in a separate project container. It has its own
+Worker with the channel's Auto/Clean options in a separate project container. It has its own
 HOME, temporary volumes, credential artifacts and native job state, so neither the operator home
 nor admin credentials are exposed. The project folder and channel memory are shared across
 authorized roles, and so are Claude/Codex channel conversation files for the built-in logins (an
@@ -658,7 +657,7 @@ override the channel's tool permissions or *Allow network* policy.
 
 Every authorized agent user can open the conversation's Settings from a reply's ⚙️ **Settings**
 button, or by typing `/settings` on Microsoft Teams and Google Chat. Each control shows only the
-choices this person may make there; the mode, Admin/full access, Auto, Lean and network controls
+choices this person may make there; the mode, Admin/full access, Auto, Clean and network controls
 are an organization admin's (in their own direct message a person keeps the mode and Auto, except
 entering Admin mode, as **Channel modes** below says), and anyone else sees them read-only.
 Changing Full access

@@ -86,16 +86,16 @@ when the operator has enabled its separate gateway-wide switch. There are three 
 Two options sit beside the mode, plus the network switch described above:
 
 - Auto: tool requests are approved automatically, so unattended shell work is possible.
-- Lean: the bare model, without optional skills, connectors, credentials or memory injection; it is
+- Clean: the bare model, without optional skills, connectors, credentials or memory injection; it is
   not a different filesystem boundary.
 
 The conversation's settings layer (`src/gateway/settings/`) decides who may change these, the same
-on every door (Settings page or card, typed `/mode`, `/auto`, `/lean channel`, `/network`, the
+on every door (Settings page or card, typed `/mode`, `/auto`, `/clean-mode channel`, `/network`, the
 dashboards, the agent's `change_setting`) and every chat system: a shared conversation's mode,
-Auto, Lean and network are an organization admin's; a direct message's owner keeps its mode and
-Auto, but entering Admin mode, Lean and the network switch are an organization admin's everywhere.
+Auto, Clean and network are an organization admin's; a direct message's owner keeps its mode and
+Auto, but entering Admin mode, Clean and the network switch are an organization admin's everywhere.
 Entering or leaving Admin mode through the agent's tool posts an admin's approval card, and the
-agent's tool never changes Lean.
+agent's tool never changes Clean.
 
 The generated `.claude/settings.json` keeps `disableBypassPermissionsMode` and `disableAutoMode`
 locked down for ordinary authors, lists in `additionalDirectories` only the additional folders the

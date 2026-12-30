@@ -421,7 +421,7 @@ test("channel settings are automatic for whoever holds their authority — admin
     // This fixture row predates the members default (no manageAccess stored → admins only).
     await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
       // The gate refuses them; the words are the settings layer's own (src/gateway/settings/authority.ts).
-      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Only organization admins change a shared conversation's mode, Auto and Lean\./);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Only organization admins change a shared conversation's mode, Auto and Clean\./);
       assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.network", value: "on" } })), /Only organization admins can change that\./);
     });
     assert.equal((await getChannelMeta(SLUG))?.allowBash, false);
@@ -429,8 +429,8 @@ test("channel settings are automatic for whoever holds their authority — admin
     // A channel manager no longer changes the mode or Auto (src/gateway/settings/posture.ts), and
     // the two tools are an organization admin's: the gate refuses them before anything else.
     await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Only organization admins change a shared conversation's mode, Auto and Lean\./);
-      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.auto", value: "on" } })), /Only organization admins change a shared conversation's mode, Auto and Lean\./);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Only organization admins change a shared conversation's mode, Auto and Clean\./);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.auto", value: "on" } })), /Only organization admins change a shared conversation's mode, Auto and Clean\./);
     });
     assert.equal((await getChannelMeta(SLUG))?.allowBash, false);
     assert.equal(Boolean((await getChannelMeta(SLUG))?.autoMode), false);

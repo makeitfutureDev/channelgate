@@ -196,7 +196,7 @@ export async function prepareChannelRuntime(ctx: SettingsDoorContext, changes: S
   return prepared;
 }
 /**
- * A conversation's posture or access settings from the General card (mode, Auto, Lean, network,
+ * A conversation's posture or access settings from the General card (mode, Auto, Clean, network,
  * skill model swap, who may use and manage it) and its configuration (work folder, additional
  * folders, Drive folder, agent profile), prepared through the layer for this door's own write: fold `channelRuntimePatch(prepared, current)` into it, then `prepared.settled(after)`.
  * `members`: the current human members among the requested ids, from the roster the engine read.

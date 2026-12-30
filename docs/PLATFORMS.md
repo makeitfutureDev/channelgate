@@ -57,7 +57,7 @@ the message, how it posts), never the sequence. Since 0.7.3 that gives every cha
   link for whoever asks, when they may talk in the conversation; **⏰ Automation** on an
   automation's post and its typed twin `/automation` (in the post's thread, or `/automation <id>`),
   a private link to that automation's settings under the same rule;
-- the typed settings commands (`/mode`, `/auto`, `/lean channel`, `/network`, `/vpn`, `/workdir`,
+- the typed settings commands (`/mode`, `/auto`, `/clean-mode channel`, `/network`, `/vpn`, `/workdir`,
   `/folders`, `/drive`, `/agent-description`, `/agent-examples`, `/agent-hidden`, `/my`, `/model`,
   `/license`, `/effort`, `/harnesses`), one rule and one audit through the settings layer;
 - admin standing (below, *What works where*) and the Composio membership card for each chat

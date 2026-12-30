@@ -99,7 +99,7 @@ const NEEDS: Record<AuthorityRule, string> = {
   operator: "That is changed in the admin dashboard only.",
 };
 /** `owner-or-admin` outside a direct message: nobody there owns the conversation. */
-export const SHARED_ADMIN_REFUSAL = "Only organization admins change a shared conversation's mode, Auto and Lean.";
+export const SHARED_ADMIN_REFUSAL = "Only organization admins change a shared conversation's mode, Auto and Clean.";
 /** `owner-or-manager-strict` in a direct message stored before its manager rule was recorded. */
 export const OLDER_DM_ADMIN_REFUSAL = "Only an organization admin can change that in this older direct message.";
 /** `owner-or-manager-strict` in a direct message whose work folder is another conversation's: that one's rule decides. */

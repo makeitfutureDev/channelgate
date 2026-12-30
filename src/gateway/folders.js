@@ -198,7 +198,7 @@ export function channelSwitchesNote(meta = {}) {
     "**This conversation's switches** (from next message; every setting, who may change it: `list_settings`):",
     `- Mode: **${mode}** — ${MODE_NOTES[mode]}.`,
     `- Auto: **${meta.autoMode ? "on" : "off"}** — ${autoNote(meta.autoMode)}.`,
-    `- Lean: **${meta.cleanMode ? "on" : "off"}** — ${meta.cleanMode ? "bare model without skills or connectors" : "configured skills and connectors are available"}.`,
+    `- Clean: **${meta.cleanMode ? "on" : "off"}** — ${meta.cleanMode ? "bare model without skills or connectors" : "configured skills and connectors are available"}.`,
     `- Skill model swap: **${meta.skillRuntimeSwap ? "on" : "off"}**${meta.skillRuntimeSwap ? " — a skill's preferred model takes over when `use_skill` says so" : ""}.`,
     `- Network: ${networkLine}`,
   ].join("\n");
@@ -586,7 +586,7 @@ export async function projectChannelRules(cwd) {
 
 // Ensure CLAUDE.md (read by Claude) exists with AGENTS.md symlinked to it (read by Codex), so the
 // same instructions reach both engines. For gateway-owned folders (the default workspace and the
-// Lean workspace, isDefaultWorkDir) the file is:
+// Clean workspace, isDefaultWorkDir) the file is:
 //   [gateway-managed block: global instructions + Slack guide + memory note]  ← refreshed on change
 //   [the channel's OWN instructions]                                          ← NEVER touched
 // The channel section is seeded once (from legacy meta.instructions or a stub) and then belongs to
@@ -697,7 +697,7 @@ export async function channelInstructionsSnapshot(slug, meta) {
   // A pending approval reviewed the channel's OWN section, so that is what its fingerprint binds.
   // The gateway rewrites the rest on its own: a gateway-assembled project file refreshes its copied
   // guide whenever AGENTS.md changes (every landed commit), and a default folder's managed block
-  // follows the mode/Auto/Lean/network switches, the admin's global instructions and every update
+  // follows the mode/Auto/Clean/network switches, the admin's global instructions and every update
   // that rewords a hard rule. Binding the whole file let any of those refuse every pending durable
   // card in the channel. A custom folder's file is the project's own, markers or not: whole file.
   const project = splitProjectBlock(cur);
@@ -716,8 +716,8 @@ function instructionsFingerprint(file, content) {
 }
 
 // Is `cwd` a gateway-owned workspace whose CLAUDE.md carries the managed block: the conversation's
-// default workspace, or its Lean (clean-mode) workspace under the runtime root? The Lean workspace
-// is the cwd of every Lean turn — Claude's --append-system-prompt-file and Codex's AGENTS.md are
+// default workspace, or its Clean (clean-mode) workspace under the runtime root? The Clean workspace
+// is the cwd of every Clean turn — Claude's --append-system-prompt-file and Codex's AGENTS.md are
 // read there — so the switches and the hard rules must be written there too (they "ride clean
 // mode"; gatewayInstructionsBlock already leaves the admin's global instructions out of it). Until
 // 0.7.3 it fell to the custom-folder branch and got a create-once copy of the channel's seed, or

@@ -23,7 +23,7 @@ const runHome = path.join(tempDir("cg-posture-art-"), "agy", "home-x");
 mkdirSync(runHome, { recursive: true });
 
 // What Claude Code does with a tool call under these settings, headless: `deny` wins, then `ask`,
-// then `allow`; a call that is not pre-approved goes to the permission tool, which a Lean run does
+// then `allow`; a call that is not pre-approved goes to the permission tool, which a Clean run does
 // not have (its MCP payload is empty), so there it is refused.
 function claudeOutcome(settings: Row, rule: string, clean: boolean): Outcome {
   const p = settings.permissions;

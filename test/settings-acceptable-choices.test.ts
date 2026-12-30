@@ -141,10 +141,10 @@ test("Admin mode is not offered to a direct message's owner who is no organizati
   const member = (await views(shared, person(PEOPLE.member)))[POSTURE_MODE];
   assert.deepEqual([member.accepts, member.options?.map((option) => [option.value, option.locked]), member.editable],
     [[], [[member.value, true]], false]);
-  assert.equal(member.reason, "Only organization admins change a shared conversation's mode, Auto and Lean.");
+  assert.equal(member.reason, "Only organization admins change a shared conversation's mode, Auto and Clean.");
 });
 
-test("the network switch and Lean accept nothing from anybody but an organization admin", async () => {
+test("the network switch and Clean accept nothing from anybody but an organization admin", async () => {
   const shared = await fx.channel({ allowNetwork: true, cleanMode: false });
   const dm = await fx.directMessage(PEOPLE.owner);
   await patchMeta(dm.slug, { template: "custom", cleanMode: true });
