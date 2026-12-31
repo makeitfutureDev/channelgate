@@ -41,7 +41,8 @@ export async function platformActivityThread(ownerId, channelId, threadKey) {
 
 // At most `bound` threads are listed (src/gateway/conversation-counts.ts); a thread past it, in a
 // conversation the person may open, is counted in `beyond`, never dropped from the counts. `search`
-// (title or conversation name) is applied to every thread before the bound, so it reaches all.
+// (title, conversation name or the person's last message) is applied to every thread before the
+// bound, so it reaches all.
 export async function platformActivitySnapshot(ownerId, { bound: asked, search = '' } = {}) {
   const bound = threadIndexBound(asked);
   const needle = String(search || '').trim().toLocaleLowerCase();
@@ -59,7 +60,7 @@ export async function platformActivitySnapshot(ownerId, { bound: asked, search =
     const access = channels.get(channelKey);
     if (!access) { unavailable = true; continue; }
     const channelName = `${access.entry.name || 'Conversation'} · ${platformLabel(access.platform)}`;
-    if (needle && !`${row.title} ${channelName}`.toLocaleLowerCase().includes(needle)) continue;
+    if (needle && !`${row.title} ${channelName} ${row.last_user_text || ''}`.toLocaleLowerCase().includes(needle)) continue;
     if (rows.length >= bound) {
       seen.add(key);
       countBeyond(cut, { channel_id: row.channel_id, channelName, isDM: Boolean(access.meta.isDM) },

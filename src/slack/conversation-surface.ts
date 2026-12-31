@@ -239,8 +239,8 @@ export const slackConversationSurface = {
   assistantStatus: setAssistantStatus,
   deliver: deliverResult,
   directory: getDirectory,
-  recordRequest: (client: unknown, { channelId, threadKey, messageId, userId, assertCurrent }: { channelId: string; threadKey: string; messageId: string; userId: string; assertCurrent?: () => void }) =>
-    recordVoiceThreadRequest(client, { channelId, threadTs: threadKey, messageTs: messageId, userId, assertCurrent }),
+  recordRequest: (client: unknown, { channelId, threadKey, messageId, userId, text = "", assertCurrent }: { channelId: string; threadKey: string; messageId: string; userId: string; text?: string; assertCurrent?: () => void }) =>
+    recordVoiceThreadRequest(client, { channelId, threadTs: threadKey, messageTs: messageId, userId, text, assertCurrent }),
   indexOpenedThread,
   persona,
   markDone: (client: unknown, { channelId, threadKey, userId, assertCurrent }: { channelId: string; threadKey: string; userId: string; assertCurrent?: () => void }) =>

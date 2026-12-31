@@ -604,7 +604,14 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `ssh-access-store.ts` (`ssh_keys`, `ssh_sessions`), `agent-mail.js` + `agent-mail-store.ts`
   (`agent_messages`), `voice/incoming.ts` + `voice/incoming-store.ts` (`user_devices`,
   `incoming_calls`) and
-  `thread-speaker-store.ts` (who spoke last in a thread, for voice auto-start). The core modules
+  `thread-speaker-store.ts` (who spoke last in a thread, for voice auto-start) and
+  `thread-user-message-store.ts` (Activity's "Last message": the one-line preview of the newest
+  message a person sent the agent in a thread, kept on the thread's own row in either thread
+  index with the message it came from; a newer message replaces it, and on Slack the recorded message's edit or deletion follows; its callers decide
+  what counts: `src/slack/thread-activity.js` for an approved person's mention or direct
+  message, `src/slack/turn/prepare-run.ts` for the message that opens a thread,
+  `recordVoiceThreadRequest` and `platform-threads.js` `saveThreadMessage` for admitted turns
+  and requests the gateway posted for a person). The core modules
   that still prepare their own statements are the `sqlCoreFiles` list of
   `scripts/guard-rail-baseline.json` (see Guard rails), which only shrinks as each moves into a
   `<module>-store.ts` beside it.
@@ -885,7 +892,12 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   module is frozen in `scripts/ui-legacy-baseline.json`. The older Activity page
   (`src/web/activity-page.js` and the modules it draws, the fallback when no release can be
   served) and the legacy automation board are frozen there, so new dashboard behaviour is built
-  in `ui/` only.
+  in `ui/` only. A feed column the older page never learned is kept from it by
+  `activity-order.js` (the feed's display preferences and their validators):
+  `ACTIVITY_FEED_COLUMNS` is the release's set, `ACTIVITY_COLUMNS` the six the older page
+  draws; a stored or posted six-column order is completed with the newer columns
+  (`completeActivityColumnOrder`), and a session served the older page reads and is answered
+  its own six (`olderActivityColumns`).
   `scripts/static-ui-boundary.mjs` (part
   of `npm run check:static`) holds the boundary: relative imports only, no HTML injection, no
   browser storage, no chat system's name in a release source.

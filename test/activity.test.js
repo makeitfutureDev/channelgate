@@ -1854,18 +1854,42 @@ test("Activity comments are the owner's private one-line notes on their own conv
   assert.deepEqual((await getUser("U_MINE")).activityComments, {});
 });
 
+test("the feed carries each thread's last message to the agent, finds a thread by it, and gives the older page its own six columns", async (t) => {
+  const { recordSlackThreadUserMessage } = await import("../src/gateway/thread-user-message-store.ts");
+  const f = await fixture(t);
+  await setUser("U_LASTMSG", { approved: true });
+  await f.root("C_LASTMSG", "100.000001", "U_LASTMSG"); await f.root("C_LASTMSG", "100.000002", "U_LASTMSG");
+  const mine = await f.login("U_LASTMSG");
+  const rows = async (path = "/api/threads") => (await (await f.request(mine.url + path, { headers: mine.headers })).json()).rows;
+  const byThread = async (path) => Object.fromEntries((await rows(path)).map((row) => [row.threadTs, row.lastUserMessage]));
+  assert.deepEqual(await byThread(), { "100.000001": "", "100.000002": "" }, "a thread shows none until a message is recorded");
+  recordSlackThreadUserMessage("C_LASTMSG", "100.000002", "101.000001", "also add the otter invoice");
+  assert.deepEqual(await byThread(), { "100.000001": "", "100.000002": "also add the otter invoice" });
+  assert.deepEqual(await byThread("/api/threads/search?q=OTTER%20invoice"), { "100.000002": "also add the otter invoice" });
+  // The release's feed page is told of the seventh column; a session served the older page (a
+  // release without the feed page) reads layouts in that page's six, in the viewer's order.
+  assert.deepEqual(/"ids":(\[[^\]]*\])/.exec(mine.html)?.[1], JSON.stringify(["conversation", "message", "comment", "channel", "status", "last", "actions"]));
+  await setUser("U_LASTMSG", { activityColumns: { order: ["status", "message", "conversation", "comment", "channel", "last", "actions"], widths: { message: 300 }, hidden: ["message"] } });
+  const older = await fixture(t, { ui: await legacyUi() });
+  const theirs = await older.login("U_LASTMSG");
+  const snapshot = await (await older.request(theirs.url + "/api/threads", { headers: theirs.headers })).json();
+  assert.deepEqual(snapshot.columns, { order: ["status", "conversation", "comment", "channel", "last", "actions"], widths: { message: 300 }, hidden: ["message"] });
+  assert.equal(snapshot.rows.find((row) => row.threadTs === "100.000002").lastUserMessage, "also add the otter invoice", "the row itself is the same for both pages");
+});
+
 test("Activity column layout persists per viewer and rejects malformed layouts, CSRF and revoked admission", async (t) => {
   const f = await fixture(t);
   const mine = await f.login(), other = await f.login("U_OTHER");
   const endpoint = mine.url + "/api/columns";
-  const defaults = ["conversation", "comment", "channel", "status", "last", "actions"];
-  const custom = { order: ["status", "conversation", "actions", "last", "comment", "channel"], widths: { conversation: 420, comment: 240, actions: 260 } };
+  const defaults = ["conversation", "message", "comment", "channel", "status", "last", "actions"];
+  const custom = { order: ["status", "conversation", "actions", "last", "comment", "message", "channel"], widths: { conversation: 420, message: 300, comment: 240, actions: 260 } };
   const snapshot = async (viewer) => (await f.request(viewer.url + "/api/threads", { headers: viewer.headers })).json();
   assert.deepEqual((await snapshot(mine)).columns, { order: defaults, widths: {}, hidden: [] });
   assert.equal((await snapshot(mine)).columnsTouch, null, "no touch layout until one is saved");
   const send = (body, headers = mine.post) => f.request(endpoint, { method: "POST", headers, body: JSON.stringify(body) });
   for (const body of [{}, { order: defaults }, { widths: {} }, { order: defaults.slice(1), widths: {} }, { order: [...defaults.slice(1), "conversation"].concat("x"), widths: {} },
-    { order: ["conversation", "conversation", "channel", "status", "last", "actions"], widths: {} }, { order: defaults, widths: [] }, { order: defaults, widths: { actions: 187 } }, { order: defaults, widths: { actions: 1601 } },
+    { order: ["conversation", "conversation", "channel", "status", "last", "actions"], widths: {} }, { order: ["message", "comment", "channel", "status", "last", "actions"], widths: {} },
+    { order: defaults, widths: { message: 79 } }, { order: defaults, widths: [] }, { order: defaults, widths: { actions: 187 } }, { order: defaults, widths: { actions: 1601 } },
     { order: defaults, widths: { conversation: 119 } }, { order: defaults, widths: { conversation: 1601 } }, { order: defaults, widths: { comment: 100.5 } }, { order: defaults, widths: { comment: "200" } },
     { order: defaults, widths: {}, hidden: ["conversation"] }, { order: defaults, widths: {}, hidden: ["actions"] }, { order: defaults, widths: {}, hidden: ["comment", "comment"] }, { order: defaults, widths: {}, hidden: "comment" },
     { order: defaults, widths: {}, device: "tablet" }, { order: defaults, widths: {}, device: null }]) {
@@ -1883,7 +1907,7 @@ test("Activity column layout persists per viewer and rejects malformed layouts, 
   assert.equal((await snapshot(mine)).columnsVersion, 1);
   assert.deepEqual((await snapshot(other)).columns, { order: defaults, widths: {}, hidden: [] });
   // A touch-screen layout is stored beside the computer one and never replaces it.
-  const touch = { order: ["conversation", "status", "actions", "last", "comment", "channel"], widths: {}, hidden: ["comment", "channel"] };
+  const touch = { order: ["conversation", "status", "actions", "last", "message", "comment", "channel"], widths: {}, hidden: ["message", "comment", "channel"] };
   const touchSaved = await send({ ...touch, device: "touch" });
   assert.equal(touchSaved.status, 200);
   assert.deepEqual(await touchSaved.json(), { device: "touch", columns: touch, columnsVersion: 1 });
@@ -1893,6 +1917,18 @@ test("Activity column layout persists per viewer and rejects malformed layouts, 
   assert.equal((await snapshot(other)).columnsTouch, null, "another viewer's touch layout stays theirs");
   await setUser("U_MINE", { activityColumns: { order: ["conversation", "channel"], widths: { conversation: 5 }, hidden: ["actions"] } });
   assert.deepEqual((await snapshot(mine)).columns, { order: defaults, widths: {}, hidden: [] }, "a stale stored layout falls back to the defaults");
+  // A layout saved before the Last message column existed keeps its order, widths and hidden
+  // columns, and gains the new column after the conversation.
+  const six = { order: ["status", "conversation", "comment", "channel", "last", "actions"], widths: { comment: 240 }, hidden: ["channel"] };
+  await setUser("U_MINE", { activityColumns: six });
+  assert.deepEqual((await snapshot(mine)).columns, { ...six, order: ["status", "conversation", "message", "comment", "channel", "last", "actions"] });
+  // A page that knows only those six (the older page, a tab opened before the update) still saves:
+  // the answer is in the set it posted, and the seventh column keeps the place the viewer gave it.
+  await setUser("U_MINE", { activityColumns: { order: ["conversation", "comment", "message", "channel", "status", "last", "actions"], widths: { message: 300 }, hidden: ["message"] } });
+  const older = await send({ order: ["last", "conversation", "comment", "channel", "status", "actions"], widths: { message: 300 }, hidden: ["message"] });
+  assert.equal(older.status, 200);
+  assert.deepEqual((await older.json()).columns, { order: ["last", "conversation", "comment", "channel", "status", "actions"], widths: { message: 300 }, hidden: ["message"] });
+  assert.deepEqual((await getUser("U_MINE")).activityColumns, { order: ["last", "conversation", "comment", "message", "channel", "status", "actions"], widths: { message: 300 }, hidden: ["message"] });
   await setUser("U_MINE", { approved: false, isAdmin: false });
   assert.equal((await send(custom)).status, 403);
 });

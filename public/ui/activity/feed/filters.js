@@ -19,7 +19,7 @@ export const feedGroupOf = (filter) => (filter === "hidden" ? "hidden" : filter 
 export const isPinned = (row, filter) => filter !== "done" && !row.hidden
     && !(row.status === "done" && row.dismissed) && (row.pinned || row.channelPinned);
 const normal = (value) => value.trim().toLocaleLowerCase();
-// Whether a row belongs in the filter and matches the search (title, conversation or comment).
+// Whether a row belongs in the filter and matches the search (title, last message, conversation or comment).
 export function matches(row, filter, query) {
     if (Boolean(row.hidden) !== (filter === "hidden"))
         return false;
@@ -34,7 +34,7 @@ export function matches(row, filter, query) {
             return false;
     }
     const wanted = normal(query);
-    return !wanted || normal(`${row.title || ""} ${row.channelName || ""} ${row.comment || ""}`).includes(wanted);
+    return !wanted || normal(`${row.title || ""} ${row.lastUserMessage || ""} ${row.channelName || ""} ${row.comment || ""}`).includes(wanted);
 }
 // The number on each filter: the loaded rows, raised to the server's true totals when it sent them
 // (the snapshot is a window of the newest rows).

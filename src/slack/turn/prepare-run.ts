@@ -17,6 +17,8 @@ import { turnReplyCallbacks } from "../../gateway/turn-replies.ts";
 import { hasThreadSession } from "../../gateway/sessions.js";
 import { recordActiveRun, acceptQuestionReply, updateActiveRunRuntime } from "../../gateway/active-runs.js";
 import { trackSlackThread } from "../../gateway/slack-threads.js";
+import { recordSlackThreadUserMessage } from "../../gateway/thread-user-message-store.ts";
+import { slackMessageWords } from "../message-words.ts";
 import { listPendingQuestions, getQuestion } from "../../gateway/questions.js";
 import { assertQuestionAccess } from "../../gateway/question-access.js";
 import { stoppedTurnContext } from "../../gateway/stopped-turn-context.ts";
@@ -100,6 +102,13 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
   if (!questionSubmissionId && !syntheticFork && !queuedForkHandle) {
     await trackSlackThread(client, { channelId: event.channel, slug: entry.slug, threadKey: replyTs || threadKey, messageTs: event.ts,
       participantId: activityParticipantId });
+    // The message that opened the thread was not indexed when it arrived (thread-activity.js
+    // records the later ones): the admitted person's own words are the thread's last message.
+    if (activityParticipantId) {
+      try {
+        recordSlackThreadUserMessage(event.channel, replyTs || threadKey, event.ts, slackMessageWords(event.text), { attachments: turn.files.length > 0 });
+      } catch { /* a preview must never break an admitted request */ }
+    }
   }
   // First time the bot is EVER pulled into an existing thread → replay its earlier messages
   // for context. Gated on the persistent has-ever-had-a-session marker (not "no current

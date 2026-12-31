@@ -58,10 +58,12 @@ beforeEach(() => {
 });
 
 const now = Date.now();
+// The last message a person sent the agent in one Slack thread; the others have none recorded.
+const LAST_MESSAGE = "also roll back the <b>cache</b> change and tell me which tenants were affected before the nightly export runs again";
 // The Slack person's own threads, one per status (the Slack index is the router's snapshot reader).
 const SLACK_ROWS = [
   { thread_ts: "100.000001", title: "Deploy waits for approval", status: "waiting" },
-  { thread_ts: "100.000002", title: "Migration running", status: "working", working_since_ms: now - 75_000 },
+  { thread_ts: "100.000002", title: "Migration running", status: "working", working_since_ms: now - 75_000, last_user_text: LAST_MESSAGE },
   { thread_ts: "100.000003", title: "Build broke", status: "error" },
   { thread_ts: "100.000004", title: "Quiet idea", status: "idle" },
   { thread_ts: "100.000005", title: "Someday cleanup", status: "later" },
@@ -247,7 +249,7 @@ test("columns move, hide and resize and are saved per device, for every owner", 
   const browser = await launchBrowser(t);
   for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
     const { ctx, page, errors, csp } = await signedIn(browser, f, owner);
-    const ids = ["conversation", "comment", "channel", "status", "last", "actions"];
+    const ids = ["conversation", "message", "comment", "channel", "status", "last", "actions"];
     assert.deepEqual(await headers(page), ids);
     const aligned = () => page.evaluate(() => {
       const ths = [...globalThis.document.querySelectorAll("#table thead th:not([hidden])")];
@@ -267,7 +269,7 @@ test("columns move, hide and resize and are saved per device, for every owner", 
     assert.equal(saved.status(), 200, `${owner}: the server accepts the layout`);
     assert.equal(saved.request().postDataJSON().device, "desktop");
     await page.locator("#columns-dialog").waitFor({ state: "hidden" });
-    const order = ["conversation", "comment", "status", "channel", "last", "actions"];
+    const order = ["conversation", "message", "comment", "status", "channel", "last", "actions"];
     assert.deepEqual((await getUser(OWNER_IDS[owner])).activityColumns, { order, widths: {}, hidden: ["comment"] });
     assert.deepEqual(await headers(page), order.filter(id => id !== "comment"));
     assert.equal(await page.locator("#threads tr:first-child td.comment-cell").isHidden(), true);
@@ -299,11 +301,11 @@ test("columns move, hide and resize and are saved per device, for every owner", 
       page.locator('#table th[data-col="last"] .col-label').dragTo(page.locator('#table th[data-col="conversation"]'), { targetPosition: { x: 4, y: target.height / 2 } }),
     ]);
     assert.equal(moved.status(), 200);
-    const dragged = ["last", "conversation", "comment", "status", "channel", "actions"];
+    const dragged = ["last", "conversation", "message", "comment", "status", "channel", "actions"];
     assert.deepEqual((await getUser(OWNER_IDS[owner])).activityColumns.order, dragged);
     assert.deepEqual(await headers(page), dragged.filter(id => id !== "comment"));
     assert.deepEqual(await page.$$eval("#threads tr:first-child td:not([hidden])", (cells: HTMLElement[]) => cells.map(cell => cell.className)),
-      ["time-cell", "thread-cell", "status-cell", "channel-cell", "actions"]);
+      ["time-cell", "thread-cell", "message-cell", "status-cell", "channel-cell", "actions"]);
 
     // The keyboard: → widens the focused edge, saved once the keys stop.
     await page.locator('#table th[data-col="conversation"] .col-resize').focus();
@@ -341,7 +343,7 @@ test("columns move, hide and resize and are saved per device, for every owner", 
   assert.equal(saved.status(), 200);
   assert.equal(saved.request().postDataJSON().device, "touch");
   const user = await getUser(OWNERS.teams);
-  assert.deepEqual(user.activityColumnsTouch, { order: ["conversation", "comment", "channel", "status", "last", "actions"], widths: {}, hidden: ["last"] });
+  assert.deepEqual(user.activityColumnsTouch, { order: ["conversation", "message", "comment", "channel", "status", "last", "actions"], widths: {}, hidden: ["last"] });
   assert.deepEqual(user.activityColumns, desktop, "the computer's layout is untouched");
   assert.deepEqual(await csp.violations(), []);
   assert.deepEqual(errors, []);
@@ -593,7 +595,7 @@ test("Columns waits for the saved layout the same way: disabled while the feed l
   const session = await f.signIn("gchat");
   const save = async (order: string[], hidden: string[]) =>
     assert.equal((await f.post(session, "/api/columns", { device: "desktop", order, widths: {}, hidden })).status, 200);
-  await save(["conversation", "status", "comment", "channel", "last", "actions"], ["comment"]);
+  await save(["conversation", "message", "status", "comment", "channel", "last", "actions"], ["comment"]);
   const browser = await launchBrowser(t);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
@@ -620,25 +622,113 @@ test("Columns waits for the saved layout the same way: disabled while the feed l
   const draft = () => page.$$eval("#columns-list li", (items: HTMLElement[]) => items.map(item => `${item.dataset.key}${item.dataset.hidden ? "-" : ""}`).join());
   await page.locator("#columns-quick").click();
   await page.locator("#columns-dialog[open]").waitFor();
-  assert.equal(await draft(), "conversation,status,comment-,channel,last,actions", "the saved layout");
+  assert.equal(await draft(), "conversation,message,status,comment-,channel,last,actions", "the saved layout");
   // Saved in another tab while this dialog is open and untouched: the dialog follows it.
-  await save(["conversation", "comment", "channel", "status", "last", "actions"], []);
+  await save(["conversation", "message", "comment", "channel", "status", "last", "actions"], []);
   await page.evaluate(() => (globalThis as any).__feed.refresh());
-  await page.waitForFunction(() => Array.from(globalThis.document.querySelectorAll<HTMLElement>("#columns-list li")).map(item => item.dataset.key).join() === "conversation,comment,channel,status,last,actions");
+  await page.waitForFunction(() => Array.from(globalThis.document.querySelectorAll<HTMLElement>("#columns-list li")).map(item => item.dataset.key).join() === "conversation,message,comment,channel,status,last,actions");
   // A draft the person changed stays theirs.
   await page.getByRole("button", { name: "Move Status left" }).click();
-  assert.equal(await draft(), "conversation,comment,status,channel,last,actions");
-  await save(["conversation", "comment", "channel", "status", "last", "actions"], ["channel"]);
+  assert.equal(await draft(), "conversation,message,comment,status,channel,last,actions");
+  await save(["conversation", "message", "comment", "channel", "status", "last", "actions"], ["channel"]);
   await page.evaluate(() => (globalThis as any).__feed.refresh());
-  assert.equal(await draft(), "conversation,comment,status,channel,last,actions", "a changed draft is never overwritten");
+  assert.equal(await draft(), "conversation,message,comment,status,channel,last,actions", "a changed draft is never overwritten");
   await page.locator("#columns-cancel").click();
   await page.locator("#columns-dialog").waitFor({ state: "hidden" });
   await page.locator("#columns-button").click();
-  assert.equal(await draft(), "conversation,comment,channel-,status,last,actions", "reopened, the newest saved layout");
+  assert.equal(await draft(), "conversation,message,comment,channel-,status,last,actions", "reopened, the newest saved layout");
   assert.deepEqual(await csp.violations(), []);
   assert.deepEqual(csp.console, []);
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+// The Last message column: the newest message a person sent the agent in the thread, beside the
+// conversation's title (its first message). Text only, two lines at most with the whole preview in
+// the tooltip, a dash while none is recorded, found by the search, hidden like any other optional
+// column, and on a phone a line of its own under the title only where there is one.
+test("the Last message column shows each thread's last message to the agent, a dash without one, is searched and hidden, and takes its own line on a phone", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  await fixtures();
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
+  const browser = await launchBrowser(t);
+  const row = (page: any, title: string) => page.locator("#threads tr, #pinned-threads tr").filter({ has: page.locator(".thread-title", { hasText: title }) }).first();
+  {
+    const { ctx, page, errors, csp } = await signedIn(browser, f, "slack");
+    assert.equal(await page.locator('#table th[data-col="message"] .col-label').textContent(), "Last message");
+    const cell = row(page, "Migration running").locator("td.message-cell");
+    assert.equal(await cell.locator(".message-text").textContent(), LAST_MESSAGE);
+    assert.equal(await cell.locator(".message-text").getAttribute("title"), LAST_MESSAGE, "the whole preview is the tooltip");
+    assert.equal(await cell.locator("b").count(), 0, "a message's markup is text");
+    // Two lines at most, inside its cell.
+    const fit = await cell.evaluate((td: HTMLElement) => {
+      const text = td.querySelector(".message-text") as HTMLElement, box = text.getBoundingClientRect(), bounds = td.getBoundingClientRect();
+      return { lines: box.height / parseFloat(globalThis.getComputedStyle(text).lineHeight), inside: box.left >= bounds.left - 0.5 && box.right <= bounds.right + 0.5, cut: text.scrollHeight > text.clientHeight + 1 };
+    });
+    assert.ok(fit.lines <= 2.05, `at most two lines, got ${fit.lines}`);
+    assert.equal(fit.inside, true);
+    assert.equal(fit.cut, true, "the long message is cut in the cell");
+    // A thread with none recorded says so instead of repeating its title.
+    const none = row(page, "Quiet idea").locator("td.message-cell");
+    assert.equal(await none.textContent(), "—");
+    assert.match(await none.locator(".message-none").getAttribute("title"), /^No message recorded yet\./);
+    // The search box reads it.
+    await page.locator("#search").fill("NIGHTLY export");
+    await page.waitForFunction(() => globalThis.document.querySelectorAll("#threads tr[data-key]").length === 1);
+    assert.equal(await page.locator("#threads tr[data-key] .thread-title").textContent(), "Migration running");
+    await page.locator("#search").fill("");
+    await page.waitForFunction(() => globalThis.document.querySelectorAll("#threads tr[data-key]").length > 1);
+    // Hidden from the Columns dialog like any optional column, and saved.
+    await page.locator("#columns-quick").click();
+    await page.locator("#columns-dialog[open]").waitFor();
+    await page.getByRole("button", { name: "Hide the Last message column" }).click();
+    const [saved] = await Promise.all([page.waitForResponse((r: any) => r.url().endsWith("/api/columns")), page.locator("#columns-save").click()]);
+    assert.equal(saved.status(), 200);
+    assert.deepEqual((await getUser(OWNERS.slack)).activityColumns.hidden, ["message"]);
+    assert.equal(await row(page, "Migration running").locator("td.message-cell").isHidden(), true);
+    assert.deepEqual(await headers(page), ["conversation", "comment", "channel", "status", "last", "actions"]);
+    assert.deepEqual(await csp.violations(), []);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+  {
+    // A request the gateway posted for the person (Teams, Google Chat) is their message.
+    const { ctx, page, errors } = await signedIn(browser, f, "gchat");
+    assert.equal(await row(page, "Launch plan").locator("td.message-cell .message-text").textContent(), "Launch plan");
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+  {
+    // A phone (the touch layout is its own: the computer's hidden column does not apply once saved).
+    const session = await f.signIn("slack");
+    assert.equal((await f.post(session, "/api/columns", { device: "touch", order: ["conversation", "message", "comment", "channel", "status", "last", "actions"], widths: {}, hidden: [] })).status, 200);
+    const { ctx, page, errors, csp } = await signedIn(browser, f, "slack", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    // Each cell's box (null for one that takes no room) and the grid line it sits on.
+    const boxes = (title: string) => row(page, title).evaluate((tr: HTMLElement) => {
+      const cell = (selector: string) => {
+        const node = tr.querySelector(selector) as HTMLElement, r = node.getBoundingClientRect();
+        return { line: globalThis.getComputedStyle(node).display === "none" ? 0 : Number(globalThis.getComputedStyle(node).gridRowStart), shown: r.height > 0, top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+      };
+      const own = tr.getBoundingClientRect();
+      return { row: { left: own.left, right: own.right }, title: cell(".thread-cell"), message: cell(".message-cell"), status: cell(".status-cell"), actions: cell(".actions"), comment: cell(".comment-cell") };
+    });
+    const withOne = await boxes("Migration running"), without = await boxes("Quiet idea");
+    assert.equal(withOne.message.shown, true, "the preview is shown");
+    assert.ok(withOne.title.bottom <= withOne.message.top + 0.5 && withOne.message.bottom <= withOne.status.top + 0.5, "under the title, above the status line");
+    assert.ok(withOne.message.left >= withOne.row.left && withOne.message.right <= withOne.row.right + 0.5, "inside the row");
+    assert.deepEqual([withOne.message.line - withOne.title.line, withOne.status.line - withOne.title.line, withOne.actions.line - withOne.title.line, withOne.comment.line - withOne.title.line], [1, 2, 2, 3],
+      "the status line and the comment move down one");
+    assert.equal(without.message.line, 0, "no empty line where there is no message");
+    assert.deepEqual([without.status.line - without.title.line, without.actions.line - without.title.line, without.comment.line - without.title.line], [1, 1, 2], "a row without one keeps its lines");
+    assert.ok(Math.abs((without.status.top - without.title.bottom) - (withOne.status.top - withOne.message.bottom)) < 1.5, "the status line keeps its distance from the line above");
+    // More unfolds the row's actions under the status line; the comment stays last.
+    await row(page, "Migration running").locator(".more-toggle").tap();
+    const unfolded = await boxes("Migration running");
+    assert.deepEqual([unfolded.message.line - unfolded.title.line, unfolded.status.line - unfolded.title.line, unfolded.actions.line - unfolded.title.line, unfolded.comment.line - unfolded.title.line], [1, 2, 3, 4]);
+    assert.ok(unfolded.status.bottom <= unfolded.actions.top + 0.5, "the unfolded actions sit under the status line");
+    assert.deepEqual(await csp.violations(), []);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
 });
 
 // CONV-SERVICE-ACTIVITY-01 (2026-12-14): 1,028 open conversations showed as 1,000 with nothing

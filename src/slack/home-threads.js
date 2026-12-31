@@ -466,10 +466,10 @@ export async function activityThreadSnapshot(client, userId, requested = {}, { n
   };
   const needle = search.toLocaleLowerCase();
   // The search reads EVERY thread of the index before the bound applies, so a thread older than
-  // the newest `bound` is still found. The title is tried first; the conversation's name only
-  // when the title does not match.
+  // the newest `bound` is still found. The title is tried first; the conversation's name and the
+  // person's last message only when the title does not match.
   const matchesSearch = async (row, entry) => !needle || String(row.title || "").toLocaleLowerCase().includes(needle)
-    || `${row.title} ${await nameOf(entry, row.channel_id)}`.toLocaleLowerCase().includes(needle);
+    || `${row.title} ${await nameOf(entry, row.channel_id)} ${row.last_user_text || ""}`.toLocaleLowerCase().includes(needle);
   const inView = (row, status) => view.filter === "all-statuses" || (view.filter === "all" ? status !== "done"
     : view.filter === "active" ? status !== "later" && !(status === "done" && row.dismissed_ms > 0) : status === view.filter);
   const only = typeof requested.thread === "string" && requested.thread ? requested.thread : "";
@@ -516,7 +516,7 @@ export async function activityThreadSnapshot(client, userId, requested = {}, { n
 export function homeThreadsRefreshKey(userId) {
   const runtime = slackThreadRuntime({ pendingApprovals: listPendingApprovals() });
   return JSON.stringify(eligibleSlackThreadsForUser(userId).map((row) => [
-    row.channel_id, row.thread_ts, row.title, row.last_message_ms, row.hidden_ms, row.dismissed_ms, slackThreadStatus(row, runtime),
+    row.channel_id, row.thread_ts, row.title, row.last_user_text, row.last_message_ms, row.hidden_ms, row.dismissed_ms, slackThreadStatus(row, runtime),
     runtime.get(`${row.channel_id}::${row.thread_ts}`) || "",
   ]).sort((a, b) => `${a[0]}:${a[1]}`.localeCompare(`${b[0]}:${b[1]}`)));
 }

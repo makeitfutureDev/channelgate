@@ -1,5 +1,5 @@
-// One feed row: the conversation's title, its conversation, its status with a running clock, how
-// long ago it last moved, and its open link. Everything a row says about its chat system is a fact
+// One feed row: the conversation's title, the last message a person sent the agent there, its
+// conversation, its status with a running clock, how long ago it last moved, and its open link. Everything a row says about its chat system is a fact
 // the server declared (ui/contracts/feed.ts): the open link's text (`openLabel`) and tooltip
 // (`openTitle`), the chat system's name (`platformLabel`), whether a Ctrl/⌘-click has a browser
 // alternative (`canOpenInBrowser`, then the same link with `?browser=1`), and the conversation's
@@ -28,7 +28,7 @@ export function readRow(value: unknown): FeedRow | null {
   const label = text(value.platformLabel).trim();
   return {
     ...(value as unknown as FeedRow),
-    status, comment: text(value.comment), title: text(value.title), channelName: text(value.channelName), url: text(value.url),
+    status, comment: text(value.comment), title: text(value.title), lastUserMessage: text(value.lastUserMessage), channelName: text(value.channelName), url: text(value.url),
     platform: text(value.platform), platformLabel: label,
     openLabel: text(value.openLabel).trim() || (label ? `Open in ${label}` : "Open"),
     openTitle: text(value.openTitle).trim() || text(value.openLabel).trim() || (label ? `Open in ${label}` : "Open"),
@@ -130,6 +130,10 @@ export function rowView(placed: Placed, ctx: RowContext): HTMLElement {
   const cells: Record<string, () => HTMLElement> = {
     conversation: () => h("td", { class: "thread-cell" },
       openAnchor("thread-title", href, row.canOpenInBrowser, { title }, title)),
+    // The whole preview is the cell's tooltip; a thread with none recorded yet shows a dash.
+    message: () => h("td", { class: "message-cell", dataset: { empty: row.lastUserMessage ? null : "" } }, row.lastUserMessage
+      ? h("span", { class: "message-text", attrs: { title: row.lastUserMessage } }, row.lastUserMessage)
+      : h("span", { class: "message-none", attrs: { title: "No message recorded yet. The next message sent to the agent in this conversation appears here." } }, "—")),
     comment: () => h("td", { class: "comment-cell" }, ctx.slots.comment?.(row)),
     channel: () => h("td", { class: "channel-cell" }, conversationName(row, channelHref, row.canOpenInBrowser), ctx.slots.channel?.(row)),
     status: () => h("td", { class: "status-cell" },

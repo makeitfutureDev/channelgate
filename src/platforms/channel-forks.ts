@@ -177,7 +177,7 @@ export function channelForks(surface: Surface) {
           starting.add(key);
           try {
             try {
-              recordPlatformThreadMessage({ slug, threadKey: thread, message: {
+              recordPlatformThreadMessage({ slug, threadKey: thread, userMessage: false, message: {
                 platform: surface.platform, conversationId: channelId, rawConversationId: id, kind: "channel", isDM: false,
                 userId: authorId, messageId: root.messageId, threadKey: thread, text: oneLine(`↪️ ${authorName} Fork: ${fork.title}`).slice(0, 160),
                 raw: root.raw,

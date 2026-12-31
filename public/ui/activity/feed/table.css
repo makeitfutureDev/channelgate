@@ -2,7 +2,25 @@
    filter bar and the dialogs share the Activity layout (activity/layout.css) with the server-
    rendered page; this holds only what the release's table adds. */
 /* The default tracks, for a table painted before its layout is known. */
-:root{--default-activity-columns:minmax(0,1.6fr) minmax(var(--col-comment-min),1fr) var(--col-channel) 124px 44px var(--col-actions)}
+:root{--col-message-min:120px;--default-activity-columns:minmax(0,1.6fr) minmax(var(--col-message-min),1.3fr) minmax(var(--col-comment-min),1fr) var(--col-channel) 124px 44px var(--col-actions)}
+/* The last message a person sent the agent in the thread: two lines at most, the whole preview
+   in its tooltip; a dash while none is recorded. */
+.message-cell{min-width:0;padding:10px 0}
+.message-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;color:var(--ink-2);font-size:12.5px;line-height:1.4;overflow:hidden;overflow-wrap:anywhere}
+.message-none{color:var(--faint)}
+.s-done .message-text{color:var(--s-done)}
+@media(max-width:1100px){:root{--col-message-min:90px}}
+/* Phones: the preview takes its own line under the title and the lines below it move down one.
+   A row with no preview (or with the column hidden) keeps the layout it has without one. */
+@media(max-width:640px){
+  tbody tr{--title-row:2}tbody tr:not([data-group]){--title-row:1}
+  .message-cell{grid-column:1/-1;grid-row:calc(var(--title-row) + 1);padding:0}
+  .message-cell[data-empty]{display:none}
+  tbody tr[data-key]:has(>.message-cell:not([hidden],[data-empty])) :is(.status-cell,.channel-cell,.actions){grid-row:calc(var(--title-row) + 2)}
+  tbody tr[data-key]:has(>.message-cell:not([hidden],[data-empty])) .comment-cell{grid-row:calc(var(--title-row) + 3)}
+  tbody tr[data-key][data-more]:has(>.message-cell:not([hidden],[data-empty])) .actions{grid-row:calc(var(--title-row) + 3)}
+  tbody tr[data-key][data-more]:has(>.message-cell:not([hidden],[data-empty])) .comment-cell{grid-row:calc(var(--title-row) + 4)}
+}
 /* A conversation its chat system gives no link to is plain text. */
 .channel-name{cursor:default}
 /* A filter tab's status dot (the server-rendered page draws it with an <i>). */

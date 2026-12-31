@@ -70,7 +70,7 @@ const NAMES: Record<string, string> = {
   "gchat:spaces/PARITYA": "parity space", "gchat:spaces/PARITYB": "second space",
 };
 const NAV = ["Activity", "Calls", "Automations", "ROI", "Subscriptions", "Settings"];
-const ORDER = ["conversation", "comment", "channel", "status", "last", "actions"];
+const ORDER = ["conversation", "message", "comment", "channel", "status", "last", "actions"];
 
 beforeEach(() => {
   for (const table of ["channels", "channel_meta", "users", "sessions", "followup_done", "platform_thread_messages", "platform_thread_participants", "platform_threads",
@@ -308,7 +308,7 @@ test("columns: the order, rows under their headers, Actions on one line, resize,
       return { count: boxes.length, fits: boxes.every(box => Math.abs(box.top - boxes[0].top) < 1 && box.left >= bounds.left && box.right <= bounds.right) };
     });
     assert.deepEqual(await headers(), ORDER, owner);
-    assert.deepEqual(await rowCells(), ["thread-cell", "comment-cell", "channel-cell", "status-cell", "time-cell", "actions"], owner);
+    assert.deepEqual(await rowCells(), ["thread-cell", "message-cell", "comment-cell", "channel-cell", "status-cell", "time-cell", "actions"], owner);
     assert.equal(await aligned(), true, `${owner}: every header sits over its column`);
     const line = await oneLine();
     // Open, Call, Settings, Done, Later, Pin and Hide.
@@ -359,9 +359,9 @@ test("columns: the order, rows under their headers, Actions on one line, resize,
     const target = await page.locator('#table th[data-col="conversation"]').boundingBox();
     await page.locator('#table th[data-col="status"] .col-label').dragTo(page.locator('#table th[data-col="conversation"]'), { targetPosition: { x: 4, y: target.height / 2 } });
     assert.equal((await answer).status(), 200);
-    const moved = ["status", "conversation", "comment", "channel", "last", "actions"];
+    const moved = ["status", "conversation", "message", "comment", "channel", "last", "actions"];
     assert.deepEqual(await headers(), moved, owner);
-    assert.deepEqual(await rowCells(), ["status-cell", "thread-cell", "comment-cell", "channel-cell", "time-cell", "actions"]);
+    assert.deepEqual(await rowCells(), ["status-cell", "thread-cell", "message-cell", "comment-cell", "channel-cell", "time-cell", "actions"]);
     assert.equal(await aligned(), true);
 
     // A reload restores the comment, the order and the widths.

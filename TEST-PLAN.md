@@ -12,6 +12,55 @@
 > with a QA registry case. A new section's heading carries its date or release.
 
 
+## Activity shows each conversation's last message to the agent (0.7.3, 2026-12-31)
+
+Engine-independent: the message is recorded when it arrives and before any engine is chosen, and
+the column is drawn by the dashboard; neither Claude Code nor Codex can change the result. The
+live case still names a thread on each harness so the registry holds evidence for both.
+
+- [ ] `ACTIVITY-LAST-MESSAGE-01` (engine-independent; one thread on Claude Code, one on Codex).
+  Fixture: a private QA channel with the agent, an approved tester (A) and a second approved
+  member (B), Activity open for A on a computer. Steps and expected evidence:
+  1. A posts `@agent LASTMSG-1 say hi` as a new thread on a Claude thread, and the same with
+     `LASTMSG-CODEX-1` in a thread set to Codex. Each row's **Last message** reads the message
+     without the mention, beside the same text as the title.
+  2. In the first thread A replies `@agent LASTMSG-2 and now list three colours`. Within a few
+     seconds, with no reload, the row's Last message reads `LASTMSG-2 and now list three colours`
+     while Conversation still reads the first message.
+  3. B replies in the thread without mentioning the agent (`LASTMSG-3 talk between people`):
+     Last message does not change. B replies `@agent LASTMSG-4 one more`: A's row now reads
+     `LASTMSG-4 one more`.
+  4. Type `LASTMSG-4` in the search box: only that conversation remains. Clear the search.
+  5. A edits the `LASTMSG-2` reply (not the newest): nothing changes. B edits the `LASTMSG-4`
+     message to `@agent LASTMSG-4 edited`: the row follows. B deletes it: the row shows a dash.
+     (Slack only; on Teams and Google Chat skip this step, the recorded limit.)
+  6. **Columns** → hide Last message → Save, reload: the column stays hidden and every other
+     column keeps its place. Show it again, drag it after Comment, drag its edge wider, reload:
+     order and width are kept.
+  7. A conversation that existed before the update and received no message since shows a dash.
+  8. Open Activity on a phone (or a 390px window): the preview sits on its own line under the
+     title, and a row with a dash has no empty line.
+  Pass: every step shows the stated text; no row shows another conversation's message; the agent's
+  own replies never appear in the column.
+- [ ] `ACTIVITY-LAST-MESSAGE-02` (engine-independent; Microsoft Teams and Google Chat, when their
+  QA fixtures are active). In a channel or space with the agent, mention it in a new thread, then
+  mention it again in the same thread with different words. Pass: the person's Activity row shows
+  the second message under Last message and the first as the title; a request sent from the
+  person's direct message with the agent ("ask <channel> to …") shows as that thread's last
+  message.
+- [x] Automated: `test/thread-user-message.test.ts` (the preview, Slack's markup as words, both
+  indexes: newest wins, a late or repeated delivery changes nothing, edit and deletion, a fork's
+  heading is not a message), `test/home-threads.test.js` (the Slack observer records only an
+  approved person's message to the agent; edit, deletion and tombstone; a voice or delegated
+  request; the search), `test/activity.test.js` (the row field, the server search, a six-column
+  layout gains the column, the older page reads and saves its own six without moving the
+  seventh), `test/activity-reads-snapshot.test.ts` (the recorded feed contract for the three chat
+  systems, re-recorded for the added field and column) and, in a real Chromium,
+  `test/activity-feed-table-ui-browser.test.ts` (the cell, tooltip, dash, search, hiding, and the
+  phone layout with and without a preview), `test/activity-feed-parity-browser.test.ts` and the
+  older page's `test/activity-columns-browser.test.js` and
+  `test/activity-cards-layout-browser.test.js`.
+
 ## Clean naming across settings and chat (2026-12-30)
 
 - [ ] `CLEAN-NAMING-01` (Claude and Codex). Use a disposable private channel on each

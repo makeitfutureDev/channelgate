@@ -7,6 +7,7 @@ import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, slackThrea
 import { markDone, clearDone } from "../gateway/followups.js";
 import { syncThreadDoneMarker } from "./thread-done-marker.js";
 import { isSlackTs } from "../platforms/thread-keys.ts";
+import { recordSlackThreadUserMessage } from "../gateway/thread-user-message-store.ts";
 
 let accessVersion = 0;
 onConfigChange(() => { accessVersion++; });
@@ -54,7 +55,7 @@ export async function completeThreadForCaller(client, { channelId, threadTs, use
 
 // A spoken task is an explicit caller request even though Slack transports it as a bot post.
 // Use only its successfully posted Slack timestamp, with the caller's current access rechecked.
-export async function recordVoiceThreadRequest(client, { channelId, threadTs, messageTs, userId, assertCurrent = () => {} }) {
+export async function recordVoiceThreadRequest(client, { channelId, threadTs, messageTs, userId, text = "", assertCurrent = () => {} }) {
   if (!isSlackTs(messageTs) || !isSlackTs(threadTs) || !userId) return false;
   const version = accessVersion;
   const entry = await getChannelEntry(channelId);
@@ -63,6 +64,8 @@ export async function recordVoiceThreadRequest(client, { channelId, threadTs, me
   assertCurrent();
   if (version !== accessVersion) throw new Error("You no longer have access to this conversation.");
   recordSlackThreadParticipation(channelId, threadTs, userId, messageTs);
+  // The request's own words (never the bot post's markup) are the person's last message there.
+  recordSlackThreadUserMessage(channelId, threadTs, messageTs, text);
   const resumed = recordSlackThreadMessage(channelId, threadTs, messageTs, { human: true });
   if (resumed) {
     clearDone(userId, channelId, threadTs);

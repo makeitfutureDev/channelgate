@@ -13,6 +13,7 @@
           "channelPinned": true,
           "comment": "",
           "title": "Reads 1800000002.000100",
+          "lastUserMessage": "",
           "channelName": "#reads",
           "status": "working",
           "lastMessageMs": 1800000002000,
@@ -37,6 +38,7 @@
           "channelPinned": true,
           "comment": "",
           "title": "Reads 1800000001.000100",
+          "lastUserMessage": "",
           "channelName": "#reads",
           "status": "idle",
           "lastMessageMs": 1800000001000,
@@ -100,6 +102,7 @@
       "columns": {
         "order": [
           "conversation",
+          "message",
           "comment",
           "channel",
           "status",
@@ -128,6 +131,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000002.000100",
+            "lastUserMessage": "",
             "channelName": "#reads",
             "status": "working",
             "lastMessageMs": 1800000002000,
@@ -152,6 +156,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000001.000100",
+            "lastUserMessage": "",
             "channelName": "#reads",
             "status": "idle",
             "lastMessageMs": 1800000001000,
@@ -215,6 +220,7 @@
         "columns": {
           "order": [
             "conversation",
+            "message",
             "comment",
             "channel",
             "status",
@@ -244,6 +250,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000002.000100",
+            "lastUserMessage": "",
             "channelName": "#reads",
             "status": "working",
             "lastMessageMs": 1800000002000,
@@ -268,6 +275,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000001.000100",
+            "lastUserMessage": "",
             "channelName": "#reads",
             "status": "idle",
             "lastMessageMs": 1800000001000,
@@ -291,6 +299,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Older reads",
+            "lastUserMessage": "",
             "channelName": "#reads",
             "status": "idle",
             "lastMessageMs": 1799999000000,
@@ -354,6 +363,7 @@
         "columns": {
           "order": [
             "conversation",
+            "message",
             "comment",
             "channel",
             "status",
@@ -398,6 +408,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000002.000100",
+            "lastUserMessage": "",
             "channelName": "#reads",
             "status": "working",
             "lastMessageMs": 1800000002000,
@@ -422,6 +433,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000001.000100",
+            "lastUserMessage": "",
             "channelName": "#reads",
             "status": "idle",
             "lastMessageMs": 1800000001000,
@@ -445,6 +457,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Older reads",
+            "lastUserMessage": "",
             "channelName": "#reads",
             "status": "idle",
             "lastMessageMs": 1799999000000,
@@ -508,6 +521,7 @@
         "columns": {
           "order": [
             "conversation",
+            "message",
             "comment",
             "channel",
             "status",
@@ -534,6 +548,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000003.000100",
+            "lastUserMessage": "",
             "channelName": "#reads",
             "status": "idle",
             "lastMessageMs": 1800000003000,
@@ -557,6 +572,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000002.000100",
+            "lastUserMessage": "",
             "channelName": "#reads",
             "status": "working",
             "lastMessageMs": 1800000002000,
@@ -581,6 +597,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000001.000100",
+            "lastUserMessage": "",
             "channelName": "#reads",
             "status": "idle",
             "lastMessageMs": 1800000001000,
@@ -604,6 +621,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Older reads",
+            "lastUserMessage": "",
             "channelName": "#reads",
             "status": "idle",
             "lastMessageMs": 1799999000000,
@@ -667,6 +685,7 @@
         "columns": {
           "order": [
             "conversation",
+            "message",
             "comment",
             "channel",
             "status",
@@ -696,6 +715,7 @@
           "channelPinned": true,
           "comment": "",
           "title": "Reads spaces/READS/threads/T2",
+          "lastUserMessage": "Reads spaces/READS/threads/T2",
           "channelName": "reads · Google Chat",
           "status": "working",
           "lastMessageMs": 1800000002000,
@@ -720,6 +740,7 @@
           "channelPinned": true,
           "comment": "",
           "title": "Reads spaces/READS/threads/T1",
+          "lastUserMessage": "Reads spaces/READS/threads/T1",
           "channelName": "reads · Google Chat",
           "status": "idle",
           "lastMessageMs": 1800000001000,
@@ -784,6 +805,7 @@
       "columns": {
         "order": [
           "conversation",
+          "message",
           "comment",
           "channel",
           "status",
@@ -812,6 +834,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads spaces/READS/threads/T2",
+            "lastUserMessage": "Reads spaces/READS/threads/T2",
             "channelName": "reads · Google Chat",
             "status": "working",
             "lastMessageMs": 1800000002000,
@@ -836,6 +859,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads spaces/READS/threads/T1",
+            "lastUserMessage": "Reads spaces/READS/threads/T1",
             "channelName": "reads · Google Chat",
             "status": "idle",
             "lastMessageMs": 1800000001000,
@@ -900,6 +924,7 @@
         "columns": {
           "order": [
             "conversation",
+            "message",
             "comment",
             "channel",
             "status",
@@ -929,6 +954,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads spaces/READS/threads/T2",
+            "lastUserMessage": "Reads spaces/READS/threads/T2",
             "channelName": "reads · Google Chat",
             "status": "working",
             "lastMessageMs": 1800000002000,
@@ -953,6 +979,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads spaces/READS/threads/T1",
+            "lastUserMessage": "Reads spaces/READS/threads/T1",
             "channelName": "reads · Google Chat",
             "status": "idle",
             "lastMessageMs": 1800000001000,
@@ -1017,6 +1044,7 @@
         "columns": {
           "order": [
             "conversation",
+            "message",
             "comment",
             "channel",
             "status",
@@ -1061,6 +1089,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads spaces/READS/threads/T2",
+            "lastUserMessage": "Reads spaces/READS/threads/T2",
             "channelName": "reads · Google Chat",
             "status": "working",
             "lastMessageMs": 1800000002000,
@@ -1085,6 +1114,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads spaces/READS/threads/T1",
+            "lastUserMessage": "Reads spaces/READS/threads/T1",
             "channelName": "reads · Google Chat",
             "status": "idle",
             "lastMessageMs": 1800000001000,
@@ -1149,6 +1179,7 @@
         "columns": {
           "order": [
             "conversation",
+            "message",
             "comment",
             "channel",
             "status",
@@ -1175,6 +1206,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads spaces/READS/threads/T3",
+            "lastUserMessage": "Reads spaces/READS/threads/T3",
             "channelName": "reads · Google Chat",
             "status": "idle",
             "lastMessageMs": 1800000003000,
@@ -1199,6 +1231,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads spaces/READS/threads/T2",
+            "lastUserMessage": "Reads spaces/READS/threads/T2",
             "channelName": "reads · Google Chat",
             "status": "working",
             "lastMessageMs": 1800000002000,
@@ -1223,6 +1256,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads spaces/READS/threads/T1",
+            "lastUserMessage": "Reads spaces/READS/threads/T1",
             "channelName": "reads · Google Chat",
             "status": "idle",
             "lastMessageMs": 1800000001000,
@@ -1287,6 +1321,7 @@
         "columns": {
           "order": [
             "conversation",
+            "message",
             "comment",
             "channel",
             "status",
@@ -1316,6 +1351,7 @@
           "channelPinned": true,
           "comment": "",
           "title": "Reads 1800000002001",
+          "lastUserMessage": "Reads 1800000002001",
           "channelName": "reads · Microsoft Teams",
           "status": "working",
           "lastMessageMs": 1800000002000,
@@ -1339,6 +1375,7 @@
           "channelPinned": true,
           "comment": "",
           "title": "Reads 1800000001001",
+          "lastUserMessage": "Reads 1800000001001",
           "channelName": "reads · Microsoft Teams",
           "status": "idle",
           "lastMessageMs": 1800000001000,
@@ -1401,6 +1438,7 @@
       "columns": {
         "order": [
           "conversation",
+          "message",
           "comment",
           "channel",
           "status",
@@ -1429,6 +1467,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000002001",
+            "lastUserMessage": "Reads 1800000002001",
             "channelName": "reads · Microsoft Teams",
             "status": "working",
             "lastMessageMs": 1800000002000,
@@ -1452,6 +1491,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000001001",
+            "lastUserMessage": "Reads 1800000001001",
             "channelName": "reads · Microsoft Teams",
             "status": "idle",
             "lastMessageMs": 1800000001000,
@@ -1514,6 +1554,7 @@
         "columns": {
           "order": [
             "conversation",
+            "message",
             "comment",
             "channel",
             "status",
@@ -1543,6 +1584,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000002001",
+            "lastUserMessage": "Reads 1800000002001",
             "channelName": "reads · Microsoft Teams",
             "status": "working",
             "lastMessageMs": 1800000002000,
@@ -1566,6 +1608,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000001001",
+            "lastUserMessage": "Reads 1800000001001",
             "channelName": "reads · Microsoft Teams",
             "status": "idle",
             "lastMessageMs": 1800000001000,
@@ -1628,6 +1671,7 @@
         "columns": {
           "order": [
             "conversation",
+            "message",
             "comment",
             "channel",
             "status",
@@ -1672,6 +1716,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000002001",
+            "lastUserMessage": "Reads 1800000002001",
             "channelName": "reads · Microsoft Teams",
             "status": "working",
             "lastMessageMs": 1800000002000,
@@ -1695,6 +1740,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000001001",
+            "lastUserMessage": "Reads 1800000001001",
             "channelName": "reads · Microsoft Teams",
             "status": "idle",
             "lastMessageMs": 1800000001000,
@@ -1757,6 +1803,7 @@
         "columns": {
           "order": [
             "conversation",
+            "message",
             "comment",
             "channel",
             "status",
@@ -1783,6 +1830,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000003001",
+            "lastUserMessage": "Reads 1800000003001",
             "channelName": "reads · Microsoft Teams",
             "status": "idle",
             "lastMessageMs": 1800000003000,
@@ -1806,6 +1854,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000002001",
+            "lastUserMessage": "Reads 1800000002001",
             "channelName": "reads · Microsoft Teams",
             "status": "working",
             "lastMessageMs": 1800000002000,
@@ -1829,6 +1878,7 @@
             "channelPinned": true,
             "comment": "",
             "title": "Reads 1800000001001",
+            "lastUserMessage": "Reads 1800000001001",
             "channelName": "reads · Microsoft Teams",
             "status": "idle",
             "lastMessageMs": 1800000001000,
@@ -1891,6 +1941,7 @@
         "columns": {
           "order": [
             "conversation",
+            "message",
             "comment",
             "channel",
             "status",
