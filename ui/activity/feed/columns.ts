@@ -15,17 +15,17 @@ import { versionOf } from "./groups.ts";
 export type ColumnMeta = ActivityBoot["feed"]["columns"];
 
 export const COLUMN_LABELS: Readonly<Record<string, string>> = Object.freeze({
-  conversation: "Conversation", comment: "Comment", channel: "Channel", status: "Status", last: "Last", actions: "Actions",
+  conversation: "Conversation", message: "Last message", comment: "Comment", channel: "Channel", status: "Status", last: "Last", actions: "Actions",
 });
 // The default track of each column when the viewer has not resized it.
 export const COLUMN_TEMPLATES: Readonly<Record<string, string>> = Object.freeze({
-  conversation: "minmax(0,1.6fr)", comment: "minmax(var(--col-comment-min),1fr)", channel: "var(--col-channel)",
+  conversation: "minmax(0,1.6fr)", message: "minmax(var(--col-message-min),1.3fr)", comment: "minmax(var(--col-comment-min),1fr)", channel: "var(--col-channel)",
   status: "124px", last: "44px", actions: "var(--col-actions)",
 });
 // The narrowest each default track can get: a row is never narrower than their sum, so the table
 // scrolls instead of letting cells spill out.
 export const COLUMN_FLOORS: Readonly<Record<string, string>> = Object.freeze({
-  conversation: "0px", comment: "var(--col-comment-min)", channel: "var(--col-channel-min)",
+  conversation: "0px", message: "var(--col-message-min)", comment: "var(--col-comment-min)", channel: "var(--col-channel-min)",
   status: "124px", last: "44px", actions: "var(--col-actions)",
 });
 const labelOf = (id: string) => COLUMN_LABELS[id] ?? id;

@@ -1735,6 +1735,63 @@ test("only a fresh human message addressed to the agent resumes Later and remove
   assert.equal(getSlackThread(c.channelId, "100.000001").later_ms, 0, "mention-only delivery resumes too");
 });
 
+test("the last message a person sent the agent is kept for Activity, with its edit and deletion", async () => {
+  const { observeSlackThreadMessage } = await import("../src/slack/thread-activity.js");
+  const c = await channel(); root(c, "100.000001");
+  const last = () => getSlackThread(c.channelId, "100.000001").last_user_text;
+  const message = { channel: c.channelId, thread_ts: "100.000001", ts: "201.000001", user: "U_MINE", text: "<@UGATEWAY> draft the <https://example.com/plan|plan>" };
+  const key = homeThreadsRefreshKey("U_MINE");
+  // Talk between people, another agent's mention, a bot and a person who is not approved are not
+  // messages to this agent.
+  await setUser("U_STRANGER", { approved: false, isAdmin: false });
+  for (const event of [{ text: "just between us" }, { text: "<@UOTHERBOT> you take this" }, { bot_id: "B_OTHER" }, { user: "UGATEWAY" }, { user: "U_STRANGER" }]) {
+    await observeSlackThreadMessage(client, { ...message, ...event }, "UGATEWAY");
+    assert.equal(last(), "", JSON.stringify(event));
+  }
+  await observeSlackThreadMessage(client, message, "UGATEWAY");
+  assert.equal(last(), "draft the plan");
+  assert.notEqual(homeThreadsRefreshKey("U_MINE"), key, "the live feed is refreshed");
+  assert.equal((await activityThreadSnapshot(client, "U_MINE", { filter: "all" })).rows[0].last_user_text, "draft the plan");
+  // The search finds a thread by it.
+  assert.equal((await activityThreadSnapshot(client, "U_MINE", { filter: "all", search: "the PLAN" })).total, 1);
+  assert.equal((await activityThreadSnapshot(client, "U_MINE", { filter: "all", search: "no such words" })).total, 0);
+  // Another approved person's message to the agent is the thread's newest; files alone count.
+  await observeSlackThreadMessage(client, { ...message, ts: "202.000001", user: "U_OTHER", subtype: "file_share", text: "<@UGATEWAY>", files: [{ id: "F1" }] }, "UGATEWAY");
+  assert.equal(last(), "Message with attachments");
+  // An edit of an older message changes nothing; the recorded one's edit and deletion follow it.
+  const edit = (ts, text, extra = {}) => observeSlackThreadMessage(client, { channel: c.channelId, subtype: "message_changed", ts: "300.000001",
+    message: { ts, thread_ts: "100.000001", user: "U_OTHER", text, ...extra } }, "UGATEWAY");
+  await edit("201.000001", "<@UGATEWAY> an older message, edited");
+  assert.equal(last(), "Message with attachments");
+  await edit("202.000001", "<@UGATEWAY> now with words");
+  assert.equal(last(), "now with words");
+  await observeSlackThreadMessage(client, { channel: c.channelId, subtype: "message_deleted", ts: "301.000001", deleted_ts: "201.000001", previous_message: { ts: "201.000001", thread_ts: "100.000001" } }, "UGATEWAY");
+  assert.equal(last(), "now with words", "deleting another message keeps it");
+  await observeSlackThreadMessage(client, { channel: c.channelId, subtype: "message_deleted", ts: "302.000001", deleted_ts: "202.000001", previous_message: { ts: "202.000001", thread_ts: "100.000001" } }, "UGATEWAY");
+  assert.equal(last(), "");
+  // A direct message needs no mention; a root deleted under its replies arrives as a tombstone.
+  const dm = await channel("D_LASTMSG", "im"); root(dm, "100.000001");
+  members.set("D_LASTMSG", ["U_MINE"]);
+  await observeSlackThreadMessage(client, { channel: "D_LASTMSG", channel_type: "im", thread_ts: "100.000001", ts: "201.000001", user: "U_MINE", text: "and one more thing" }, "UGATEWAY");
+  assert.equal(getSlackThread("D_LASTMSG", "100.000001").last_user_text, "and one more thing");
+  await observeSlackThreadMessage(client, { channel: "D_LASTMSG", subtype: "message_changed", ts: "303.000001",
+    message: { ts: "201.000001", thread_ts: "100.000001", subtype: "tombstone", text: "This message was deleted." } }, "UGATEWAY");
+  assert.equal(getSlackThread("D_LASTMSG", "100.000001").last_user_text, "");
+});
+
+test("a request the gateway posts for a person is that thread's last message, in their own words", async () => {
+  const { recordVoiceThreadRequest } = await import("../src/slack/thread-done-action.js");
+  const c = await channel(); root(c, "100.000001");
+  await recordVoiceThreadRequest(client, { channelId: c.channelId, threadTs: "100.000001", messageTs: "201.000001", userId: "U_MINE", text: "Also send\nthe summary" });
+  assert.equal(getSlackThread(c.channelId, "100.000001").last_user_text, "Also send the summary");
+  // Without words (an older caller) the request still counts as activity and records no preview.
+  await recordVoiceThreadRequest(client, { channelId: c.channelId, threadTs: "100.000001", messageTs: "202.000001", userId: "U_MINE" });
+  assert.equal(getSlackThread(c.channelId, "100.000001").last_user_text, "Also send the summary");
+  await setUser("U_STRANGER", { approved: false, isAdmin: false });
+  await assert.rejects(recordVoiceThreadRequest(client, { channelId: c.channelId, threadTs: "100.000001", messageTs: "203.000001", userId: "U_STRANGER", text: "not admitted" }), /no longer have access/);
+  assert.equal(getSlackThread(c.channelId, "100.000001").last_user_text, "Also send the summary");
+});
+
 test("bots, background outcomes, edits and old deliveries leave Later set", async () => {
   const { observeSlackThreadMessage } = await import("../src/slack/thread-activity.js");
   const c = await channel(); root(c, "100.000001");

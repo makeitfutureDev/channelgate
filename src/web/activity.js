@@ -25,7 +25,7 @@ import { readSubscriptionUsage } from "../gateway/subscription-usage.js";
 import { activityPage } from "./activity-page.js";
 import { callsViewAssets } from "./calls-view-assets.ts";
 import { activityGroupOrder, activityGroupOrderVersion, validActivityGroupOrder, ACTIVITY_THEMES, activityTheme, ACTIVITY_GROUPINGS, activityGrouping,
-  activityColumns, validActivityColumnOrder, validActivityColumnWidths, validActivityColumnHidden, activityColumnDevice, activityComments, normalizeActivityComment, ACTIVITY_COMMENT_LIMIT } from "./activity-order.js";
+  activityColumns, completeActivityColumnOrder, olderActivityColumns, validActivityColumnWidths, validActivityColumnHidden, activityColumnDevice, activityComments, normalizeActivityComment, ACTIVITY_COMMENT_LIMIT } from "./activity-order.js";
 import { activityAccessPage } from "./activity-access-page.js";
 import { installActivityPasskeys } from "./activity-passkeys.js";
 import { createActivitySessionStore, ACTIVITY_SESSION_TTL_MS, ACTIVITY_PASSKEY_SESSION_TTL_MS } from "./activity-sessions.js";
@@ -516,6 +516,9 @@ export function createActivityRouter({
       return known.get(channelId);
     };
   };
+  // A layout as the page that draws the feed reads it: the release's page knows every column,
+  // the older server-rendered one (served while no release provides the feed) its own six.
+  const pageColumns = (layout) => (releaseNow()?.manifest.activity.pages.some((page) => page.view === "activity") ? layout : olderActivityColumns(layout));
   // `search`: the feed's server search (GET /api/threads/search) — the same snapshot with the words
   // applied to every thread of the indexes before their bound, so a thread past it is found.
   const browserSnapshot = async (client, session, id, { search = "" } = {}) => {
@@ -551,7 +554,8 @@ export function createActivityRouter({
         hidden: row.hidden_ms > 0, dismissed: row.dismissed_ms > 0, canComplete: row.canComplete ?? row.starter_id === own?.userId,
         pinned: pins.has(JSON.stringify([row.channel_id, row.thread_ts])), channelPinned: channelPins.has(row.channel_id),
         comment: Object.hasOwn(comments, JSON.stringify([row.channel_id, row.thread_ts])) ? comments[JSON.stringify([row.channel_id, row.thread_ts])] : "",
-        title: row.title, channelName: row.channelName, status: row.status, lastMessageMs: row.last_message_ms,
+        title: row.title, lastUserMessage: typeof row.last_user_text === "string" ? row.last_user_text : "",
+        channelName: row.channelName, status: row.status, lastMessageMs: row.last_message_ms,
         completedMs: row.status === "done" ? Math.max(0, row.done_ms || 0, row.root_done ? row.root_reaction_ms || 0 : 0) : 0,
         ...(Number.isSafeInteger(row.working_since_ms) ? { workingSinceMs: row.working_since_ms } : {}),
         ...turnProjection(row.channel_id, row.thread_ts, row.activityUserId || own?.userId || session.ownerId, row.status),
@@ -573,9 +577,9 @@ export function createActivityRouter({
       total: countedTotal(counts), updatedAt: now(),
       groupBy: activityGrouping(user?.activityGroupBy), groupByVersion: activityGroupOrderVersion(user?.activityGroupByVersion),
       groupOrder: activityGroupOrder(user?.activityGroupOrder), groupOrderVersion: activityGroupOrderVersion(user?.activityGroupOrderVersion),
-      columns: activityColumns(user?.activityColumns), columnsVersion: activityGroupOrderVersion(user?.activityColumnsVersion),
+      columns: pageColumns(activityColumns(user?.activityColumns)), columnsVersion: activityGroupOrderVersion(user?.activityColumnsVersion),
       // Touch screens keep their own layout; until one is saved they start from the desktop one.
-      columnsTouch: user?.activityColumnsTouch ? activityColumns(user.activityColumnsTouch) : null,
+      columnsTouch: user?.activityColumnsTouch ? pageColumns(activityColumns(user.activityColumnsTouch)) : null,
       columnsTouchVersion: activityGroupOrderVersion(user?.activityColumnsTouchVersion),
     };
   };
@@ -1536,16 +1540,20 @@ export function createActivityRouter({
       const { session } = await context(req);
       if (req.headers.origin !== req.activityOrigin || !timingSafeEqualStr(String(req.headers["x-cg-csrf"] || ""), session.csrf)) return unavailable(res, 403);
       const { order, widths, hidden = [], device: requested } = req.body || {};
-      if (!validActivityColumnOrder(order) || !validActivityColumnWidths(widths) || !validActivityColumnHidden(hidden)
+      // The older page (and a tab opened before a column was added) posts its own six columns: the
+      // stored order is completed with the ones it lacks, and the answer is in the set it posted.
+      const complete = completeActivityColumnOrder(order);
+      if (!complete || !validActivityColumnWidths(widths) || !validActivityColumnHidden(hidden)
         || (requested !== undefined && activityColumnDevice(requested) !== requested)) return unavailable(res, 400);
       await context(req);
       const device = activityColumnDevice(requested);
       const field = device === "touch" ? "activityColumnsTouch" : "activityColumns", versionField = field + "Version";
       // The viewer's own display preference only; copied field by field, never merged from the body.
       const user = await setUser(session.ownerId, (current) => ({
-        [field]: { order: [...order], widths: Object.fromEntries(Object.entries(widths)), hidden: [...hidden] },
+        [field]: { order: completeActivityColumnOrder(order, activityColumns(current?.[field]).order), widths: Object.fromEntries(Object.entries(widths)), hidden: [...hidden] },
         [versionField]: activityGroupOrderVersion(current?.[versionField]) + 1 }));
-      return res.json({ device, columns: activityColumns(user[field]), columnsVersion: user[versionField] });
+      const saved = activityColumns(user[field]);
+      return res.json({ device, columns: order.length === complete.length ? saved : olderActivityColumns(saved), columnsVersion: user[versionField] });
     } catch (error) { return unavailable(res, error.status || 503); }
   });
   router.post("/:id/api/group-by", async (req, res) => {

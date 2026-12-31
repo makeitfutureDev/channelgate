@@ -1,5 +1,42 @@
 # ChannelGate — Features
 
+## Activity shows each conversation's last message to the agent (0.7.3, 2026-12-31)
+
+The Activity table has a **Last message** column, right after Conversation. Conversation shows a
+thread's title (its first message); Last message shows the newest message a person sent the agent
+in that thread, so a long-running conversation says what was asked last.
+
+- **What is shown.** A one-line preview of up to 200 characters, two lines at most in the cell,
+  with the whole preview in the tooltip. A message that carried only files reads "Message with
+  attachments". On Slack a mention is left out, a link reads as its label (or its address) and a
+  channel as `#name`. A thread with nothing recorded yet shows a dash.
+- **Which messages count.** A message an approved person addressed to the agent: a mention in a
+  channel, a message in a direct conversation, or a request the gateway posted for them from a
+  voice call or from their own direct message. Talk between people in a thread, another app's
+  post, the agent's own replies and a fork's heading do not count. In a shared thread the newest
+  such message is shown, whoever sent it.
+- **Who sees it.** The people who already see the row: each feed read checks that the viewer takes
+  part in the thread and may open its conversation right now. The preview is never posted to a
+  chat system or given to the agent.
+- **When it appears.** Messages are recorded as they arrive; nothing is read back from history. A
+  conversation from before this release shows a dash until its next message to the agent.
+- **Search.** The search box matches the last message too, both on the loaded rows and in the
+  server search over every thread.
+- **A column like the others.** It can be moved, resized (80px minimum) and hidden, per viewer and
+  per device. A layout saved before the column existed keeps its order, widths and hidden columns
+  and gains Last message after Conversation. On a phone the preview takes its own line under the
+  title; a row without one keeps its height.
+- **The older page.** The server-rendered Activity page, which answers only while no dashboard
+  release can be served, keeps its six columns and does not show the preview. Layouts saved there
+  keep the place, width and visibility the viewer gave Last message.
+
+Chat systems: Slack, Microsoft Teams and Google Chat all show the last message. **Recorded
+limit:** only Slack follows a later edit or deletion of that message (an edit rewrites the
+preview; a deletion clears it until the next message). The Teams and Google Chat adapters receive
+no event for a deleted message, and an edit only when it newly mentions the agent, so there the
+preview keeps the words as first received until the thread's next message. Harnesses: the same
+for Claude Code, Codex and Antigravity; the message is recorded before any engine runs.
+
 ## Clean mode uses one name in Settings, chat and help (2026-12-30)
 
 The dashboard, Slack, Microsoft Teams and Google Chat call the conversation switch **Clean**.

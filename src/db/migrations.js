@@ -1772,4 +1772,19 @@ export const migrations = [
       }
     },
   },
+  {
+    version: 79,
+    up(db) {
+      // Activity's "Last message" column: the newest message a person sent the agent in a thread,
+      // as a short one-line preview, with the message it came from (a Slack timestamp, or the
+      // message's time in the gateway's own index) so an older delivery never replaces a newer
+      // one. Empty until the thread's next such message arrives; nothing is read back from history.
+      db.exec(`
+        ALTER TABLE slack_threads ADD COLUMN last_user_text TEXT NOT NULL DEFAULT '';
+        ALTER TABLE slack_threads ADD COLUMN last_user_ts TEXT NOT NULL DEFAULT '';
+        ALTER TABLE platform_threads ADD COLUMN last_user_text TEXT NOT NULL DEFAULT '';
+        ALTER TABLE platform_threads ADD COLUMN last_user_ms INTEGER NOT NULL DEFAULT 0;
+      `);
+    },
+  },
 ];

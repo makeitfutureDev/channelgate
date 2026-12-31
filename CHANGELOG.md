@@ -2,6 +2,10 @@
 
 ## 0.7.3 — in development
 
+- Activity has a **Last message** column: the newest message a person sent the agent in each
+  conversation, beside its title. It is searched, and can be moved, resized or hidden like the
+  other columns. Conversations show a dash until their next message.
+
 - Renamed Lean to **Clean** across Settings, the dashboards, chat help and diagnostics.
   Use `/clean-mode channel` for the conversation and `/clean` for the current thread.
   Existing settings and the old command keep working.

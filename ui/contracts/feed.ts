@@ -30,6 +30,9 @@ export interface FeedRow extends FeedPlatformFacts {
   channelPinned: boolean;
   comment: string;
   title: string;
+  /** The newest message a person sent the agent in the thread, as a one-line preview; "" until
+   *  one is recorded (a thread from before the column shows none until its next message). */
+  lastUserMessage: string;
   channelName: string;
   status: string;
   lastMessageMs: number;

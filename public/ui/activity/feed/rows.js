@@ -14,7 +14,7 @@ export function readRow(value) {
     const label = text(value.platformLabel).trim();
     return {
         ...value,
-        status, comment: text(value.comment), title: text(value.title), channelName: text(value.channelName), url: text(value.url),
+        status, comment: text(value.comment), title: text(value.title), lastUserMessage: text(value.lastUserMessage), channelName: text(value.channelName), url: text(value.url),
         platform: text(value.platform), platformLabel: label,
         openLabel: text(value.openLabel).trim() || (label ? `Open in ${label}` : "Open"),
         openTitle: text(value.openTitle).trim() || text(value.openLabel).trim() || (label ? `Open in ${label}` : "Open"),
@@ -94,6 +94,10 @@ export function rowView(placed, ctx) {
     const expanded = ctx.expanded.has(key);
     const cells = {
         conversation: () => h("td", { class: "thread-cell" }, openAnchor("thread-title", href, row.canOpenInBrowser, { title }, title)),
+        // The whole preview is the cell's tooltip; a thread with none recorded yet shows a dash.
+        message: () => h("td", { class: "message-cell", dataset: { empty: row.lastUserMessage ? null : "" } }, row.lastUserMessage
+            ? h("span", { class: "message-text", attrs: { title: row.lastUserMessage } }, row.lastUserMessage)
+            : h("span", { class: "message-none", attrs: { title: "No message recorded yet. The next message sent to the agent in this conversation appears here." } }, "—")),
         comment: () => h("td", { class: "comment-cell" }, ctx.slots.comment?.(row)),
         channel: () => h("td", { class: "channel-cell" }, conversationName(row, channelHref, row.canOpenInBrowser), ctx.slots.channel?.(row)),
         status: () => h("td", { class: "status-cell" }, h("span", { class: ["pill", row.status], attrs: { title: detail || null } }, h("span", { class: "status-dot", aria: { hidden: true } }), h("span", { class: "pill-label" }, label), h("span", { class: "elapsed", attrs: { hidden: !since }, dataset: { since: since || null } }, elapsedText(since, ctx.now)))),

@@ -29,7 +29,7 @@ export const isPinned = (row: FeedRow, filter: FeedFilter) => filter !== "done" 
 
 const normal = (value: string) => value.trim().toLocaleLowerCase();
 
-// Whether a row belongs in the filter and matches the search (title, conversation or comment).
+// Whether a row belongs in the filter and matches the search (title, last message, conversation or comment).
 export function matches(row: FeedRow, filter: FeedFilter, query: string): boolean {
   if (Boolean(row.hidden) !== (filter === "hidden")) return false;
   if (filter === "active" && row.status === "done" && row.dismissed) return false;
@@ -39,7 +39,7 @@ export function matches(row: FeedRow, filter: FeedFilter, query: string): boolea
     if (filter !== "active" && filter !== "open" && row.status !== filter) return false;
   }
   const wanted = normal(query);
-  return !wanted || normal(`${row.title || ""} ${row.channelName || ""} ${row.comment || ""}`).includes(wanted);
+  return !wanted || normal(`${row.title || ""} ${row.lastUserMessage || ""} ${row.channelName || ""} ${row.comment || ""}`).includes(wanted);
 }
 
 export type FilterCounts = Record<FeedFilter, number>;

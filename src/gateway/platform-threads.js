@@ -6,6 +6,7 @@ import { getDb } from '../db/index.js';
 import { parseConversationId } from '../platforms/ids.js';
 import { capabilitiesFor, platformOr } from '../platforms/registry.js';
 import { notifyThreadChanged } from './thread-changes.js';
+import { recordPlatformThreadUserMessage } from './thread-user-message-store.ts';
 
 function runtimeSnapshot({ pendingApprovals = [] } = {}) {
   const db = getDb();
@@ -109,7 +110,9 @@ function messageTime(message) {
   const at = Date.parse(raw);
   return Number.isSafeInteger(at) && at > 0 ? at : Date.now();
 }
-export function recordPlatformThreadMessage({ message, slug, threadKey }) {
+// `userMessage: false` is a root the gateway posted itself (a fork's heading): it opens the thread
+// for the person without being their last message (thread-user-message-store.ts).
+export function recordPlatformThreadMessage({ message, slug, threadKey, userMessage = true }) {
   if (!message || message.trigger && message.trigger !== 'message' || !message.userId || !message.messageId || !slug || !threadKey) return null;
   if (!gatewayIndexed(message.platform) || parseConversationId(message.conversationId).platform !== message.platform) return null;
   const at = messageTime(message);
@@ -118,7 +121,9 @@ export function recordPlatformThreadMessage({ message, slug, threadKey }) {
   const rootKnown = message.isDM === true && threadKey === message.conversationId || platformOr(message.platform).threadRoot?.(message) === true;
   const title = String(message.text || '').replace(/\s+/g, ' ').trim().slice(0, 160) || 'Conversation with attachments';
   return saveThreadMessage({ platform: message.platform, channel, slug, threadKey, messageId: message.messageId, userId: message.userId,
-    starter: rootKnown ? message.userId : '', title, at, url: sourceUrl(message, threadKey) });
+    starter: rootKnown ? message.userId : '', title, at, url: sourceUrl(message, threadKey),
+    // A message with no words reached the turn for its attachments.
+    ...(userMessage ? { said: { text: message.text, attachments: true } } : {}) });
 }
 
 // A message the gateway posted in a thread FOR an admitted person: a request they sent from a
@@ -132,10 +137,11 @@ export function recordPlatformThreadRequest({ channelId, slug, threadKey, messag
   if (!gatewayIndexed(platform) || !slug || !threadKey || !messageId || !userId) return null;
   const url = opened ? sourceUrl({ platform, rawConversationId, messageId, kind: threaded ? 'channel' : 'group' }, threadKey) : '';
   return saveThreadMessage({ platform, channel: channelId, slug, threadKey, messageId, userId, starter: opened ? userId : '',
-    title: String(title || '').replace(/\s+/g, ' ').trim().slice(0, 160) || 'Conversation', at, url });
+    title: String(title || '').replace(/\s+/g, ' ').trim().slice(0, 160) || 'Conversation', at, url, said: { text: title } });
 }
 
-function saveThreadMessage({ platform, channel, slug, threadKey, messageId, userId, starter, title, at, url }) {
+// `said`: the person's own words in this message, kept as the thread's last message.
+function saveThreadMessage({ platform, channel, slug, threadKey, messageId, userId, starter, title, at, url, said = null }) {
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -159,6 +165,7 @@ function saveThreadMessage({ platform, channel, slug, threadKey, messageId, user
       later_ms=CASE WHEN ?>MAX(done_ms,later_ms,completion_reopened_ms) THEN 0 ELSE later_ms END,
       error_ms=CASE WHEN ?>error_ms THEN 0 ELSE error_ms END
       WHERE channel_id=? AND thread_ts=?`).run(at, at, at, at, at, at, channel, threadKey);
+    if (said) recordPlatformThreadUserMessage(db, channel, threadKey, at, said.text, { attachments: said.attachments === true });
     db.exec('COMMIT');
   } catch (error) { db.exec('ROLLBACK'); throw error; }
   changed(channel, threadKey);

@@ -5,7 +5,7 @@
 // constants and the person's display choices. It holds no secret: the session's CSRF token is
 // added by the shell alone, never by the JSON route.
 import { ACTIVITY_APP_COLORS } from "./activity-app.js";
-import { ACTIVITY_COLUMN_MAX_WIDTH, ACTIVITY_COLUMN_MIN_WIDTHS, ACTIVITY_COLUMNS, ACTIVITY_COMMENT_MAX, ACTIVITY_HIDEABLE_COLUMNS,
+import { ACTIVITY_COLUMN_MAX_WIDTH, ACTIVITY_COLUMN_MIN_WIDTHS, ACTIVITY_FEED_COLUMNS, ACTIVITY_COMMENT_MAX, ACTIVITY_HIDEABLE_COLUMNS,
   DEFAULT_ACTIVITY_GROUP_ORDER, DEFAULT_ACTIVITY_GROUPING } from "./activity-order.js";
 import type { UiPage, UiRelease } from "./ui-assets.ts";
 import { UI_API_VERSION, type PageRequirement } from "./ui-contract.ts";
@@ -182,7 +182,7 @@ export function activityBoot(facts: ActivityBootFacts): ActivityBoot {
     platforms: [...(facts.platforms ?? [])],
     feed: {
       defaultGroupOrder: DEFAULT_ACTIVITY_GROUP_ORDER, defaultGrouping: DEFAULT_ACTIVITY_GROUPING,
-      columns: { ids: ACTIVITY_COLUMNS, hideable: ACTIVITY_HIDEABLE_COLUMNS, min: ACTIVITY_COLUMN_MIN_WIDTHS, max: ACTIVITY_COLUMN_MAX_WIDTH, commentMax: ACTIVITY_COMMENT_MAX },
+      columns: { ids: ACTIVITY_FEED_COLUMNS, hideable: ACTIVITY_HIDEABLE_COLUMNS, min: ACTIVITY_COLUMN_MIN_WIDTHS, max: ACTIVITY_COLUMN_MAX_WIDTH, commentMax: ACTIVITY_COMMENT_MAX },
     },
     sub: { connections: facts.sub?.connections === true, connectionsNew: facts.sub?.connectionsNew === true, emailPage: facts.sub?.emailPage === true && facts.features.emailAccounts },
     ...(facts.features.voiceCalls ? { voice: { worklet: CALL_WORKLET_RELEASE_PATH, sampleRates: { ...VOICE_RATES }, callTarget: facts.callTarget ?? null } } : {}),
