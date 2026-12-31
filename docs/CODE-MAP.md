@@ -606,9 +606,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `incoming_calls`) and
   `thread-speaker-store.ts` (who spoke last in a thread, for voice auto-start) and
   `thread-user-message-store.ts` (Activity's "Last message": the one-line preview of the newest
-  message a person sent the agent in a thread, in `slack_threads.last_user_text` /
-  `last_user_ts` and `platform_threads.last_user_text` / `last_user_ms`; a newer message
-  replaces it, and on Slack the recorded message's edit or deletion follows; its callers decide
+  message a person sent the agent in a thread, kept on the thread's own row in either thread
+  index with the message it came from; a newer message replaces it, and on Slack the recorded message's edit or deletion follows; its callers decide
   what counts: `src/slack/thread-activity.js` for an approved person's mention or direct
   message, `src/slack/turn/prepare-run.ts` for the message that opens a thread,
   `recordVoiceThreadRequest` and `platform-threads.js` `saveThreadMessage` for admitted turns
